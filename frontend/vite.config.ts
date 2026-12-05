@@ -16,6 +16,17 @@ export default defineConfig(({ mode }) => {
   console.info(env)
   return {
     base: './',
+    server: {
+      host: '127.0.0.1',
+      port: 5181,
+      strictPort: true,
+      proxy: Object.fromEntries(
+        ['/api/', '/xpack_static/', '/assistant.js'].map((prefix) => [
+          prefix,
+          process.env.MESBOT_API_TARGET || 'http://127.0.0.1:8100',
+        ]),
+      ),
+    },
     plugins: [
       vue(),
       AutoImport({

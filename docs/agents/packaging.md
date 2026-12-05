@@ -1,5 +1,7 @@
 # 打包与发布 Agent 说明
 
+MESBot 的 Compose 默认从 frontend/Dockerfile 构建独立 web，api 复用固定摘要的上游运行环境并加载本仓库后端源码。端口与启动命令见 [MESBot 开发说明](../mesbot-development.md)。以下章节描述上游完整镜像与安装包。
+
 ## 产物组成
 
 运行镜像由多个阶段组成：
