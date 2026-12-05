@@ -85,7 +85,7 @@ docker run -d \
 
 ## License
 
-本仓库遵循 [FIT2CLOUD Open Source License](LICENSE) 开源协议，该许可证本质上是 GPLv3，但有一些额外的限制。
+本仓库遵循 [FIT2CLOUD Open Source License](../LICENSE) 开源协议，该许可证本质上是 GPLv3，但有一些额外的限制。
 
 你可以基于 SQLBot 的源代码进行二次开发，但是需要遵守以下规定：
 

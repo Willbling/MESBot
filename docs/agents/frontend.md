@@ -3,12 +3,12 @@
 ## 技术与运行
 
 - 技术栈：Vue 3、TypeScript strict mode、Vite、Pinia、Vue Router、Element Plus / `element-plus-secondary`、Less。
-- 路径别名 `@/` 指向 `frontend/src/`。
+- 路径别名 `@/` 指向 `web_sqlbot/src/`。
 - 构建目标是 Chrome 81，并启用 Vite legacy 插件；不要只按最新浏览器能力选择 API。
 - 常用命令：
 
 ```bash
-cd frontend
+cd web_sqlbot
 npm run dev
 npm run build
 ```
@@ -99,15 +99,15 @@ request.get('/path', {
 ## 验证
 
 ```bash
-cd frontend
+cd web_sqlbot
 npm run build
 ```
 
 只检查改动文件时可运行：
 
 ```bash
-cd frontend
+cd web_sqlbot
 npx eslint <changed-file...> --fix
 ```
 
-不要默认执行 `npm run lint`，它会修复整个前端，容易产生无关变更。当前没有独立前端单测框架；跨前端结构或安全约定由 `backend/tests/` 中的守卫测试保护，必要时新增或更新对应守卫。
+不要默认执行 `npm run lint`，它会修复整个前端，容易产生无关变更。当前没有独立前端单测框架；跨前端结构或安全约定由 `api_mesbot/tests/` 中的守卫测试保护，必要时新增或更新对应守卫。

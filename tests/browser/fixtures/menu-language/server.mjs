@@ -3,7 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = path.dirname(fileURLToPath(import.meta.url))
-const frontend = path.resolve(root, '../../../../frontend')
+const frontend = path.resolve(root, '../../../../web_sqlbot')
 const require = createRequire(path.join(frontend, 'package.json'))
 const { createServer } = await import(require.resolve('vite'))
 const { default: vue } = await import(require.resolve('@vitejs/plugin-vue'))

@@ -11,7 +11,7 @@ SCRIPT = r"""
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const frontend = path.join(process.cwd(), 'frontend');
+const frontend = path.join(process.cwd(), 'web_sqlbot');
 const ts = require(path.join(frontend, 'node_modules/typescript'));
 const { ref, reactive, computed } = require(path.join(frontend, 'node_modules/vue'));
 const component = fs.readFileSync(path.join(frontend, 'src/views/system/model/ModelForm.vue'), 'utf8');
@@ -82,9 +82,9 @@ class ModelParameterCacheTestCase(unittest.TestCase):
         if not shutil.which("node"):
             self.skipTest("Node is required for the frontend behavior guard")
         if not (
-            PROJECT_ROOT / "frontend/node_modules/typescript/package.json"
+            PROJECT_ROOT / "web_sqlbot/node_modules/typescript/package.json"
         ).exists():
-            self.skipTest("Run npm install in frontend before this behavior guard")
+            self.skipTest("Run npm install in web_sqlbot before this behavior guard")
         result = subprocess.run(
             ["node", "-e", SCRIPT, mode],
             cwd=PROJECT_ROOT,

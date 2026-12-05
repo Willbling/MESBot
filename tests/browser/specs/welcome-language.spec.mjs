@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test'
 
 const locales = ['zh-CN', 'zh-TW', 'en', 'ko-KR', 'th-TH']
 const messages = Object.fromEntries(locales.map(locale => [locale,
-  JSON.parse(readFileSync(new URL(`../../../frontend/src/i18n/${locale}.json`, import.meta.url), 'utf8'))
+  JSON.parse(readFileSync(new URL(`../../../web_sqlbot/src/i18n/${locale}.json`, import.meta.url), 'utf8'))
 ]))
 const text = (locale, key) => key.split('.').reduce((value, part) => value[part], messages[locale])
 const titleKey = 'embedded.i_am_sqlbot'

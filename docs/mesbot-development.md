@@ -2,9 +2,9 @@
 
 ## 运行边界
 
-`frontend/` 保存原版 Vue 3 控制台。浏览器通过 web 访问同源的 `/api/v1/`、`/xpack_static/` 和 `/assistant.js`。Nginx 关闭代理缓冲以支持流式问数。Vue 使用 hash 路由。
+`web_sqlbot/` 保存原版 Vue 3 控制台。浏览器通过 web 访问同源的 `/api/v1/`、`/xpack_static/` 和 `/assistant.js`。Nginx 关闭代理缓冲以支持流式问数。Vue 使用 hash 路由。
 
-`backend/` 保存 FastAPI 业务代码和数据库迁移。Compose 将入口、业务模块、模板、翻译和迁移只读挂载到固定摘要的 SQLBot 运行镜像。Python 环境、数据库驱动、已发布的 xpack wheel、向量模型、内置 PostgreSQL 和图表服务由镜像提供。PostgreSQL 和图表服务仅供容器内部使用。API 容器仍包含上游随包页面，开发和回归的统一入口为 web。
+`api_mesbot/` 保存 FastAPI 业务代码和数据库迁移。Compose 将入口、业务模块、模板、翻译和迁移只读挂载到固定摘要的 SQLBot 运行镜像。Python 环境、数据库驱动、已发布的 xpack wheel、向量模型、内置 PostgreSQL 和图表服务由镜像提供。PostgreSQL 和图表服务仅供容器内部使用。API 容器仍包含上游随包页面，开发和回归的统一入口为 web。
 
 后续 MES 页面可以作为同仓库的另一个客户端独立启动，复用此 API。登录、权限、会话和问数逻辑集中在后端。
 
@@ -14,7 +14,7 @@
 
 ```powershell
 docker compose up -d api
-cd frontend
+cd web_sqlbot
 npm install
 npm run dev
 ```
@@ -32,6 +32,6 @@ npm run dev
 1. 运行 `docker compose config -q` 检查配置，再运行 `docker compose ps` 检查 web 和 api。首次启动可用 `docker compose logs --tail 40 api` 查看数据库迁移。
 2. 打开 web，在原版登录页登录。进入智能问数、数据源和仪表板，检查浏览器请求发往 web 所在端口。MCP 客户端单独连接 `http://127.0.0.1:8101/mcp`。
 3. 使用已配置的测试模型及只读数据源验收问数。提问后核对生成的 SQL、执行结果、流式响应和图表。新实例从空库开始。
-4. 浏览器自动化与分层测试命令见[浏览器测试说明](../tests/browser/README.md)和[测试指南](agents/testing.md)。
+4. 浏览器自动化与分层测试命令见[浏览器测试说明](browser-testing.md)和[测试指南](agents/testing.md)。
 
 SQLBot 的上游提交历史保留在本仓库中。项目交付、分支和标签由仓库根目录统一管理。

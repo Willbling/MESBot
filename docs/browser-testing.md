@@ -1,6 +1,6 @@
 # Playwright 浏览器复现与回归
 
-工具独立于 `frontend`，不改变前端业务依赖或构建。CLI 用于探索和复现，Playwright Test 用于保存可重复执行的回归。两个工具均为 Apache-2.0 许可，具体版本固定在本目录的 `package.json` 和 `package-lock.json`。
+工具独立于 `web_sqlbot`，不改变前端业务依赖或构建。CLI 用于探索和复现，Playwright Test 用于保存可重复执行的回归。两个工具均为 Apache-2.0 许可，具体版本固定在本目录的 `package.json` 和 `package-lock.json`。
 
 ## 安装与自检
 
@@ -80,7 +80,7 @@ PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173 npm --prefix tests/browser test -- --p
 ```
 
 该项目要求已启动前端，不访问真实后端或模型供应商；覆盖设置保存、取消、刷新回显，以及授权撤销和删除模型的影响确认。
-真实后端路由、权限、SQLite 持久化及本地模型请求由 `backend/tests/test_workspace_model_policy.py` 覆盖。
+真实后端路由、权限、SQLite 持久化及本地模型请求由 `api_mesbot/tests/test_workspace_model_policy.py` 覆盖。
 两者不代表完整登录、真实 SQL 执行或部署验收。
 
 ## 工作空间成员界面回归
@@ -125,9 +125,9 @@ PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173 PLAYWRIGHT_STORAGE_STATE=.auth/local.j
 npm --prefix tests/browser test -- --config=password.config.mjs
 ```
 
-需要先安装 `frontend` 依赖。独立 Vite 夹具监听 `127.0.0.1:4208`，加载当前 checkout 的真实 `PwdForm.vue`、`userApi` 和 HTTP 请求封装，替换会话/Store 边界，并通过 Playwright 拦截改密响应。覆盖中英文策略拒绝提示、保留表单、修改后重试成功、允许保存及网络失败提示。测试使用合成密码，不访问业务数据库；它不验证真实系统参数保存、鉴权、数据库事务或重新登录。
+需要先安装 `web_sqlbot` 依赖。独立 Vite 夹具监听 `127.0.0.1:4208`，加载当前 checkout 的真实 `PwdForm.vue`、`userApi` 和 HTTP 请求封装，替换会话/Store 边界，并通过 Playwright 拦截改密响应。覆盖中英文策略拒绝提示、保留表单、修改后重试成功、允许保存及网络失败提示。测试使用合成密码，不访问业务数据库；它不验证真实系统参数保存、鉴权、数据库事务或重新登录。
 
-后端对应离线测试为 `backend/tests/test_initial_password_policy.py`，提取实际函数并替换配置、用户和 Session 边界，验证开启/关闭策略、普通用户/管理员、旧密码与格式校验、拒绝时不写入。真实环境验收仍需在隔离账号上完成“开启策略 → 改密拒绝 → 合法改密 → 重新登录”。
+后端对应离线测试为 `api_mesbot/tests/test_initial_password_policy.py`，提取实际函数并替换配置、用户和 Session 边界，验证开启/关闭策略、普通用户/管理员、旧密码与格式校验、拒绝时不写入。真实环境验收仍需在隔离账号上完成“开启策略 → 改密拒绝 → 合法改密 → 重新登录”。
 
 ## 嵌入助手流式请求语言
 
@@ -139,7 +139,7 @@ npm --prefix tests/browser test -- --config=password.config.mjs
 npm --prefix tests/browser test -- --config=menu-language.config.mjs
 ```
 
-需要 Node.js 20+、本机 Chrome 及已安装的 `frontend` 依赖。独立 Vite 夹具仅监听
+需要 Node.js 20+、本机 Chrome 及已安装的 `web_sqlbot` 依赖。独立 Vite 夹具仅监听
 `127.0.0.1:4217`，加载当前 checkout 的真实静态/动态路由、用户 Store、i18n、
 `Menu.vue` 和 `MenuItem.vue`，替换账号 API、缓存、页面内容及导航守卫。
 测试模拟英语账号退出后另一账号登录，覆盖五种语言的普通导航、设置子菜单、
@@ -201,7 +201,7 @@ npm --prefix tests/browser test -- --config=account-binding.config.mjs
 ```
 
 夹具默认仅监听 `127.0.0.1:4236`；并行工作时可设置 `SQLBOT_BINDING_BROWSER_PORT` 使用独立端口。
-`SQLBOT_BROWSER_SOURCE_ROOT` 可指向待对照版本的 `frontend/`，以相同用例验证基线。使用当前 checkout 的真实绑定页面、回调页、扫码组件和 API 封装，替换当前用户、HTTP 边界和外部扫码 SDK；不连接业务数据库或第三方认证平台。覆盖新窗口回调及关闭、轮询兜底、手动确认、解绑、密码错误、取消、窗口拦截和扫码刷新；二维码加载失败可刷新、验证中禁止重复刷新、按后端期限超时、停止轮询及忽略迟到响应。前端不自行推定平台二维码有效期。覆盖本地管理员绑定入口及非本地账号仅显示基本信息、不请求绑定接口；开源版不展示绑定标签或请求平台列表、许可证失效后仅可管理历史关联，解绑最后一项后回到基本信息。操作错误回归覆盖飞书身份冲突后的取消、关闭、Esc、Tab 切换、重复失败与重试成功；列表加载错误独立保留，旧操作的迟到响应不得污染新弹窗或解除其忙碌状态。真实平台的回调地址、嵌入策略和授权权限需单独联调；飞书扫码授权不能在内嵌页完成时提供新窗口继续授权入口。
+`SQLBOT_BROWSER_SOURCE_ROOT` 可指向待对照版本的 `web_sqlbot/`，以相同用例验证基线。使用当前 checkout 的真实绑定页面、回调页、扫码组件和 API 封装，替换当前用户、HTTP 边界和外部扫码 SDK；不连接业务数据库或第三方认证平台。覆盖新窗口回调及关闭、轮询兜底、手动确认、解绑、密码错误、取消、窗口拦截和扫码刷新；二维码加载失败可刷新、验证中禁止重复刷新、按后端期限超时、停止轮询及忽略迟到响应。前端不自行推定平台二维码有效期。覆盖本地管理员绑定入口及非本地账号仅显示基本信息、不请求绑定接口；开源版不展示绑定标签或请求平台列表、许可证失效后仅可管理历史关联，解绑最后一项后回到基本信息。操作错误回归覆盖飞书身份冲突后的取消、关闭、Esc、Tab 切换、重复失败与重试成功；列表加载错误独立保留，旧操作的迟到响应不得污染新弹窗或解除其忙碌状态。真实平台的回调地址、嵌入策略和授权权限需单独联调；飞书扫码授权不能在内嵌页完成时提供新窗口继续授权入口。
 
 ## 分页容量与成员候选列表回归
 
@@ -222,14 +222,14 @@ npm --prefix tests/browser test -- --config=platform-login.config.mjs
 通过受控 HTTP 响应覆盖回调失败结束加载、安全提示、重新登录不重放旧授权码、
 成功登录对照、同步失败后清理全屏遮罩、懒加载节点失败可重试及切换加载模式后的恢复。
 不访问业务数据库或企业微信；不替代真实扫码、配置或完整产品布局验收。
-`SQLBOT_BROWSER_SOURCE_ROOT` 可显式指向待对照版本的 `frontend/`，用于同配置基线验证。
+`SQLBOT_BROWSER_SOURCE_ROOT` 可显式指向待对照版本的 `web_sqlbot/`，用于同配置基线验证。
 
 ## 账号绑定密码限流回归
 
 `account-binding-quota.config.mjs` 显式启动跨仓库测试，不进入默认测试收集。
 先按 `docs/agents/xpack.md` 在隔离 Python 环境准备目标 xpack editable 安装及静态资源，
 提供 `SQLBOT_BINDING_TEST_PYTHON`（解释器绝对路径）、`SQLBOT_XPACK_TEST_ROOT`
-（xpack checkout 根目录）和 `PYTHONPATH`（待测主工程的 `backend/`），再执行：
+（xpack checkout 根目录）和 `PYTHONPATH`（待测主工程的 `api_mesbot/`），再执行：
 
 ```sh
 npm --prefix tests/browser test -- --config=account-binding-quota.config.mjs

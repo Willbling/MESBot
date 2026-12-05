@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md"><img alt="中文(简体)" src="https://img.shields.io/badge/中文(简体)-d9d9d9"></a>
+  <a href="README.SQLBot.md"><img alt="中文(简体)" src="https://img.shields.io/badge/中文(简体)-d9d9d9"></a>
   <a href="/docs/README.en.md"><img alt="English" src="https://img.shields.io/badge/English-d9d9d9"></a>
 </p>
 <hr/>
@@ -104,7 +104,7 @@ If you are in an intranet environment, you can deploy SQLBot via the [offline in
 
 ## License
 
-This repository is licensed under the [FIT2CLOUD Open Source License](LICENSE), which is essentially GPLv3 but with some additional restrictions.
+This repository is licensed under the [FIT2CLOUD Open Source License](../LICENSE), which is essentially GPLv3 but with some additional restrictions.
 
 You may conduct secondary development based on the SQLBot source code, but you must adhere to the following:
 

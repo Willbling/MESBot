@@ -7,7 +7,7 @@ FROM ghcr.io/1panel-dev/maxkb-vector-model:v1.0.1 AS vector-model
 
 FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS sqlbot-ui-builder
 WORKDIR /tmp/frontend
-COPY frontend/ ./
+COPY web_sqlbot/ ./
 RUN npm install && npm run build
 
 FROM ${SQLBOT_RUNTIME_IMAGE} AS runtime-base
@@ -32,7 +32,7 @@ ENV PYTHONUNBUFFERED=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never
 WORKDIR /opt/sqlbot/app
-COPY backend/ ./
+COPY api_mesbot/ ./
 
 # Resolve the security constraints together with the application dependencies.
 # Elasticsearch 7.17.13 permits urllib3 2.x on Python 3.11. The source-built

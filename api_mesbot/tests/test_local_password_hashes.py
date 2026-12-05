@@ -456,7 +456,7 @@ def test_migration_resumable_and_preserves_changed_password(environment, monkeyp
     seed(e, hash_password(PWD), uid=3)
     spec = importlib.util.spec_from_file_location(
         "password_migration",
-        ROOT / "backend/alembic/versions/075_local_password_hashes.py",
+        ROOT / "api_mesbot/alembic/versions/075_local_password_hashes.py",
     )
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)
@@ -607,7 +607,7 @@ def test_historical_admin_initialization_then_migration(environment, monkeypatch
 
     def migration_file(filename, name):
         spec = importlib.util.spec_from_file_location(
-            name, ROOT / "backend/alembic/versions" / filename
+            name, ROOT / "api_mesbot/alembic/versions" / filename
         )
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
@@ -639,7 +639,7 @@ def test_migration_interruption_is_resumable(environment, monkeypatch):
     seed(e, uid=2)
     spec = importlib.util.spec_from_file_location(
         "password_interrupted",
-        ROOT / "backend/alembic/versions/075_local_password_hashes.py",
+        ROOT / "api_mesbot/alembic/versions/075_local_password_hashes.py",
     )
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)
@@ -700,8 +700,8 @@ def test_full_fresh_install_and_upgrade_head(environment, monkeypatch):
     monkeypatch.setattr(
         settings, "SQLBOT_DB_URL", uri.render_as_string(hide_password=False)
     )
-    config = Config(str(ROOT / "backend/alembic.ini"))
-    config.set_main_option("script_location", str(ROOT / "backend/alembic"))
+    config = Config(str(ROOT / "api_mesbot/alembic.ini"))
+    config.set_main_option("script_location", str(ROOT / "api_mesbot/alembic"))
     # Qualify only the already-installed vector type, never shared app tables.
     from pgvector.sqlalchemy import VECTOR
 
@@ -763,7 +763,7 @@ def test_migration_requires_users_in_current_schema(environment, monkeypatch):
     UserModel.__table__.drop(e.db)
     spec = importlib.util.spec_from_file_location(
         "password_schema_guard",
-        ROOT / "backend/alembic/versions/075_local_password_hashes.py",
+        ROOT / "api_mesbot/alembic/versions/075_local_password_hashes.py",
     )
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)

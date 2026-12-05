@@ -6,7 +6,7 @@
 ## 配置与启用
 
 [Codex 官方 MCP 文档](https://developers.openai.com/codex/mcp)支持受信任项目使用 `.codex/config.toml`。
-TAPD、DBHub 保持启用；Playwright MCP 默认禁用。浏览器复现使用 Playwright CLI，回归使用 Playwright Test，配置和命令见 [`tests/browser/README.md`](../tests/browser/README.md)。首次使用前需完成本地配置；暂不使用的服务应设为 `enabled = false`，避免缺少配置时启动失败。
+TAPD、DBHub 保持启用；Playwright MCP 默认禁用。浏览器复现使用 Playwright CLI，回归使用 Playwright Test，配置和命令见 [`docs/browser-testing.md`](browser-testing.md)。首次使用前需完成本地配置；暂不使用的服务应设为 `enabled = false`，避免缺少配置时启动失败。
 
 1. 在本机安装需要的 MCP 服务，记录其入口文件位置；启动器不会自动安装依赖。
 2. 将相应目录的 `.env.example` 复制为同目录 `.env.local`，填写自己的入口、解释器和项目配置。
@@ -20,7 +20,7 @@ TAPD、DBHub 保持启用；Playwright MCP 默认禁用。浏览器复现使用 
 
 ## 服务约定
 
-使用 MCP 创建或更新规格、任务及附件前，先读取 [发布路由](../docs/agents/issue-tracker.md)，
+使用 MCP 创建或更新规格、任务及附件前，先读取 [发布路由](agents/issue-tracker.md)，
 再按对应平台的操作约定执行。
 
 - **原有 TAPD（`tapd_mcp/`）**：填写 SQLBot 对应的 `TAPD_WORKSPACE_ID`、个人用户名、令牌和入口。工具白名单与 DataEase V3 对齐，保留读取工具，并开放 `get_workflows_all_transitions`、`update_bug`、`update_story_or_task`、`create_comments`。写入仅在用户授权的任务范围内执行；更新前读取实体最新内容和适用工作流，更新后回读核对。不得将代码已提交等同于已合并、已部署或已验证。Python `mcp-server-tapd` 调用仍须显式传本项目 `workspace_id`；启动器不会自动注入每次调用。不要使用会另行加载其他个人凭据的包装入口。
@@ -70,7 +70,7 @@ chmod 600 .codex/tapd_official_mcp/.env.local
 从仓库根运行：
 
 ```bash
-python3 -B backend/tests/test_codex_mcp_runtime.py
+python3 -B api_mesbot/tests/test_codex_mcp_runtime.py
 ```
 
 离线测试覆盖配置校验、解释器选择和启动参数/环境变量传递，不连接外部服务。

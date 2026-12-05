@@ -6,7 +6,7 @@ const baseURL = 'http://127.0.0.1:4243'
 export default defineConfig({
   ...base,
   webServer: {
-    cwd: '../../frontend',
+    cwd: '../../web_sqlbot',
     command: 'node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4243 --strictPort',
     env: { VITE_API_BASE_URL: '/api/v1' },
     url: baseURL,

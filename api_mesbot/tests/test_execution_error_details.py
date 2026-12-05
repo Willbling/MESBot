@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-CHAT_DIR = PROJECT_ROOT / "frontend" / "src" / "views" / "chat"
+CHAT_DIR = PROJECT_ROOT / "web_sqlbot" / "src" / "views" / "chat"
 COMPONENT_DIR = CHAT_DIR / "execution-component"
 
 LOG_COMPONENTS = (

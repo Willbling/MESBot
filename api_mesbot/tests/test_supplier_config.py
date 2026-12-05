@@ -2,7 +2,7 @@
 Unit tests for the MiniMax supplier configuration in SQLBot.
 
 These tests validate that the MiniMax LLM provider is correctly configured
-in the frontend supplier registry, i18n translation files, and backend
+in the frontend supplier registry, i18n translation files, and api_mesbot
 model factory.
 """
 
@@ -22,7 +22,7 @@ class TestMiniMaxSupplierConfig(unittest.TestCase):
 
     def setUp(self):
         supplier_path = os.path.join(
-            PROJECT_ROOT, "frontend", "src", "entity", "supplier.ts"
+            PROJECT_ROOT, "web_sqlbot", "src", "entity", "supplier.ts"
         )
         with open(supplier_path, encoding="utf-8") as f:
             self.supplier_content = f.read()
@@ -114,7 +114,7 @@ class TestMiniMaxI18nTranslations(unittest.TestCase):
 
     def _load_locale(self, locale_name):
         path = os.path.join(
-            PROJECT_ROOT, "frontend", "src", "i18n", f"{locale_name}.json"
+            PROJECT_ROOT, "web_sqlbot", "src", "i18n", f"{locale_name}.json"
         )
         with open(path, encoding="utf-8") as f:
             return json.load(f)
@@ -160,7 +160,7 @@ class TestMiniMaxIconFile(unittest.TestCase):
         """MiniMax icon PNG file should exist."""
         icon_path = os.path.join(
             PROJECT_ROOT,
-            "frontend",
+            "web_sqlbot",
             "src",
             "assets",
             "model",
@@ -172,7 +172,7 @@ class TestMiniMaxIconFile(unittest.TestCase):
         """MiniMax icon should be a valid PNG file."""
         icon_path = os.path.join(
             PROJECT_ROOT,
-            "frontend",
+            "web_sqlbot",
             "src",
             "assets",
             "model",
@@ -187,7 +187,7 @@ class TestMiniMaxIconFile(unittest.TestCase):
         """MiniMax icon file should not be empty."""
         icon_path = os.path.join(
             PROJECT_ROOT,
-            "frontend",
+            "web_sqlbot",
             "src",
             "assets",
             "model",
@@ -202,7 +202,7 @@ class TestModelFactoryConfig(unittest.TestCase):
 
     def setUp(self):
         factory_path = os.path.join(
-            PROJECT_ROOT, "backend", "apps", "ai_model", "model_factory.py"
+            PROJECT_ROOT, "api_mesbot", "apps", "ai_model", "model_factory.py"
         )
         with open(factory_path, encoding="utf-8") as f:
             self.factory_content = f.read()

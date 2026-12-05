@@ -3,4 +3,4 @@ sibing = "sibing"
 [default.extend-identifiers]
 maintain_column_froms = "maintain_column_froms"
 [files]
-extend-exclude = ["frontend/public", "backend/alembic/versions"]
+extend-exclude = ["web_sqlbot/public", "api_mesbot/alembic/versions"]

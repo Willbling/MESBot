@@ -47,7 +47,7 @@ Hive / Impala 数据源可在编辑表单开启 Kerberos，填写客户端 princ
 
 上传配置只接受 libdefaults、realms、domain_realm 三个区段的受限参数（校验入口 apps/db/kerberos_connection.py）。不支持 include/includedir、插件、自定义文件路径、auth_to_local 或系统级配置覆盖；应上传不包含这些内容的最小客户端配置。当前上传认证模式仅支持 HiveServer2 二进制 TCP，不支持额外连接参数/TLS/HTTP；需要这些模式时应先适配传输参数，不能通过关闭证书验证绕过。
 
-部署仍需安装 kinit、Kerberos/GSSAPI 运行库和 Python kerberos 模块，并保证 DNS、时间同步及 KDC/数据源网络可达。backend/pyproject.toml 已声明 Python 依赖；应用 Dockerfile 安装 krb5-user 和 libgssapi-krb5-2，构建基础镜像需具备现有 libkrb5-dev。使用当前源码重新构建镜像后生效，官方旧镜像不包含这些改动。本地开发应在 backend 下运行 uv sync 安装依赖；macOS 需准备对应 Kerberos 开发工具链。
+部署仍需安装 kinit、Kerberos/GSSAPI 运行库和 Python kerberos 模块，并保证 DNS、时间同步及 KDC/数据源网络可达。api_mesbot/pyproject.toml 已声明 Python 依赖；应用 Dockerfile 安装 krb5-user 和 libgssapi-krb5-2，构建基础镜像需具备现有 libkrb5-dev。使用当前源码重新构建镜像后生效，官方旧镜像不包含这些改动。本地开发应在 backend 下运行 uv sync 安装依赖；macOS 需准备对应 Kerberos 开发工具链。
 
 保留原有额外参数 auth=KERBEROS&kerberos_service_name=impala（Hive 使用 hive）的部署侧票据缓存模式；只有打开表单 Kerberos 开关时才启用上传和自动获取模式。
 

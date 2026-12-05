@@ -3,7 +3,7 @@ import fs from 'node:fs'
 
 test('valid callback invokes validation exactly once', async ({ page }) => {
   // The async-validator library settles on the first callback; count all calls explicitly.
-  const source = fs.readFileSync(new URL('../../../frontend/src/views/system/authentication/CasEditor.vue', import.meta.url), 'utf8')
+  const source = fs.readFileSync(new URL('../../../web_sqlbot/src/views/system/authentication/CasEditor.vue', import.meta.url), 'utf8')
   const body = source.match(/const validateCbUrl = \(rule, value, callback\) => \{([\s\S]*?)\n\}/)[1]
   const results = await page.evaluate(body => {
     const validate = new Function('rule', 'value', 'callback', 'getSQLBotAddr', 't', body)

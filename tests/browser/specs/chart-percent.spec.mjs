@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
-const frontend = fileURLToPath(new URL('../../../frontend/', import.meta.url))
+const frontend = fileURLToPath(new URL('../../../web_sqlbot/', import.meta.url))
 const require = createRequire(path.join(frontend, 'package.json'))
 let chartScript
 

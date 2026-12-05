@@ -15,7 +15,7 @@ SCRIPT = r"""
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const frontend = path.join(process.cwd(), 'frontend');
+const frontend = path.join(process.cwd(), 'web_sqlbot');
 const ts = require(path.join(frontend, 'node_modules/typescript'));
 const {createRouter, createMemoryHistory} = require(path.join(frontend, 'node_modules/vue-router'));
 const source = file => fs.readFileSync(path.join(frontend, 'src', file), 'utf8');
@@ -189,7 +189,7 @@ async function navigation({embedded=false, token='', uid=42, model=true, target,
 def test_embedded_navigation(mode):
     if (
         not shutil.which("node")
-        or not (ROOT / "frontend/node_modules/typescript").exists()
+        or not (ROOT / "web_sqlbot/node_modules/typescript").exists()
     ):
         pytest.skip("Node and frontend npm dependencies are required")
     result = subprocess.run(
