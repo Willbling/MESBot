@@ -381,7 +381,7 @@ def get_chat_with_records(session: SessionDep, chart_id: int, current_user: Curr
     analysis_alias_log = aliased(ChatLog)
     predict_alias_log = aliased(ChatLog)
 
-    stmt = (select(ChatRecord.id, ChatRecord.chat_id, ChatRecord.create_time, ChatRecord.finish_time,
+    stmt = (select(ChatRecord.id, ChatRecord.chat_id, ChatRecord.ai_modal_id, ChatRecord.create_time, ChatRecord.finish_time,
                    ChatRecord.question, ChatRecord.sql_answer, ChatRecord.sql, ChatRecord.datasource,
                    ChatRecord.chart_answer, ChatRecord.chart, ChatRecord.analysis, ChatRecord.predict,
                    ChatRecord.datasource_select_answer, ChatRecord.analysis_record_id, ChatRecord.predict_record_id,
@@ -408,7 +408,7 @@ def get_chat_with_records(session: SessionDep, chart_id: int, current_user: Curr
     .where(and_(ChatRecord.create_by == current_user.id, ChatRecord.chat_id == chart_id)).order_by(
         ChatRecord.create_time))
     if with_data:
-        stmt = select(ChatRecord.id, ChatRecord.chat_id, ChatRecord.create_time, ChatRecord.finish_time,
+        stmt = select(ChatRecord.id, ChatRecord.chat_id, ChatRecord.ai_modal_id, ChatRecord.create_time, ChatRecord.finish_time,
                       ChatRecord.question, ChatRecord.sql_answer, ChatRecord.sql, ChatRecord.datasource,
                       ChatRecord.chart_answer, ChatRecord.chart, ChatRecord.analysis, ChatRecord.predict,
                       ChatRecord.datasource_select_answer, ChatRecord.analysis_record_id, ChatRecord.predict_record_id,
@@ -471,7 +471,7 @@ def get_chat_with_records(session: SessionDep, chart_id: int, current_user: Curr
 
         if not with_data:
             record_list.append(
-                ChatRecordResult(id=row.id, chat_id=row.chat_id, create_time=row.create_time,
+                ChatRecordResult(id=row.id, chat_id=row.chat_id, ai_modal_id=row.ai_modal_id, create_time=row.create_time,
                                  finish_time=row.finish_time,
                                  duration=duration,
                                  total_tokens=total_tokens,
@@ -491,7 +491,7 @@ def get_chat_with_records(session: SessionDep, chart_id: int, current_user: Curr
                                  ))
         else:
             record_list.append(
-                ChatRecordResult(id=row.id, chat_id=row.chat_id, create_time=row.create_time,
+                ChatRecordResult(id=row.id, chat_id=row.chat_id, ai_modal_id=row.ai_modal_id, create_time=row.create_time,
                                  finish_time=row.finish_time,
                                  duration=duration,
                                  total_tokens=total_tokens,

@@ -38,6 +38,12 @@ services:
     ports:
       - "127.0.0.1:${MESBOT_WEB_PORT:-5180}:80"
 
+  mes-web:
+    build: ./web_mesbot
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MESBOT_CLIENT_PORT:-5182}:80"
+
 volumes:
   database:
   files:

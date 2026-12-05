@@ -1,6 +1,6 @@
 # MESBot
 
-MESBot 是基于 SQLBot 的本地开发项目。一个 Git 仓库维护共享后端和原版 Vue 控制台。当前控制台用于智能问数、数据源和模型管理，以及原有功能回归。MES 专用前端留待下一阶段开发。
+MESBot 是基于 SQLBot 的本地开发项目。一个 Git 仓库维护共享后端和原版 Vue 控制台。当前控制台用于智能问数、数据源和模型管理，以及原有功能回归。独立的 MESBot 工作台用于生产问数，原版控制台用于管理和回归。
 
 ## 首次启动
 
@@ -16,6 +16,7 @@ docker compose ps
 
 | 服务 | 本机端口 | 用途 |
 | --- | --- | --- |
+| mes-web | 5182 | [MESBot 生产问数工作台](http://127.0.0.1:5182) |
 | web | 5180 | 独立 Nginx 提供 Vue 页面，同源转发 API、上传、流式响应及助手脚本 |
 | api | 8100 | FastAPI，接口前缀为 `/api/v1` |
 | MCP | 8101 | [MCP 事件流入口](http://127.0.0.1:8101/mcp) |
@@ -24,6 +25,8 @@ docker compose ps
 `docker compose stop` 暂停，`docker compose start` 恢复。Compose 项目名为 `mesbot`，数据库、上传文件、图片和日志保存在各自的命名卷中。初始化脚本生成的本地 `.env` 应与这些卷一起备份。原 SQLBot 实例的数据源、术语、示例和模型凭据需要在新环境单独配置。
 
 ## 开发入口
+
+- [MESBot 独立前端使用与开发](mes-client.md)
 
 - [前后端开发、构建和验证](mesbot-development.md)
 - [领域词汇](CONTEXT.md) · [工程约定](agents/project.md)

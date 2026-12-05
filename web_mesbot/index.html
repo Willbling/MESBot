@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#123f37" />
+    <title>MESBot · 生产问数</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <section id="login">
+      <div class="cover">
+        <div class="brand"><i class="mark"></i> MESBot</div>
+        <div class="cover-copy">
+          <h1>生产问数<br />工作台<span>.</span></h1>
+          <p>在对话中查询生产数据，核对 SQL，追踪执行结果。</p>
+        </div>
+        <div class="drawing" aria-hidden="true">
+          <i></i><i></i><i></i><i></i>
+        </div>
+      </div>
+      <main class="sign">
+        <form id="credentials">
+          <div class="overline">MESBot / 工作空间</div>
+          <h2>登录工作台</h2>
+          <label
+            >账号<input
+              id="account"
+              autocomplete="username"
+              required
+              autofocus /></label
+          ><label
+            >密码<input
+              id="password"
+              type="password"
+              autocomplete="current-password"
+              required /></label
+          ><button class="primary" id="sign-in">登录 <span>→</span></button>
+          <p id="login-error" role="alert"></p>
+        </form>
+      </main>
+    </section>
+    <section id="workspace" hidden>
+      <aside>
+        <div class="brand"><i class="mark"></i> MESBot</div>
+        <button id="new">＋　新建会话</button>
+        <h3>最近会话</h3>
+        <nav id="history"></nav>
+        <button id="logout">退出登录</button>
+      </aside>
+      <main class="desk">
+        <header>
+          <div>
+            <small>MESBot　/　问数</small>
+            <h2 id="title">生产问数</h2>
+          </div>
+          <button id="reload">刷新工作区</button>
+        </header>
+        <section id="thread" aria-label="会话记录"></section>
+        <form id="composer">
+          <div id="notice" role="status"></div>
+          <label class="source"
+            >数据源
+            <select id="datasource" aria-label="数据源"></select></label
+          ><textarea
+            id="question"
+            rows="2"
+            placeholder="输入生产问题，或接着上轮结果追问…"
+            aria-label="问题"
+            required
+          ></textarea>
+          <div class="tools">
+            <small>Ctrl + Enter 发送</small
+            ><label
+              >模型
+              <select id="model" aria-label="本轮模型"></select></label
+            ><button id="send" class="primary">发送 ↑</button
+            ><button type="button" id="stop" hidden>停止接收</button>
+          </div>
+        </form>
+      </main>
+    </section>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

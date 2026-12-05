@@ -16,9 +16,11 @@ from apps.chat.curd.chat import delete_chat_with_user, get_chart_data_with_user,
     format_json_data, format_json_list_data, get_chart_config, list_recent_questions, rename_chat_with_user, \
     get_chat_log_history, get_chart_data_with_user_live, get_chat_record_for_user
 from apps.chat.models.chat_model import CreateChat, ChatRecord, RenameChat, ChatQuestion, AxisObj, QuickCommand, \
-    ChatInfo, Chat, ChatFinishStep, ChatQuestionBase, SimpleChat, ChatItem
+    ChatInfo, Chat, ChatFinishStep, PageQuestion, SimpleChat, ChatItem
 from apps.chat.task.llm import LLMService
 from apps.swagger.i18n import PLACEHOLDER_PREFIX
+from apps.system.crud.aimodel_manage import get_ai_model_list_by_workspace
+from apps.system.models.system_model import AiModelBrief
 from apps.system.schemas.permission import SqlbotPermission, require_permissions
 from common.audit.models.log_model import OperationType, OperationModules
 from common.audit.schemas.logger_decorator import LogConfig, system_log
@@ -27,6 +29,11 @@ from common.utils.command_utils import parse_quick_command
 from common.utils.data_format import DataFormat
 
 router = APIRouter(tags=["Data Q&A"], prefix="/chat")
+
+
+@router.get("/model-options", response_model=List[AiModelBrief])
+async def model_options(session: SessionDep, current_user: CurrentUser):
+    return get_ai_model_list_by_workspace(session, current_user.oid, with_default=False)
 
 
 @router.get("/list", response_model=List[ChatItem], summary=f"{PLACEHOLDER_PREFIX}get_chat_list")
@@ -250,9 +257,10 @@ def find_base_question(record_id: int, session: SessionDep):
 
 @router.post("/question", summary=f"{PLACEHOLDER_PREFIX}ask_question")
 @require_permissions(permission=SqlbotPermission(type='chat', keyExpression="request_question.chat_id"))
-async def question_answer(session: SessionDep, current_user: CurrentUser, request_question: ChatQuestionBase,
+async def question_answer(session: SessionDep, current_user: CurrentUser, request_question: PageQuestion,
                           current_assistant: CurrentAssistant):
-    question = ChatQuestion(chat_id=request_question.chat_id, question=request_question.question)
+    question = ChatQuestion(chat_id=request_question.chat_id, question=request_question.question,
+                            custom_model=request_question.custom_model)
     return await question_answer_inner(session, current_user, question, current_assistant, embedding=True)
 
 

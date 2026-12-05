@@ -414,6 +414,10 @@ class ChatQuestionBase(BaseModel):
     chat_id: int = Body(description='会话ID')
 
 
+class PageQuestion(ChatQuestionBase):
+    custom_model: Optional[str | int] = None
+
+
 class McpQuestion(ChatQuestionBase):
     token: str = Body(description='token')
     stream: Optional[bool] = Body(description='是否流式输出，默认为true开启, 关闭false则返回JSON对象', default=True)

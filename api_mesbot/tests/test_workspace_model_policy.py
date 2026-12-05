@@ -654,3 +654,15 @@ def test_followup_http_operations_revalidate_policy(environment, entry):
     response = request()
     assert "disabled" in response.text
     assert len(env.calls) == 1
+
+
+def test_page_lists_workspace_models_and_checks_explicit_choice(environment):
+    env = environment
+    options = env.client.get("/chat/model-options")
+    assert options.status_code == 200
+    assert {int(item["id"]) for item in options.json()} == {20, 30}
+    payload = {"chat_id": 101, "question": "hello", "custom_model": "30"}
+    assert '"model_id": 30' in env.client.post("/chat/question", json=payload).text
+    payload["custom_model"] = "10"
+    assert "not authorized" in env.client.post("/chat/question", json=payload).text
+    assert env.calls == ["base-30"]

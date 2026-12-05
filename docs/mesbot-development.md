@@ -6,7 +6,7 @@
 
 `api_mesbot/` 保存 FastAPI 业务代码和数据库迁移。Compose 将入口、业务模块、模板、翻译和迁移只读挂载到固定摘要的 SQLBot 运行镜像。Python 环境、数据库驱动、已发布的 xpack wheel、向量模型、内置 PostgreSQL 和图表服务由镜像提供。PostgreSQL 和图表服务仅供容器内部使用。API 容器仍包含上游随包页面，开发和回归的统一入口为 web。
 
-后续 MES 页面可以作为同仓库的另一个客户端独立启动，复用此 API。登录、权限、会话和问数逻辑集中在后端。
+`web_mesbot/` 已提供独立 MES 问数工作台，使用同一个后端。启动与功能见 [MES 客户端说明](mes-client.md)。
 
 ## 前端开发
 
