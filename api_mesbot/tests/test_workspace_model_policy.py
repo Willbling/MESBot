@@ -666,3 +666,13 @@ def test_page_lists_workspace_models_and_checks_explicit_choice(environment):
     payload["custom_model"] = "10"
     assert "not authorized" in env.client.post("/chat/question", json=payload).text
     assert env.calls == ["base-30"]
+
+
+def test_page_default_model_follows_workspace_policy(environment):
+    env = environment
+    assert env.client.get("/chat/default-model").json()["id"] == "10"
+    assert save(env, True, "20").status_code == 200
+    data = env.client.get("/chat/default-model").json()
+    assert data == {"id": "20", "name": "model-20", "supplier": 15, "default_model": True}
+    assert save(env, True, None).status_code == 200
+    assert env.client.get("/chat/default-model").json() is None

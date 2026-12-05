@@ -1,3 +1,5 @@
+import { initLayout, fillPicker, profile, resetView } from './workspace.js'
+initLayout()
 const $ = (id) => document.getElementById(id)
 const base = '/api/v1'
 const storageKey = 'mesbot.session'
@@ -30,6 +32,7 @@ function status(message = '') {
   $('notice').textContent = message
 }
 function logout() {
+  resetView()
   sessionStorage.removeItem(storageKey)
   sessionStorage.removeItem('mesbot.models')
   token = null
@@ -133,10 +136,6 @@ function lock(value) {
   $('send').hidden = Boolean(controller)
   for (const button of $('history').children) button.disabled = value
 }
-function choices(node, items, emptyLabel) {
-  node.replaceChildren(new Option(emptyLabel, ''))
-  for (const item of items) node.add(new Option(item.name, String(item.id)))
-}
 function renderHistory() {
   $('history').replaceChildren()
   for (const chat of history) {
@@ -196,16 +195,24 @@ function welcome() {
   renderHistory()
 }
 async function refresh() {
-  const [ds, ms, chats] = await Promise.all([
+  const [ds, ms, chats, effective, user] = await Promise.all([
     request('/datasource/list'),
     request('/chat/model-options'),
     request('/chat/list'),
+    request('/chat/default-model'),
+    request('/user/info'),
   ])
   sources = ds
   models = ms
   history = chats
-  choices($('datasource'), sources, '选择数据源')
-  choices($('model'), models, '使用默认模型')
+  profile(user)
+  fillPicker('datasource', sources, '选择数据源')
+  fillPicker(
+    'model',
+    models,
+    effective ? '默认 · ' + effective.name : '无可用默认模型',
+    effective,
+  )
   if (!models.length) {
     const hint = new Option('此工作空间尚未授权其他模型', '')
     hint.disabled = true
@@ -552,4 +559,9 @@ $('question').onkeydown = (e) => {
     $('composer').requestSubmit()
   }
 }
+window.addEventListener('storage', (event) => {
+  if (event.storageArea !== sessionStorage || event.key !== storageKey) return
+  if (!event.newValue) return logout()
+  if (event.newValue !== token) window.location.reload()
+})
 if (token) void openWorkspace()

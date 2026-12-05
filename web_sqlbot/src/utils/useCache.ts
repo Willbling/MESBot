@@ -24,6 +24,19 @@ export const useCache = (type: CacheType = 'localStorage') => {
         return originalMethod
       }
 
+      // Keep the embedded admin UI on the MES tab's session, including logout.
+      if (window.parent !== window && window.location.pathname === '/console/' &&
+          (prop === 'get' || prop === 'set' || prop === 'delete')) {
+        return (key: string, ...args: any[]) => {
+          if (key === 'user.token') {
+            if (prop === 'get') return sessionStorage.getItem('mesbot.session')
+            if (prop === 'delete') return sessionStorage.removeItem('mesbot.session')
+            return sessionStorage.setItem('mesbot.session', String(args[0]))
+          }
+          return (originalMethod as (...params: any[]) => any).apply(target, [prefix + key, ...args])
+        }
+      }
+
       if (methodsNeedKeyPrefix.has(prop as string)) {
         return function (this: any, key: string, ...args: any[]) {
           // 自动加上前缀

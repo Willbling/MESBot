@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#123f37" />
+    <meta name="theme-color" content="#ededee" />
     <title>MESBot · 生产问数</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
@@ -41,17 +41,68 @@
       </main>
     </section>
     <section id="workspace" hidden>
-      <aside>
-        <div class="brand"><i class="mark"></i> MESBot</div>
-        <button id="new">＋　新建会话</button>
-        <h3>最近会话</h3>
-        <nav id="history"></nav>
-        <button id="logout">退出登录</button>
+      <nav class="rail" aria-label="工作台导航">
+        <button
+          id="profile"
+          class="rail-btn avatar"
+          aria-label="账号"
+          data-tip="账号"
+        >
+          <span id="initial">我</span></button
+        ><button
+          id="chat-tab"
+          class="rail-btn"
+          aria-label="智能问数"
+          data-tip="智能问数"
+        >
+          <img src="/icons/menu/icon_chat_outlined.svg" alt="" /></button
+        ><button
+          id="ds-tab"
+          class="rail-btn"
+          aria-label="数据源"
+          data-tip="数据源"
+        >
+          <img src="/icons/menu/icon_database_outlined.svg" alt="" /></button
+        ><button
+          id="model-tab"
+          class="rail-btn"
+          aria-label="AI 模型配置"
+          data-tip="AI 模型配置"
+        >
+          <img src="/icons/menu/icon_dataset_outlined.svg" alt="" /></button
+        ><button
+          class="rail-btn bottom"
+          id="settings-toggle"
+          aria-label="设置"
+          data-tip="设置"
+          aria-expanded="false"
+        >
+          <i class="hamburger"></i>
+        </button>
+      </nav>
+      <aside id="sidebar">
+        <div class="side-head">
+          <strong>MESBot</strong
+          ><button id="collapse" aria-label="收起会话侧栏" title="收起会话侧栏">
+            ◧
+          </button>
+        </div>
+        <button id="new">＋　新建会话</button
+        ><button
+          id="history-toggle"
+          aria-expanded="true"
+          aria-controls="history"
+        >
+          会话历史　⌄
+        </button>
+        <nav id="history" aria-label="最近会话"></nav>
       </aside>
       <main class="desk">
         <header>
           <div>
-            <small>MESBot　/　问数</small>
+            <button id="expand" aria-label="展开会话侧栏" title="展开会话侧栏">
+              ◧
+            </button>
             <h2 id="title">生产问数</h2>
           </div>
           <button id="reload">刷新工作区</button>
@@ -79,6 +130,29 @@
           </div>
         </form>
       </main>
+      <section id="management" hidden>
+        <iframe id="admin-frame" title="管理页面"></iframe>
+      </section>
+      <section id="settings" popover aria-label="外观设置">
+        <div class="side-head">
+          <strong>设置</strong
+          ><button id="close-settings" aria-label="关闭设置">×</button>
+        </div>
+        <label
+          >页面主题<select id="theme">
+            <option value="light">浅色模式</option>
+            <option value="dark">深色模式</option>
+            <option value="auto">跟随系统</option>
+          </select></label
+        ><label
+          >字体大小<select id="font">
+            <option value="14">小</option>
+            <option value="16">标准</option>
+            <option value="18">大</option>
+            <option value="20">特大</option>
+          </select></label
+        ><button id="logout">退出登录</button>
+      </section>
     </section>
     <script type="module" src="/app.js"></script>
   </body>

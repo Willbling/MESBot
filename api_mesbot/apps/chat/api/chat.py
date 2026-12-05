@@ -20,7 +20,9 @@ from apps.chat.models.chat_model import CreateChat, ChatRecord, RenameChat, Chat
 from apps.chat.task.llm import LLMService
 from apps.swagger.i18n import PLACEHOLDER_PREFIX
 from apps.system.crud.aimodel_manage import get_ai_model_list_by_workspace
-from apps.system.models.system_model import AiModelBrief
+from apps.system.crud.workspace_model import resolve_model_id
+from apps.system.models.system_model import AiModelBrief, AiModelDetail
+from common.error import SingleMessageError
 from apps.system.schemas.permission import SqlbotPermission, require_permissions
 from common.audit.models.log_model import OperationType, OperationModules
 from common.audit.schemas.logger_decorator import LogConfig, system_log
@@ -29,6 +31,16 @@ from common.utils.command_utils import parse_quick_command
 from common.utils.data_format import DataFormat
 
 router = APIRouter(tags=["Data Q&A"], prefix="/chat")
+
+
+@router.get("/default-model", response_model=Optional[AiModelBrief])
+async def default_model(session: SessionDep, current_user: CurrentUser, trans: Trans):
+    try:
+        model_id = resolve_model_id(session, current_user.oid, trans)
+    except SingleMessageError:
+        return None
+    model = session.get(AiModelDetail, model_id)
+    return AiModelBrief(id=model.id, name=model.name, supplier=model.supplier, default_model=True)
 
 
 @router.get("/model-options", response_model=List[AiModelBrief])
