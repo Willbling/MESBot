@@ -107,28 +107,30 @@
           </div>
           <button id="reload">刷新工作区</button>
         </header>
-        <section id="thread" aria-label="会话记录"></section>
-        <form id="composer">
-          <div id="notice" role="status"></div>
-          <label class="source"
-            >数据源
-            <select id="datasource" aria-label="数据源"></select></label
-          ><textarea
-            id="question"
-            rows="2"
-            placeholder="输入生产问题，或接着上轮结果追问…"
-            aria-label="问题"
-            required
-          ></textarea>
-          <div class="tools">
-            <small>Ctrl + Enter 发送</small
-            ><label
-              >模型
-              <select id="model" aria-label="本轮模型"></select></label
-            ><button id="send" class="primary">发送 ↑</button
-            ><button type="button" id="stop" hidden>停止接收</button>
-          </div>
-        </form>
+        <div id="chat-scroll">
+          <section id="thread" aria-label="会话记录"></section>
+          <form id="composer">
+            <div id="notice" role="status"></div>
+            <label class="source"
+              >数据源
+              <select id="datasource" aria-label="数据源"></select></label
+            ><textarea
+              id="question"
+              rows="2"
+              placeholder="输入生产问题，或接着上轮结果追问…"
+              aria-label="问题"
+              required
+            ></textarea>
+            <div class="tools">
+              <small>Ctrl + Enter 发送</small
+              ><label
+                >模型
+                <select id="model" aria-label="本轮模型"></select></label
+              ><button id="send" class="primary">发送 ↑</button
+              ><button type="button" id="stop" hidden>停止接收</button>
+            </div>
+          </form>
+        </div>
       </main>
       <section id="management" hidden>
         <iframe id="admin-frame" title="管理页面"></iframe>

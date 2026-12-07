@@ -70,3 +70,39 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
     {chat_id:'901',trace_steps:true,question:'继续查询'},
   ])
 })
+
+test('长回答滚到底时末行位于输入框上方，滚动区域延伸到视口底部', async ({page}) => {
+  await page.addInitScript(() => sessionStorage.setItem('mesbot.session', 'fixture-token'))
+  await page.route('**/api/v1/**', route => {
+    const path = new URL(route.request().url()).pathname.slice('/api/v1'.length)
+    const data = {
+      '/chat/list': [{id: '11', brief: '长回答'}],
+      '/user/info': {account: 'admin'},
+      '/chat/default-model': null,
+      '/chat/11/with_data': {id: '11', records: [{id:'12', question:'查看工单',
+        analysis: '工单记录\n'.repeat(100) + '最后一行', finish:true}]},
+    }
+    return route.fulfill({json:{code:0, data:data[path] ?? []}})
+  })
+  await page.goto('/')
+  await page.getByRole('button', {name:'长回答'}).click()
+  await expect(page.locator('.turn p').last()).toContainText('最后一行')
+  for (const size of [{width:1280,height:720},{width:700,height:540}]) {
+    await page.setViewportSize(size)
+    const geometry = await page.evaluate(() => {
+      const scroll = document.querySelector('#chat-scroll')
+      scroll.scrollTop = scroll.scrollHeight
+      const rect = selector => document.querySelector(selector).getBoundingClientRect()
+      return {
+        hasOverflow: scroll.scrollTop > 0,
+        trackGap: innerHeight - scroll.getBoundingClientRect().bottom,
+        contentGap: rect('#composer').top - rect('.turn').bottom,
+        composerGap: innerHeight - rect('#composer').bottom,
+      }
+    })
+    expect(geometry.hasOverflow).toBe(true)
+    expect(Math.abs(geometry.trackGap)).toBeLessThanOrEqual(1)
+    expect(geometry.contentGap).toBeGreaterThan(0)
+    expect(geometry.composerGap).toBeGreaterThanOrEqual(0)
+  }
+})

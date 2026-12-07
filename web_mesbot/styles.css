@@ -403,12 +403,18 @@ header h2 {
 .collapsed #expand {
   display: block;
 }
-#thread {
+#chat-scroll {
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 1.5rem max(1rem, calc((100% - 54rem) / 2));
   scrollbar-gutter: stable;
+  overflow-anchor: none;
+}
+#thread {
+  flex: 1 0 auto;
+  padding: 1.5rem max(1rem, calc((100% - 54rem) / 2));
 }
 .welcome {
   margin: clamp(2rem, 12vh, 8rem) auto;
@@ -553,6 +559,9 @@ th {
   background: #8391bb;
 }
 #composer {
+  position: sticky;
+  bottom: 1rem;
+  flex: none;
   width: min(54rem, calc(100% - 2rem));
   align-self: center;
   margin: 0 0 1rem;

@@ -11,6 +11,16 @@ let models = []
 let controller = null
 let busy = false
 let sdkReady
+const chatScroll = $('chat-scroll')
+let followStream = false
+chatScroll.addEventListener('scroll', () => {
+  followStream = chatScroll.scrollHeight - chatScroll.clientHeight - chatScroll.scrollTop < 8
+})
+const followLayout = new ResizeObserver(() => {
+  if (controller && followStream) chatScroll.scrollTop = chatScroll.scrollHeight
+})
+followLayout.observe($('thread'))
+followLayout.observe($('composer'))
 
 function element(tag, text, cls) {
   const node = document.createElement(tag)
@@ -582,7 +592,8 @@ async function send() {
   renderHistory()
   $('question').value = ''
   const card = turn(question, $('model').selectedOptions[0]?.text)
-  $('thread').scrollTop = $('thread').scrollHeight
+  followStream = true
+  chatScroll.scrollTop = chatScroll.scrollHeight
   controller = new AbortController()
   lock(true)
   let ended = false,
