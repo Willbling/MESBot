@@ -84,6 +84,8 @@ function frameAppearance() {
     doc.head.append(style)
   }
   style.textContent =
+    '.system-layout > .left-side {display:none!important} ' +
+    '.system-layout > .right-main {width:100%!important;flex:1;min-width:0;padding-left:8px} ' +
     'html {zoom:' +
     Number($('font').value) / 16 +
     '}' +
