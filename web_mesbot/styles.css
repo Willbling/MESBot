@@ -439,6 +439,55 @@ header h2 {
   margin-bottom: 1rem;
   overflow: hidden;
 }
+.user-bubble {
+  width: fit-content;
+  max-width: min(82%, 40rem);
+  margin: 1.35rem 0 .85rem auto;
+  padding: .7rem 1rem;
+  border-radius: 1.1rem 1.1rem .25rem 1.1rem;
+  background: var(--selected);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.trace-content pre, .execution-dialog pre {
+  max-height: 14rem;
+  overflow: auto;
+  font-size: .85rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.execution-dialog {
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(45rem, 100%);
+  height: 100%;
+  max-height: 100%;
+  max-width: 100%;
+  background: var(--paper);
+  color: var(--ink);
+  border: 0;
+  border-left: 1px solid var(--line);
+  padding: 0 1.25rem 1.25rem;
+}
+.execution-dialog::backdrop { background: rgb(0 0 0 / 35%); }
+.execution-dialog header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+  padding: .8rem 0;
+}
+.execution-dialog details {
+  padding: .85rem;
+  border: 1px solid var(--line);
+  border-radius: .6rem;
+  margin-top: .55rem;
+}
+.execution-dialog summary { cursor: pointer; }
 .turn h3 {
   font-size: 1.15rem;
 }

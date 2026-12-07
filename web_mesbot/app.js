@@ -271,9 +271,65 @@ function tableView(rows, fields = []) {
   result.append(wrap, more)
   return result
 }
+const operations = {
+  COMPLETE_QUESTION: '问题补全', EXTRACT_KEYWORDS: '提取关键词', FILTER_TERMS: '匹配术语',
+  FILTER_SQL_EXAMPLE: '匹配 SQL 示例', FILTER_CUSTOM_PROMPT: '匹配自定义提示词',
+  CHOOSE_TABLE: '匹配数据表', CHOOSE_DATASOURCE: '选择数据源', GENERATE_SQL: '生成 SQL',
+  GENERATE_SQL_WITH_PERMISSIONS: '应用数据权限', GENERATE_DYNAMIC_SQL: '生成动态 SQL',
+  EXECUTE_SQL: '执行 SQL', GENERATE_CHART: '生成图表结构', GENERATE_PICTURE: '渲染图表',
+  ANALYSIS: '分析结果', PREDICT_DATA: '预测数据',
+}
+function stepName(step) {
+  let count = step.table_count
+  if (count == null && step.operate === 'CHOOSE_TABLE' && typeof step.message === 'string') {
+    const headers = step.message.match(/^# Table: .+/gm)
+    if (headers) count = headers.length
+  }
+  return (operations[step.operate] || step.operate) +
+    (count != null ? ' · ' + count + ' 张表' : '')
+}
+function traceField(container, label, value) {
+  if (value == null || value === '') return
+  container.append(element('small', label, 'meta'),
+    element('pre', typeof value === 'string' ? value : JSON.stringify(value, null, 2)))
+}
+async function showExecution(id, question) {
+  const dialog = element('dialog', null, 'execution-dialog')
+  dialog.setAttribute('aria-label', '执行详情')
+  const header = element('header')
+  const close = element('button', '关闭')
+  close.onclick = () => dialog.close()
+  header.append(element('strong', '执行详情'), close)
+  const body = element('section', '正在读取日志…')
+  dialog.append(header, body)
+  document.body.append(dialog)
+  dialog.onclose = () => dialog.remove()
+  dialog.showModal()
+  try {
+    const log = await request('/chat/record/' + encodeURIComponent(id) + '/log')
+    body.replaceChildren(element('p', (log.total_tokens ?? 0) + ' tokens' +
+      (log.duration != null ? ' · ' + log.duration + ' 秒' : '')))
+    traceField(body, '本轮问题', question)
+    for (const step of log.steps || []) {
+      const content = element('div')
+      if (Array.isArray(step.message) && !step.local_operation) {
+        for (const msg of step.message) {
+          const roles = {system: '系统提示词', human: '输入', user: '输入', ai: '模型输出', assistant: '模型输出'}
+          traceField(content, roles[msg.type || msg.role] || '消息', msg.content ?? msg)
+        }
+      } else traceField(content, '运行结果', step.message)
+      traceField(content, '模型推理', step.reasoning_content)
+      if (!content.childElementCount) content.textContent = '此步骤没有记录内容。'
+      const state = step.error ? '失败' : step.finish_time ? '完成' : '未完成'
+      body.append(detail([stepName(step), state, step.duration != null && step.duration + ' 秒',
+        step.total_tokens > 0 && step.total_tokens + ' tokens'].filter(Boolean).join(' · '), content))
+    }
+    if (!log.steps?.length) body.append(element('p', '暂无步骤日志。'))
+  } catch (err) { body.textContent = err.message }
+}
 function turn(question, model) {
   const box = element('article', null, 'turn')
-  box.append(element('h3', question))
+  $('thread').append(element('p', question, 'user-bubble'))
   if (model) box.append(element('small', model, 'meta'))
   const list = element('ol')
   const steps = detail('执行过程', list)
@@ -281,9 +337,56 @@ function turn(question, model) {
   box.append(steps)
   $('thread').append(box)
   const labels = new Set()
+  const trace = new Map()
+  const inspect = element('button', '执行详情')
+  inspect.hidden = true
+  box.append(inspect)
   return {
     box,
     steps,
+    identify(id) {
+      inspect.hidden = false
+      inspect.onclick = () => showExecution(id, question)
+    },
+    update(event) {
+      let row = trace.get(event.id)
+      if (!row) {
+        const content = element('div', null, 'trace-content')
+        const thought = element('pre')
+        const output = element('pre')
+        thought.hidden = output.hidden = true
+        content.append(thought, output)
+        const group = detail(stepName(event), content)
+        const item = element('li')
+        item.append(group)
+        list.append(item)
+        row = {group, thought, output}
+        trace.set(event.id, row)
+      }
+      if (event.phase === 'delta') {
+        for (const [node, text] of [[row.thought, event.reasoning], [row.output, event.output]]) {
+          if (text) {
+            node.hidden = false
+            node.append(document.createTextNode(text))
+            node.scrollTop = node.scrollHeight
+          }
+        }
+        return
+      }
+      row.group.firstChild.textContent = stepName(event) + ' · ' +
+        ({done: '完成', start: '执行中', error: '失败'}[event.phase] || event.phase)
+      row.group.open = event.phase === 'start'
+      if (event.result) {
+        row.output.hidden = false
+        row.output.textContent = event.result
+      }
+    },
+    interrupt() {
+      for (const row of trace.values()) {
+        const heading = row.group.firstChild
+        heading.textContent = heading.textContent.replace(/ · 执行中$/, ' · 中断')
+      }
+    },
     add(label) {
       if (!labels.has(label)) {
         labels.add(label)
@@ -366,6 +469,7 @@ function savedRecord(record) {
     record.question || '问数结果',
     name || (record.ai_modal_id ? '模型 ID · ' + record.ai_modal_id : ''),
   )
+  card.identify(record.id)
   if (record.sql) {
     card.add('SQL 已生成')
     card.box.append(detail('查看 SQL', element('pre', record.sql)))
@@ -389,6 +493,29 @@ function savedRecord(record) {
     card.add('执行失败')
     card.box.append(element('p', record.error, 'error'))
   } else card.add(record.finish ? '已结束' : '尚无完成记录')
+  let loaded = false
+  card.steps.ontoggle = async () => {
+    if (!card.steps.open || loaded) return
+    loaded = true
+    try {
+      const log = await request('/chat/record/' + encodeURIComponent(record.id) + '/log')
+      if (!log.steps?.length) return
+      card.steps.querySelector('ol').replaceChildren()
+      for (const [id, step] of log.steps.entries()) {
+        const messages = step.message
+        const output = Array.isArray(messages) && !step.local_operation
+          ? messages.filter(msg => ['ai', 'assistant'].includes(msg.type || msg.role)).at(-1)?.content
+          : messages
+        const event = {...step, id}
+        card.update({...event, phase: 'delta', reasoning: step.reasoning_content,
+          output: typeof output === 'string' ? output : JSON.stringify(output, null, 2)})
+        card.update({...event, phase: step.error ? 'error' : step.finish_time ? 'done' : '未完成'})
+      }
+    } catch (err) {
+      loaded = false
+      card.add('步骤日志读取失败：' + err.message)
+    }
+  }
   card.steps.open = Boolean(record.error)
 }
 async function selectChat(id) {
@@ -463,13 +590,13 @@ async function send() {
     recordId,
     chart,
     hasData = false
-  card.add('正在等待后端响应')
   try {
     const stream = await request(
       '/chat/question',
       post(
         {
           chat_id: current.id,
+          trace_steps: true,
           question,
           ...(choice ? { custom_model: choice } : {}),
         },
@@ -478,41 +605,35 @@ async function send() {
     )
     await consume(stream, (event) => {
       switch (event.type) {
+        case 'execution-step':
+          recordId = event.record_id
+          card.identify(recordId)
+          card.update(event)
+          break
         case 'id':
           recordId = event.id
-          card.add('后端已建立问数记录')
+          card.identify(recordId)
           break
         case 'brief':
           current.brief = event.brief
           $('title').textContent = event.brief
           renderHistory()
           break
-        case 'datasource-result':
-          card.add('正在选择数据源')
-          break
-        case 'sql-result':
-          card.add('正在生成 SQL')
-          break
         case 'sql':
-          card.add('SQL 已生成')
           card.box.append(detail('查看 SQL', element('pre', event.content)))
           break
         case 'sql-data':
           hasData = true
-          card.add('查询执行成功')
-          break
-        case 'chart-result':
-          card.add('正在生成图表配置')
           break
         case 'chart':
           chart =
             typeof event.content === 'string'
               ? parse(event.content)
               : event.content
-          card.add('已生成图表配置')
           break
         case 'error':
           failed = true
+          card.interrupt()
           card.add('执行失败')
           card.box.append(
             element('p', event.content || '后端执行失败', 'error'),
@@ -533,9 +654,10 @@ async function send() {
     if (!failed) {
       if (!ended) throw Error('连接已结束，未收到完成事件。')
       card.add('本轮已完成')
-      card.steps.open = false
+      card.steps.open = true
     }
   } catch (err) {
+    card.interrupt()
     card.add(
       err.name === 'AbortError'
         ? '已停止接收，可重新打开会话查看后端结果。'

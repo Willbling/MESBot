@@ -689,6 +689,8 @@ def get_chat_log_history(session: SessionDep, chat_record_id: int, current_user:
                 local_operation=log.local_operation,
                 error=log.error,
                 message=message,
+                reasoning_content=log.reasoning_content,
+                table_count=log.token_usage.get('table_count') if isinstance(log.token_usage, dict) else None,
             )
 
             steps.append(history_item)

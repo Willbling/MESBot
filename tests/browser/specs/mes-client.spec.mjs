@@ -15,11 +15,16 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
     if (path === '/chat/question') {
       payloads.push(route.request().postDataJSON())
       const events = payloads.length === 1
-        ? [{type:'id',id:'902'},{type:'sql-result'},{type:'sql',content:'SELECT 7 AS qty'},
+        ? [{type:'id',id:'902'},{type:'execution-step',id:'1',record_id:'902',operate:'CHOOSE_TABLE',phase:'start'},
+          {type:'execution-step',id:'1',record_id:'902',operate:'CHOOSE_TABLE',phase:'done',table_count:2},
+          {type:'execution-step',id:'2',record_id:'902',operate:'GENERATE_SQL',phase:'delta',reasoning:'核对工单字段'},
+          {type:'execution-step',id:'2',record_id:'902',operate:'GENERATE_SQL',phase:'done'},{type:'sql',content:'SELECT 7 AS qty'},
           {type:'sql-data'},{type:'chart',content:JSON.stringify({axis:{x:{value:'line'},y:{value:'qty'}}})},{type:'finish'}]
         : [{type:'error',content:'测试模型不可用'}]
       return route.fulfill({contentType:'text/event-stream',body:events.map(e=>'data:'+JSON.stringify(e)+'\n\n').join('')})
     }
+    if (path === '/chat/record/902/log') return reply({steps:[{operate:'GENERATE_SQL', finish_time:'now',
+      message:[{type:'system',content:'仅查询工单'}], reasoning_content:'核对工单字段'}]})
     if (path === '/chat/record/902/data') return reply({fields:['line','qty'],data:[{line:'A',qty:7}]})
     throw Error('Unexpected request: '+path)
   })
@@ -44,6 +49,14 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
   await page.getByLabel('问题',{exact:true}).fill('查询测试产线')
   await page.getByRole('button',{name:'发送 ↑'}).click()
   await expect(page.getByRole('cell',{name:'7',exact:true})).toBeVisible()
+  await expect(page.locator('.user-bubble')).toHaveText('查询测试产线')
+  await expect(page.getByText('匹配数据表 · 2 张表 · 完成')).toBeVisible()
+  await page.getByRole('button',{name:'执行详情'}).click()
+  const dialog = page.getByRole('dialog',{name:'执行详情'})
+  await dialog.locator('summary').click()
+  await expect(dialog.getByText('仅查询工单')).toBeVisible()
+  await expect(dialog.getByText('核对工单字段')).toBeVisible()
+  await dialog.getByText('关闭').click()
   await page.getByText('查看 SQL',{exact:true}).click()
   await expect(page.getByText('SELECT 7 AS qty',{exact:true})).toBeVisible()
   await page.getByText(/数值对比/).click()
@@ -53,7 +66,7 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
   await page.getByLabel('问题',{exact:true}).press('Control+Enter')
   await expect(page.getByText('测试模型不可用')).toBeVisible()
   expect(payloads).toEqual([
-    {chat_id:'901',question:'查询测试产线',custom_model:'30'},
-    {chat_id:'901',question:'继续查询'},
+    {chat_id:'901',trace_steps:true,question:'查询测试产线',custom_model:'30'},
+    {chat_id:'901',trace_steps:true,question:'继续查询'},
   ])
 })

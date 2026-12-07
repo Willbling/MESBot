@@ -220,6 +220,8 @@ class ChatInfo(BaseModel):
 
 
 class ChatLogHistoryItem(BaseModel):
+    reasoning_content: Optional[str] = None
+    table_count: Optional[int] = None
     start_time: Optional[datetime] = None
     finish_time: Optional[datetime] = None
     duration: Optional[float] = None  # 耗时字段（单位：秒）
@@ -377,6 +379,7 @@ class AiModelQuestion(BaseModel):
 
 
 class ChatQuestion(AiModelQuestion):
+    trace_steps: bool = False
     chat_id: int
     datasource_id: Optional[int] = None
     custom_model: Optional[str | int] = None
@@ -415,6 +418,7 @@ class ChatQuestionBase(BaseModel):
 
 
 class PageQuestion(ChatQuestionBase):
+    trace_steps: bool = False
     custom_model: Optional[str | int] = None
 
 

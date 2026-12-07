@@ -272,7 +272,8 @@ def find_base_question(record_id: int, session: SessionDep):
 async def question_answer(session: SessionDep, current_user: CurrentUser, request_question: PageQuestion,
                           current_assistant: CurrentAssistant):
     question = ChatQuestion(chat_id=request_question.chat_id, question=request_question.question,
-                            custom_model=request_question.custom_model)
+                            custom_model=request_question.custom_model,
+                            trace_steps=request_question.trace_steps and not current_assistant)
     return await question_answer_inner(session, current_user, question, current_assistant, embedding=True)
 
 

@@ -366,7 +366,7 @@ class LLMService:
         return format_chart_fields(chart_info)
 
     def filter_terminology_template(self, _session: Session, oid: int = None, ds_id: int = None):
-        self.current_logs[OperationEnum.FILTER_TERMS] = start_log(session=_session,
+        self.current_logs[OperationEnum.FILTER_TERMS] = self._start_step(session=_session,
                                                                   operate=OperationEnum.FILTER_TERMS,
                                                                   record_id=self.record.id, local_operation=True)
         calculate_oid = oid
@@ -395,14 +395,14 @@ class LLMService:
             f"retrieval_mode={'literal_and_vector' if self.embedding_config.enabled else 'literal_only'} "
             f"result_count={len(term_list)}"
         )
-        self.current_logs[OperationEnum.FILTER_TERMS] = end_log(session=_session,
+        self.current_logs[OperationEnum.FILTER_TERMS] = self._end_step(session=_session,
                                                                 log=self.current_logs[OperationEnum.FILTER_TERMS],
                                                                 full_message=term_list)
 
     def filter_custom_prompts(self, _session: Session, custom_prompt_type: CustomPromptTypeEnum, oid: int = None,
                               ds_id: int = None):
         if SQLBotLicenseUtil.valid():
-            self.current_logs[OperationEnum.FILTER_CUSTOM_PROMPT] = start_log(session=_session,
+            self.current_logs[OperationEnum.FILTER_CUSTOM_PROMPT] = self._start_step(session=_session,
                                                                               operate=OperationEnum.FILTER_CUSTOM_PROMPT,
                                                                               record_id=self.record.id,
                                                                               local_operation=True)
@@ -422,7 +422,7 @@ class LLMService:
                                                                                     custom_prompt_type,
                                                                                     calculate_oid,
                                                                                     calculate_ds_id)
-            self.current_logs[OperationEnum.FILTER_CUSTOM_PROMPT] = end_log(session=_session,
+            self.current_logs[OperationEnum.FILTER_CUSTOM_PROMPT] = self._end_step(session=_session,
                                                                             log=self.current_logs[
                                                                                 OperationEnum.FILTER_CUSTOM_PROMPT],
                                                                             full_message=prompt_list)
@@ -453,7 +453,7 @@ class LLMService:
             "current": {"turn": len(questions) + 1, "question": original},
         }, ensure_ascii=False)))
         log_messages = [{'type': msg.type, 'content': msg.content} for msg in messages]
-        self.current_logs[OperationEnum.COMPLETE_QUESTION] = start_log(
+        self.current_logs[OperationEnum.COMPLETE_QUESTION] = self._start_step(
             session=_session,
             ai_modal_id=self.chat_question.ai_modal_id,
             ai_modal_name=self.chat_question.ai_modal_name,
@@ -468,7 +468,7 @@ class LLMService:
         completed = original
         reason = "completed"
         try:
-            for chunk in process_stream(self.llm.stream(messages), usage):
+            for chunk in self._step_stream(self.llm.stream(messages), usage):
                 response += chunk.get("content", "") or ""
                 reasoning_content += chunk.get("reasoning_content", "") or ""
             try:
@@ -495,7 +495,7 @@ class LLMService:
             'type': 'ai', 'content': response,
             'completion': {'reason': reason, 'question': completed},
         })
-        log = end_log(
+        log = self._end_step(
             session=_session,
             log=self.current_logs[OperationEnum.COMPLETE_QUESTION],
             full_message=log_messages,
@@ -503,7 +503,7 @@ class LLMService:
             token_usage=usage,
         )
         if reason != "completed":
-            log = trigger_log_error(_session, log)
+            log = self._step_error(_session, log)
         self.current_logs[OperationEnum.COMPLETE_QUESTION] = log
         self.question_completion = result
         SQLBotLogUtil.info("[retrieval] " + json.dumps({
@@ -515,7 +515,7 @@ class LLMService:
         return result
 
     def filter_training_template(self, _session: Session, oid: int = None, ds_id: int = None):
-        self.current_logs[OperationEnum.FILTER_SQL_EXAMPLE] = start_log(session=_session,
+        self.current_logs[OperationEnum.FILTER_SQL_EXAMPLE] = self._start_step(session=_session,
                                                                         operate=OperationEnum.FILTER_SQL_EXAMPLE,
                                                                         record_id=self.record.id,
                                                                         local_operation=True)
@@ -543,7 +543,7 @@ class LLMService:
             f"retrieval_mode={'literal_and_vector' if self.embedding_config.enabled else 'literal_only'} "
             f"result_count={len(example_list)}"
         )
-        self.current_logs[OperationEnum.FILTER_SQL_EXAMPLE] = end_log(session=_session,
+        self.current_logs[OperationEnum.FILTER_SQL_EXAMPLE] = self._end_step(session=_session,
                                                                       log=self.current_logs[
                                                                           OperationEnum.FILTER_SQL_EXAMPLE],
                                                                       full_message=example_list)
@@ -594,7 +594,7 @@ class LLMService:
                               else self.chat_question.question)
         keywords_msg.append(HumanMessage(content=retrieval_question))
 
-        self.current_logs[OperationEnum.EXTRACT_KEYWORDS] = start_log(
+        self.current_logs[OperationEnum.EXTRACT_KEYWORDS] = self._start_step(
             session=_session,
             ai_modal_id=self.chat_question.ai_modal_id,
             ai_modal_name=self.chat_question.ai_modal_name,
@@ -609,7 +609,7 @@ class LLMService:
         started = time.monotonic()
         reason = "extracted"
         try:
-            res = process_stream(self.llm.stream(keywords_msg), token_usage)
+            res = self._step_stream(self.llm.stream(keywords_msg), token_usage)
             for chunk in res:
                 if chunk.get('content'):
                     full_text += chunk.get('content')
@@ -632,7 +632,7 @@ class LLMService:
         }, ensure_ascii=False))
 
         keywords_msg.append(AIMessage(result_text))
-        self.current_logs[OperationEnum.EXTRACT_KEYWORDS] = end_log(
+        self.current_logs[OperationEnum.EXTRACT_KEYWORDS] = self._end_step(
             session=_session,
             log=self.current_logs[OperationEnum.EXTRACT_KEYWORDS],
             full_message=[{'type': msg.type, 'content': msg.content} for msg in keywords_msg],
@@ -649,7 +649,7 @@ class LLMService:
         return False, result_text
 
     def choose_table_schema(self, _session: Session):
-        self.current_logs[OperationEnum.CHOOSE_TABLE] = start_log(session=_session,
+        self.current_logs[OperationEnum.CHOOSE_TABLE] = self._start_step(session=_session,
                                                                   operate=OperationEnum.CHOOSE_TABLE,
                                                                   record_id=self.record.id,
                                                                   local_operation=True)
@@ -683,9 +683,10 @@ class LLMService:
                 ds=self.ds,
                 table_list=tables)
 
-        self.current_logs[OperationEnum.CHOOSE_TABLE] = end_log(session=_session,
+        self.current_logs[OperationEnum.CHOOSE_TABLE] = self._end_step(session=_session,
                                                                 log=self.current_logs[OperationEnum.CHOOSE_TABLE],
-                                                                full_message=self.chat_question.db_schema)
+                                                                full_message=self.chat_question.db_schema,
+                                                                token_usage={'table_count': len(tables)})
         return tables
 
     def generate_analysis(self, _session: Session):
@@ -710,7 +711,7 @@ class LLMService:
         analysis_msg.append(SystemPromptMessage(content=self.chat_question.analysis_sys_question()))
         analysis_msg.append(HumanMessage(content=self.chat_question.analysis_user_question()))
 
-        self.current_logs[OperationEnum.ANALYSIS] = start_log(session=_session,
+        self.current_logs[OperationEnum.ANALYSIS] = self._start_step(session=_session,
                                                               ai_modal_id=self.chat_question.ai_modal_id,
                                                               ai_modal_name=self.chat_question.ai_modal_name,
                                                               operate=OperationEnum.ANALYSIS,
@@ -725,7 +726,7 @@ class LLMService:
         full_thinking_text = ''
         full_analysis_text = ''
         token_usage = {}
-        res = process_stream(self.llm.stream(analysis_msg), token_usage)
+        res = self._step_stream(self.llm.stream(analysis_msg), token_usage)
         for chunk in res:
             if chunk.get('content'):
                 full_analysis_text += chunk.get('content')
@@ -735,7 +736,7 @@ class LLMService:
 
         analysis_msg.append(AIMessage(full_analysis_text))
 
-        self.current_logs[OperationEnum.ANALYSIS] = end_log(session=_session,
+        self.current_logs[OperationEnum.ANALYSIS] = self._end_step(session=_session,
                                                             log=self.current_logs[
                                                                 OperationEnum.ANALYSIS],
                                                             full_message=[
@@ -762,7 +763,7 @@ class LLMService:
         predict_msg.append(SystemPromptMessage(content=self.chat_question.predict_sys_question()))
         predict_msg.append(HumanMessage(content=self.chat_question.predict_user_question()))
 
-        self.current_logs[OperationEnum.PREDICT_DATA] = start_log(session=_session,
+        self.current_logs[OperationEnum.PREDICT_DATA] = self._start_step(session=_session,
                                                                   ai_modal_id=self.chat_question.ai_modal_id,
                                                                   ai_modal_name=self.chat_question.ai_modal_name,
                                                                   operate=OperationEnum.PREDICT_DATA,
@@ -777,7 +778,7 @@ class LLMService:
         full_thinking_text = ''
         full_predict_text = ''
         token_usage = {}
-        res = process_stream(self.llm.stream(predict_msg), token_usage)
+        res = self._step_stream(self.llm.stream(predict_msg), token_usage)
         for chunk in res:
             if chunk.get('content'):
                 full_predict_text += chunk.get('content')
@@ -788,7 +789,7 @@ class LLMService:
         predict_msg.append(AIMessage(full_predict_text))
         self.record = save_predict_answer(session=_session, record_id=self.record.id,
                                           answer=orjson.dumps({'content': full_predict_text}).decode())
-        self.current_logs[OperationEnum.PREDICT_DATA] = end_log(session=_session,
+        self.current_logs[OperationEnum.PREDICT_DATA] = self._end_step(session=_session,
                                                                 log=self.current_logs[
                                                                     OperationEnum.PREDICT_DATA],
                                                                 full_message=[
@@ -825,7 +826,7 @@ class LLMService:
         guess_msg.append(
             HumanMessage(content=self.chat_question.guess_user_question(orjson.dumps(old_questions).decode())))
 
-        self.current_logs[OperationEnum.GENERATE_RECOMMENDED_QUESTIONS] = start_log(session=_session,
+        self.current_logs[OperationEnum.GENERATE_RECOMMENDED_QUESTIONS] = self._start_step(session=_session,
                                                                                     ai_modal_id=self.chat_question.ai_modal_id,
                                                                                     ai_modal_name=self.chat_question.ai_modal_name,
                                                                                     operate=OperationEnum.GENERATE_RECOMMENDED_QUESTIONS,
@@ -841,7 +842,7 @@ class LLMService:
         full_thinking_text = ''
         full_guess_text = ''
         token_usage = {}
-        res = process_stream(self.llm.stream(guess_msg), token_usage)
+        res = self._step_stream(self.llm.stream(guess_msg), token_usage)
         for chunk in res:
             if chunk.get('content'):
                 full_guess_text += chunk.get('content')
@@ -851,7 +852,7 @@ class LLMService:
 
         guess_msg.append(AIMessage(full_guess_text))
 
-        self.current_logs[OperationEnum.GENERATE_RECOMMENDED_QUESTIONS] = end_log(session=_session,
+        self.current_logs[OperationEnum.GENERATE_RECOMMENDED_QUESTIONS] = self._end_step(session=_session,
                                                                                   log=self.current_logs[
                                                                                       OperationEnum.GENERATE_RECOMMENDED_QUESTIONS],
                                                                                   full_message=[
@@ -920,7 +921,7 @@ class LLMService:
                 HumanMessage(self.chat_question.datasource_user_question(orjson.dumps(_ds_list_dict).decode(),
                                                                          question=retrieval_question)))
 
-            self.current_logs[OperationEnum.CHOOSE_DATASOURCE] = start_log(session=_session,
+            self.current_logs[OperationEnum.CHOOSE_DATASOURCE] = self._start_step(session=_session,
                                                                            ai_modal_id=self.chat_question.ai_modal_id,
                                                                            ai_modal_name=self.chat_question.ai_modal_name,
                                                                            operate=OperationEnum.CHOOSE_DATASOURCE,
@@ -934,7 +935,7 @@ class LLMService:
                                                                                          msg in datasource_msg])
 
             token_usage = {}
-            res = process_stream(self.llm.stream(datasource_msg), token_usage)
+            res = self._step_stream(self.llm.stream(datasource_msg), token_usage)
             for chunk in res:
                 if chunk.get('content'):
                     full_text += chunk.get('content')
@@ -943,7 +944,7 @@ class LLMService:
                 yield chunk
             datasource_msg.append(AIMessage(full_text))
 
-            self.current_logs[OperationEnum.CHOOSE_DATASOURCE] = end_log(session=_session,
+            self.current_logs[OperationEnum.CHOOSE_DATASOURCE] = self._end_step(session=_session,
                                                                          log=self.current_logs[
                                                                              OperationEnum.CHOOSE_DATASOURCE],
                                                                          full_message=[
@@ -1039,7 +1040,7 @@ class LLMService:
             self.chat_question.sql_user_question(current_time=datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
                                                  change_title=self.change_title)))
 
-        self.current_logs[OperationEnum.GENERATE_SQL] = start_log(session=_session,
+        self.current_logs[OperationEnum.GENERATE_SQL] = self._start_step(session=_session,
                                                                   ai_modal_id=self.chat_question.ai_modal_id,
                                                                   ai_modal_name=self.chat_question.ai_modal_name,
                                                                   operate=OperationEnum.GENERATE_SQL,
@@ -1053,7 +1054,7 @@ class LLMService:
         full_thinking_text = ''
         full_sql_text = ''
         token_usage = {}
-        res = process_stream(self.llm.stream(self.sql_message), token_usage)
+        res = self._step_stream(self.llm.stream(self.sql_message), token_usage)
         for chunk in res:
             if chunk.get('content'):
                 full_sql_text += chunk.get('content')
@@ -1063,7 +1064,7 @@ class LLMService:
 
         self.sql_message.append(AIMessage(full_sql_text))
 
-        self.current_logs[OperationEnum.GENERATE_SQL] = end_log(session=_session,
+        self.current_logs[OperationEnum.GENERATE_SQL] = self._end_step(session=_session,
                                                                 log=self.current_logs[OperationEnum.GENERATE_SQL],
                                                                 full_message=[{'type': msg.type,
                                                                                'sqlbot_system': getattr(msg,
@@ -1084,7 +1085,7 @@ class LLMService:
         dynamic_sql_msg.append(SystemPromptMessage(content=self.chat_question.dynamic_sys_question()))
         dynamic_sql_msg.append(HumanMessage(content=self.chat_question.dynamic_user_question()))
 
-        self.current_logs[OperationEnum.GENERATE_DYNAMIC_SQL] = start_log(session=session,
+        self.current_logs[OperationEnum.GENERATE_DYNAMIC_SQL] = self._start_step(session=session,
                                                                           ai_modal_id=self.chat_question.ai_modal_id,
                                                                           ai_modal_name=self.chat_question.ai_modal_name,
                                                                           operate=OperationEnum.GENERATE_DYNAMIC_SQL,
@@ -1100,7 +1101,7 @@ class LLMService:
         full_thinking_text = ''
         full_dynamic_text = ''
         token_usage = {}
-        res = process_stream(self.llm.stream(dynamic_sql_msg), token_usage)
+        res = self._step_stream(self.llm.stream(dynamic_sql_msg), token_usage)
         for chunk in res:
             if chunk.get('content'):
                 full_dynamic_text += chunk.get('content')
@@ -1109,7 +1110,7 @@ class LLMService:
 
         dynamic_sql_msg.append(AIMessage(full_dynamic_text))
 
-        self.current_logs[OperationEnum.GENERATE_DYNAMIC_SQL] = end_log(session=session,
+        self.current_logs[OperationEnum.GENERATE_DYNAMIC_SQL] = self._end_step(session=session,
                                                                         log=self.current_logs[
                                                                             OperationEnum.GENERATE_DYNAMIC_SQL],
                                                                         full_message=[
@@ -1148,7 +1149,7 @@ class LLMService:
         permission_sql_msg.append(SystemPromptMessage(content=self.chat_question.filter_sys_question()))
         permission_sql_msg.append(HumanMessage(content=self.chat_question.filter_user_question()))
 
-        self.current_logs[OperationEnum.GENERATE_SQL_WITH_PERMISSIONS] = start_log(session=session,
+        self.current_logs[OperationEnum.GENERATE_SQL_WITH_PERMISSIONS] = self._start_step(session=session,
                                                                                    ai_modal_id=self.chat_question.ai_modal_id,
                                                                                    ai_modal_name=self.chat_question.ai_modal_name,
                                                                                    operate=OperationEnum.GENERATE_SQL_WITH_PERMISSIONS,
@@ -1164,7 +1165,7 @@ class LLMService:
         full_thinking_text = ''
         full_filter_text = ''
         token_usage = {}
-        res = process_stream(self.llm.stream(permission_sql_msg), token_usage)
+        res = self._step_stream(self.llm.stream(permission_sql_msg), token_usage)
         for chunk in res:
             if chunk.get('content'):
                 full_filter_text += chunk.get('content')
@@ -1173,7 +1174,7 @@ class LLMService:
 
         permission_sql_msg.append(AIMessage(full_filter_text))
 
-        self.current_logs[OperationEnum.GENERATE_SQL_WITH_PERMISSIONS] = end_log(session=session,
+        self.current_logs[OperationEnum.GENERATE_SQL_WITH_PERMISSIONS] = self._end_step(session=session,
                                                                                  log=self.current_logs[
                                                                                      OperationEnum.GENERATE_SQL_WITH_PERMISSIONS],
                                                                                  full_message=[
@@ -1210,7 +1211,7 @@ class LLMService:
         # append current question
         self.chart_message.append(HumanMessage(self.chat_question.chart_user_question(chart_type, schema)))
 
-        self.current_logs[OperationEnum.GENERATE_CHART] = start_log(session=_session,
+        self.current_logs[OperationEnum.GENERATE_CHART] = self._start_step(session=_session,
                                                                     ai_modal_id=self.chat_question.ai_modal_id,
                                                                     ai_modal_name=self.chat_question.ai_modal_name,
                                                                     operate=OperationEnum.GENERATE_CHART,
@@ -1225,7 +1226,7 @@ class LLMService:
         full_thinking_text = ''
         full_chart_text = ''
         token_usage = {}
-        res = process_stream(self.llm.stream(self.chart_message), token_usage)
+        res = self._step_stream(self.llm.stream(self.chart_message), token_usage)
         for chunk in res:
             if chunk.get('content'):
                 full_chart_text += chunk.get('content')
@@ -1237,7 +1238,7 @@ class LLMService:
 
         self.record = save_chart_answer(session=_session, record_id=self.record.id,
                                         answer=orjson.dumps({'content': full_chart_text}).decode())
-        self.current_logs[OperationEnum.GENERATE_CHART] = end_log(session=_session,
+        self.current_logs[OperationEnum.GENERATE_CHART] = self._end_step(session=_session,
                                                                   log=self.current_logs[OperationEnum.GENERATE_CHART],
                                                                   full_message=[
                                                                       {'type': msg.type,
@@ -1254,7 +1255,7 @@ class LLMService:
         log = self.current_logs[operate]
 
         if json_str is None:
-            trigger_log_error(session, log)
+            self._step_error(session, log)
             raise SingleMessageError(orjson.dumps({'message': 'SQL answer is not a valid json object',
                                                    'traceback': "SQL answer is not a valid json object:\n" + res}).decode())
         sql: str
@@ -1268,15 +1269,15 @@ class LLMService:
                 message = data['message']
                 raise SingleMessageError(message)
         except SingleMessageError as e:
-            trigger_log_error(session, log)
+            self._step_error(session, log)
             raise e
         except Exception:
-            trigger_log_error(session, log)
+            self._step_error(session, log)
             raise SingleMessageError(orjson.dumps({'message': 'Cannot parse sql from answer',
                                                    'traceback': "Cannot parse sql from answer:\n" + res}).decode())
 
         if sql.strip() == '':
-            trigger_log_error(session, log)
+            self._step_error(session, log)
             raise SingleMessageError("SQL query is empty")
         return sql, data.get('tables')
 
@@ -1446,6 +1447,58 @@ class LLMService:
                 err = traceback.format_exc(limit=1, chain=True)
                 raise SQLBotDBError(err)
 
+    trace_steps = False
+    active_trace_log = None
+
+    def _emit_step(self, log, phase, **fields):
+        event = {"type": "execution-step", "id": str(log.id), "record_id": str(log.pid),
+                 "operate": log.operate.name, "phase": phase, **fields}
+        self.chunk_list.append("data:" + orjson.dumps(event).decode() + "\n\n")
+
+    def _start_step(self, **kwargs):
+        log = start_log(**kwargs)
+        if self.trace_steps:
+            self.active_trace_log = log
+            self.trace_reasoning = []
+            self.trace_output = []
+            self._emit_step(log, "start")
+        return log
+
+    def _end_step(self, **kwargs):
+        log = end_log(**kwargs)
+        if self.trace_steps:
+            usage = log.token_usage
+            count = usage.get("table_count") if isinstance(usage, dict) else None
+            summary = None
+            if count is not None:
+                summary = f"匹配到 {count} 张表"
+            elif log.local_operation and isinstance(log.messages, list):
+                summary = f"命中 {len(log.messages)} 条"
+            elif log.operate == OperationEnum.EXECUTE_SQL and isinstance(log.messages, dict):
+                summary = f"查询返回 {log.messages.get('count', 0)} 行"
+            self._emit_step(log, "done", table_count=count, result=summary)
+            self.active_trace_log = None
+            self.trace_reasoning.clear()
+            self.trace_output.clear()
+        return log
+
+    def _step_error(self, session, log):
+        log = trigger_log_error(session, log)
+        if self.trace_steps:
+            self._emit_step(log, "error")
+        return log
+
+    def _step_stream(self, response, usage):
+        for chunk in process_stream(response, usage):
+            if self.trace_steps and self.active_trace_log and (chunk.get("reasoning_content") or chunk.get("content")):
+                if chunk.get("reasoning_content"):
+                    self.trace_reasoning.append(chunk["reasoning_content"])
+                if chunk.get("content"):
+                    self.trace_output.append(chunk["content"])
+                self._emit_step(self.active_trace_log, "delta", reasoning=chunk.get("reasoning_content"),
+                                output=chunk.get("content"))
+            yield chunk
+
     def pop_chunk(self):
         try:
             chunk = self.chunk_list.pop(0)
@@ -1471,6 +1524,7 @@ class LLMService:
                        finish_step: ChatFinishStep = ChatFinishStep.GENERATE_CHART, return_img: bool = True):
         if in_chat:
             stream = True
+        self.trace_steps = in_chat and self.chat_question.trace_steps
         self.future = executor.submit(self.run_task_cache, in_chat, stream, finish_step, return_img)
 
     def run_task_cache(self, in_chat: bool = True, stream: bool = True,
@@ -1645,11 +1699,11 @@ class LLMService:
                     yield json_result
                 return
 
-            self.current_logs[OperationEnum.EXECUTE_SQL] = start_log(session=_session,
+            self.current_logs[OperationEnum.EXECUTE_SQL] = self._start_step(session=_session,
                                                                      operate=OperationEnum.EXECUTE_SQL,
                                                                      record_id=self.record.id, local_operation=True)
             result = self.execute_sql(sql=real_execute_sql)
-            self.current_logs[OperationEnum.EXECUTE_SQL] = end_log(session=_session,
+            self.current_logs[OperationEnum.EXECUTE_SQL] = self._end_step(session=_session,
                                                                    log=self.current_logs[OperationEnum.EXECUTE_SQL],
                                                                    full_message={'sql': real_execute_sql,
                                                                                  'count': len(result.get('data'))})
@@ -1742,7 +1796,7 @@ class LLMService:
                 try:
                     if chart.get('type') != 'table' and return_img:
                         # yield '### generated chart picture\n\n'
-                        self.current_logs[OperationEnum.GENERATE_PICTURE] = start_log(session=_session,
+                        self.current_logs[OperationEnum.GENERATE_PICTURE] = self._start_step(session=_session,
                                                                                       operate=OperationEnum.GENERATE_PICTURE,
                                                                                       record_id=self.record.id,
                                                                                       local_operation=True)
@@ -1756,7 +1810,7 @@ class LLMService:
                         if error is not None:
                             raise error
 
-                        self.current_logs[OperationEnum.GENERATE_PICTURE] = end_log(session=_session,
+                        self.current_logs[OperationEnum.GENERATE_PICTURE] = self._end_step(session=_session,
                                                                                     log=self.current_logs[
                                                                                         OperationEnum.GENERATE_PICTURE],
                                                                                     full_message=image_url)
@@ -1784,6 +1838,13 @@ class LLMService:
                 error_msg = orjson.dumps({'message': str(e), 'traceback': traceback.format_exc(limit=1)}).decode()
             if _session:
                 self.save_error(session=_session, message=error_msg)
+                if self.trace_steps is True and self.active_trace_log is not None:
+                    log = self.active_trace_log
+                    messages = log.messages
+                    if isinstance(messages, list):
+                        messages = [*messages, {'type': 'ai', 'content': ''.join(self.trace_output)}]
+                    end_log(_session, log, full_message=messages, reasoning_content=''.join(self.trace_reasoning))
+                    self._step_error(_session, log)
             if in_chat:
                 yield 'data:' + orjson.dumps({'content': error_msg, 'type': 'error'}).decode() + '\n\n'
             else:
