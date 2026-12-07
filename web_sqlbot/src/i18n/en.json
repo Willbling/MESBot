@@ -1,4 +1,15 @@
 {
+  "remarks": {
+    "upload": "Select tables from remarks Excel",
+    "match": "Matched {count} of {total} tables",
+    "missing": "Tables not found",
+    "row": "Row {row}",
+    "save": "Save tables and import remarks",
+    "select": "Select a matched table first",
+    "result": "Saved {tables} table remarks and {fields} field remarks",
+    "fields": "Fields not found",
+    "clear": "Clear workbook filter"
+  },
   "workspace_model": {
     "title": "Model management",
     "system": "Use system default model",

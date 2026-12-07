@@ -60,6 +60,29 @@ class CoreField(SQLModel, table=True):
     field_index: int = Field(sa_column=Column(BigInteger()))
 
 
+class WorkbookNotes(BaseModel):
+    comment: str = ""
+    fields: dict[str, str]
+
+
+class TableSelection(BaseModel):
+    id: Optional[int] = None
+    table_name: str
+    table_comment: Optional[str] = None
+    notes: Optional[WorkbookNotes] = None
+
+
+class ImportSummary(BaseModel):
+    tables: int = 0
+    fields: int = 0
+    missing_fields: list[str] = []
+
+
+class SavedImport(BaseModel):
+    id: int
+    import_result: ImportSummary
+
+
 # datasource create obj
 class CreateDatasource(BaseModel):
     id: int = None
@@ -72,7 +95,7 @@ class CreateDatasource(BaseModel):
     status: str = ''
     num: str = ''
     oid: int = 1
-    tables: List[CoreTable] = []
+    tables: List[TableSelection] = []
     recommended_config: int = 1
 
 

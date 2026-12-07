@@ -28,7 +28,7 @@ from .table import get_tables_by_ds_id
 from ..crud.field import delete_field_by_ds_id, update_field
 from ..crud.table import delete_table_by_ds_id, update_table
 from ..models.datasource import CoreDatasource, CreateDatasource, CoreTable, CoreField, ColumnSchema, TableObj, \
-    DatasourceConf, TableAndFields
+    DatasourceConf, TableAndFields, TableSelection, ImportSummary
 from apps.db.db import pool_manager, driver_pool_manager
 
 
@@ -127,7 +127,7 @@ def check_name(session: SessionDep, trans: Trans, user: CurrentUser, ds: CoreDat
 
 
 @clear_cache(namespace=CacheNamespace.AUTH_INFO, cacheName=CacheName.DS_ID_LIST, keyExpression="user.oid")
-async def create_ds(session: SessionDep, trans: Trans, user: CurrentUser, create_ds: CreateDatasource):
+async def create_ds(session: SessionDep, trans: Trans, user: CurrentUser, create_ds: CreateDatasource, summary=None):
     ds = CoreDatasource()
     deepcopy_ignore_extra(create_ds, ds)
     check_name(session, trans, user, ds)
@@ -143,18 +143,17 @@ async def create_ds(session: SessionDep, trans: Trans, user: CurrentUser, create
     session.flush()
     session.refresh(record)
     ds.id = record.id
-    session.commit()
 
     # save tables and fields
-    sync_table(session, ds, create_ds.tables)
+    sync_table(session, ds, create_ds.tables, summary)
     updateNum(session, ds)
     return ds
 
 
-def chooseTables(session: SessionDep, trans: Trans, id: int, tables: List[CoreTable]):
+def chooseTables(session: SessionDep, trans: Trans, id: int, tables: List[TableSelection], summary=None):
     ds = session.query(CoreDatasource).filter(CoreDatasource.id == id).first()
     check_status(session, trans, ds, True)
-    sync_table(session, ds, tables)
+    sync_table(session, ds, tables, summary)
     updateNum(session, ds)
 
 
@@ -279,7 +278,7 @@ def sync_single_fields(session: SessionDep, trans: Trans, ds_id: int, id: int):
     run_save_ds_embeddings([ds.id])
 
 
-def sync_table(session: SessionDep, ds: CoreDatasource, tables: List[CoreTable]):
+def sync_table(session: SessionDep, ds: CoreDatasource, tables: List[TableSelection], summary: ImportSummary | None = None):
     invalidate_metadata(session, ds.id, [t.id for t in get_tables_by_ds_id(session, ds.id)])
     id_list = []
     for item in tables:
@@ -304,9 +303,14 @@ def sync_table(session: SessionDep, ds: CoreDatasource, tables: List[CoreTable])
             id_list.append(table.id)
             session.flush()
 
+        notes = getattr(item, "notes", None)
+        if notes and notes.comment:
+            (record if record is not None else table).custom_comment = notes.comment
+            summary.tables += 1
+
         # sync field
         fields = getFieldsByDs(session, ds, item.table_name)
-        sync_fields(session, ds, item, fields, commit=False)
+        sync_fields(session, ds, item, fields, commit=False, notes=notes, summary=summary)
 
     if len(id_list) > 0:
         session.query(CoreTable).filter(and_(CoreTable.ds_id == ds.id, CoreTable.id.not_in(id_list))).delete(
@@ -324,7 +328,7 @@ def sync_table(session: SessionDep, ds: CoreDatasource, tables: List[CoreTable])
     run_save_ds_embeddings([ds.id])
 
 
-def sync_fields(session: SessionDep, ds: CoreDatasource, table: CoreTable, fields: List[ColumnSchema], *, commit=True):
+def sync_fields(session: SessionDep, ds: CoreDatasource, table: CoreTable, fields: List[ColumnSchema], *, commit=True, notes=None, summary=None):
     invalidate_metadata(session, ds.id, [table.id])
     id_list = []
     for index, item in enumerate(fields):
@@ -350,6 +354,14 @@ def sync_fields(session: SessionDep, ds: CoreDatasource, table: CoreTable, field
             item.id = field.id
             id_list.append(field.id)
             session.flush()
+
+        if notes and notes.fields.get(item.fieldName):
+            (record if record is not None else field).custom_comment = notes.fields[item.fieldName]
+            summary.fields += 1
+
+    if notes:
+        actual = {item.fieldName for item in fields}
+        summary.missing_fields.extend(f"{table.table_name}.{name}" for name in notes.fields if name not in actual)
 
     stale_fields = session.query(CoreField).filter(CoreField.table_id == table.id)
     if id_list:

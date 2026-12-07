@@ -1,4 +1,15 @@
 {
+  "remarks": {
+    "upload": "Excel 설명에서 테이블 선택",
+    "match": "{total}개 중 {count}개 일치",
+    "missing": "찾을 수 없는 테이블",
+    "row": "{row}행",
+    "save": "테이블 저장 및 설명 가져오기",
+    "select": "일치하는 테이블을 선택하세요",
+    "result": "테이블 설명 {tables}개 및 필드 설명 {fields}개 저장",
+    "fields": "찾을 수 없는 필드",
+    "clear": "파일 필터 해제"
+  },
   "workspace_model": {
     "title": "모델 관리",
     "system": "시스템 기본 모델 사용",

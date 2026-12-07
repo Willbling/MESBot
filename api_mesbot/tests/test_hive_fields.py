@@ -254,7 +254,9 @@ def test_spark_discovery_sync_preserves_saved_metadata(get_hive_tables):
     engine = create_engine("sqlite://")
     CoreTable.__table__.create(engine)
     CoreField.__table__.create(engine)
+    from apps.datasource.models.datasource import TableSelection, ImportSummary, WorkbookNotes
     namespace = dict(
+        TableSelection=TableSelection, ImportSummary=ImportSummary,
         SessionDep=Session, CoreDatasource=SimpleNamespace, CoreTable=CoreTable,
         CoreField=CoreField, ColumnSchema=ColumnSchema, List=List, select=select,
         and_=and_, invalidate_metadata=lambda *a: None,
@@ -300,3 +302,13 @@ def test_spark_discovery_sync_preserves_saved_metadata(get_hive_tables):
         assert [(f.id, f.custom_comment) for f in session.exec(
             select(CoreField).order_by(CoreField.id)
         )] == [(111, "custom field"), (112, "custom field")]
+
+        notes = WorkbookNotes(comment="imported table", fields={"col_name": "imported field", "missing": "?"})
+        selection = [TableSelection(table_name="ordinary", notes=notes), TableSelection(table_name="tablename")]
+        summary = ImportSummary()
+        sync_table(session, SimpleNamespace(id=1), selection, summary)
+        session.expire_all()
+        assert session.get(CoreTable, 12).custom_comment == "imported table"
+        assert session.get(CoreField, 112).custom_comment == "imported field"
+        assert session.get(CoreTable, 11).custom_comment == "custom table"
+        assert summary.model_dump() == {"tables": 1, "fields": 1, "missing_fields": ["ordinary.missing"]}

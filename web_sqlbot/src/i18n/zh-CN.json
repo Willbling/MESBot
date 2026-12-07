@@ -1,4 +1,15 @@
 {
+  "remarks": {
+    "upload": "从备注 Excel 选表",
+    "match": "匹配 {count} / {total} 张表",
+    "missing": "未找到的表",
+    "row": "第 {row} 行",
+    "save": "保存选表并导入备注",
+    "select": "请先勾选匹配的表",
+    "result": "已写入 {tables} 条表备注、{fields} 条字段备注",
+    "fields": "未找到的字段",
+    "clear": "清除文件筛选"
+  },
   "workspace_model": {
     "title": "模型管理",
     "system": "使用系统默认模型",

@@ -33,7 +33,7 @@ from ..crud.datasource import get_datasource_list, check_status, create_ds, upda
 from ..crud.field import get_fields_by_table_id
 from ..crud.table import get_tables_by_ds_id
 from ..models.datasource import CoreDatasource, CreateDatasource, TableObj, CoreTable, CoreField, FieldObj, \
-    TableSchemaResponse, ColumnSchemaResponse, PreviewResponse, ImportRequest
+    TableSchemaResponse, ColumnSchemaResponse, PreviewResponse, ImportRequest, TableSelection, ImportSummary, SavedImport
 from ..utils.excel import is_csv_file, parse_excel_preview, read_import_dataframe
 from ..utils.utils import (
     DatasourceConfigurationError, DatasourceKeyError, aes_decrypt, parse_configuration,
@@ -137,12 +137,16 @@ async def check_by_id(session: SessionDep, trans: Trans,
     return await asyncio.to_thread(inner)
 
 
-@router.post("/add", response_model=CoreDatasource, response_model_exclude={"configuration"}, summary=f"{PLACEHOLDER_PREFIX}ds_add")
+@router.post("/add", response_model=SavedImport | CoreDatasource, response_model_exclude={"configuration"}, summary=f"{PLACEHOLDER_PREFIX}ds_add")
 @system_log(LogConfig(operation_type=OperationType.CREATE, module=OperationModules.DATASOURCE, result_id_expr="id"))
 @require_permissions(permission=SqlbotPermission(role=['ws_admin']))
 async def add(session: SessionDep, trans: Trans, user: CurrentUser, ds: CreateDatasource):
     try:
-        return _safe_datasource(await create_ds(session, trans, user, ds))
+        summary = ImportSummary()
+        saved = await create_ds(session, trans, user, ds, summary)
+        if any(item.notes for item in ds.tables):
+            return SavedImport(id=saved.id, import_result=summary)
+        return _safe_datasource(saved)
     except DatasourceConfigurationError:
         raise HTTPException(400, trans('i18n_ds_invalid')) from None
     except DatasourceKeyError:
@@ -151,12 +155,15 @@ async def add(session: SessionDep, trans: Trans, user: CurrentUser, ds: CreateDa
 
 @router.post("/chooseTables/{id}", response_model=None, summary=f"{PLACEHOLDER_PREFIX}ds_choose_tables")
 @require_permissions(permission=SqlbotPermission(role=['ws_admin'], type='ds', keyExpression="id"))
-async def choose_tables(session: SessionDep, trans: Trans, tables: List[CoreTable],
+async def choose_tables(session: SessionDep, trans: Trans, tables: List[TableSelection],
                         id: int = Path(..., description=f"{PLACEHOLDER_PREFIX}ds_id")):
     def inner():
-        chooseTables(session, trans, id, tables)
+        summary = ImportSummary()
+        chooseTables(session, trans, id, tables, summary)
+        if any(item.notes for item in tables):
+            return {"import_result": summary}
 
-    await asyncio.to_thread(inner)
+    return await asyncio.to_thread(inner)
 
 
 @router.post("/update", response_model=CoreDatasource, response_model_exclude={"configuration"}, summary=f"{PLACEHOLDER_PREFIX}ds_update")
@@ -553,6 +560,23 @@ async def export_ds_schema(session: SessionDep, id: int = Path(..., description=
         result,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )
+
+
+@router.post("/previewRemarkWorkbook")
+@require_permissions(permission=SqlbotPermission(role=['ws_admin']))
+async def preview_remark_workbook(file: UploadFile = File(...)):
+    from ..utils.remark_workbook import parse_workbook
+    if not (file.filename or "").lower().endswith(".xlsx"):
+        raise HTTPException(400, "请选择 XLSX 备注工作簿")
+    contents = await file.read(16 * 1024 * 1024 + 1)
+    if len(contents) > 16 * 1024 * 1024:
+        raise HTTPException(413, "工作簿超过 16 MB")
+    try:
+        return await asyncio.to_thread(parse_workbook, contents)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(400, "无法读取 XLSX 工作簿") from exc
 
 
 @router.post("/uploadDsSchema/{id}", response_model=None, summary=f"{PLACEHOLDER_PREFIX}ds_upload_ds_schema")
