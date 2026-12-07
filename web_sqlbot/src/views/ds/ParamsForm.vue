@@ -63,7 +63,7 @@ defineExpose({
     ></DatasourceForm>
     <template #footer>
       <el-button secondary @click="beforeClose"> {{ $t('common.cancel') }} </el-button>
-      <el-button type="primary" @click="save"> {{ datasourceFormRef?.workbookName ? $t('remarks.save') : $t('common.save') }} </el-button>
+      <el-button type="primary" @click="save"> {{ $t('common.save') }} </el-button>
     </template>
   </el-drawer>
 </template>

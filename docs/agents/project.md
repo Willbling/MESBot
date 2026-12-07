@@ -20,7 +20,7 @@ MESBot 使用一个 Git 仓库维护独立的 web 和 api 服务。启动入口�
 | 路径 | 职责 |
 | --- | --- |
 | `api_mesbot/` | Python 3.11 / FastAPI / SQLModel 后端。`main.py` 组装应用、MCP、中间件、静态资源和 xpack；业务域在 `apps/`，共享代码在 `common/`，迁移在 `alembic/versions/`，后端测试（含仓库守卫）在 `tests/`。 |
-| `web_mesbot/` | 独立的 MES 生产问数工作台，源码与 Nginx 配置位于本目录。使用和验证见 `docs/mes-client.md`。 |
+| `web_mesbot/` | 独立的 MES 生产问数工作台，聊天工作台、Nginx 配置以及独立构建的管理页副本（`console/`）位于本目录。使用和验证见 `docs/mes-client.md`。 |
 | `web_sqlbot/` | Vue 3、TypeScript strict、Vite、Pinia、Vue Router 和 Element Plus。请求在 `src/api/`，共享实体在 `src/entity/`，状态在 `src/stores/`，路由在 `src/router/`，UI 在 `src/views/` 和 `src/components/`。 |
 | `g2-ssr/` | Node.js 图表渲染服务，使用 `@antv/g2-ssr`；图表实现位于 `charts/`，目录内有独立 `AGENTS.md`。 |
 | `tests/browser/` | 独立 Playwright CLI 复现与 Playwright Test 浏览器回归，使用方式见 `docs/browser-testing.md`。 |

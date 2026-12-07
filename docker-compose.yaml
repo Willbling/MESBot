@@ -41,10 +41,8 @@ services:
   mes-web:
     build:
       context: ./web_mesbot
-      additional_contexts:
-        sqlbot_assets: ./web_sqlbot/src/assets
     depends_on:
-      - web
+      - api
     restart: unless-stopped
     ports:
       - "127.0.0.1:${MESBOT_CLIENT_PORT:-5182}:80"

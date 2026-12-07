@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { ref, reactive, onMounted, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { datasourceApi, type RemarkTable } from '@/api/datasource'
+import { datasourceApi } from '@/api/datasource'
 import icon_upload_outlined from '@/assets/svg/icon_upload_outlined.svg'
 import icon_searchOutline_outlined from '@/assets/svg/icon_search-outline_outlined.svg'
 import { encrypted } from './js/aes'
@@ -158,7 +158,6 @@ const form = ref<any>({
 })
 
 const close = () => {
-  resetWorkbook()
   dialogVisible.value = false
   isCreate.value = true
   emit('changeActiveStep', 0)
@@ -176,8 +175,6 @@ const headers = ref<any>({ 'X-SQLBOT-TOKEN': `Bearer ${token}` })
 
 const initForm = (item: any, editTable: boolean = false) => {
   isEditTable.value = false
-  resetWorkbook()
-  checkTableList.value = []
   keywords.value = ''
   dsFormRef.value!.clearValidate()
   if (item) {
@@ -309,11 +306,7 @@ const initForm = (item: any, editTable: boolean = false) => {
 }
 
 const save = async (formEl: FormInstance | undefined) => {
-  if (!formEl || saveLoading.value || reading.value) return
-  if (workbookName.value && !checkTableList.value.some(name => notes.value.has(name))) {
-    ElMessage.warning(t('remarks.select'))
-    return
-  }
+  if (!formEl) return
   await formEl.validate(async (valid) => {
     if (valid) {
       const list = tableList.value
@@ -321,9 +314,7 @@ const save = async (formEl: FormInstance | undefined) => {
           return checkTableList.value.includes(ele.tableName)
         })
         .map((ele: any) => {
-          const entry = notes.value.get(ele.tableName)
-          return { table_name: ele.tableName, table_comment: ele.tableComment,
-            ...(entry && { notes: {comment: entry.comment, fields: entry.fields} }) }
+          return { table_name: ele.tableName, table_comment: ele.tableComment }
         })
 
       if (checkTableList.value.length > 30) {
@@ -358,8 +349,7 @@ const save = async (formEl: FormInstance | undefined) => {
           // save table and field
           datasourceApi
             .chooseTables(form.value.id, list)
-            .then(async response => {
-              await report(response)
+            .then(() => {
               close()
               emit('refresh')
             })
@@ -371,8 +361,7 @@ const save = async (formEl: FormInstance | undefined) => {
         requestObj.tables = list
         datasourceApi
           .add(requestObj)
-          .then(async response => {
-              await report(response)
+          .then(() => {
             close()
             emit('refresh')
           })
@@ -533,9 +522,6 @@ const next = debounce(async (formEl: FormInstance | undefined) => {
 }, 300)
 
 const preview = debounce(() => {
-  resetWorkbook()
-  checkTableList.value = []
-  checkList.value = []
   emit('changeActiveStep', props.activeStep - 1)
 }, 200)
 
@@ -579,57 +565,15 @@ onMounted(() => {
   }, 100)
 })
 
-const workbook = ref<RemarkTable[]>([])
-const workbookName = ref('')
-const reading = ref(false)
-let generation = 0
-function resetWorkbook() {
-  generation++
-  workbook.value = []
-  workbookName.value = ''
-  reading.value = false
-}
-async function readWorkbook(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
-  resetWorkbook()
-  const version = generation
-  reading.value = true
-  try {
-    const rows = await datasourceApi.previewRemarks(file)
-    if (generation === version) {
-      workbook.value = rows
-      workbookName.value = file.name
-      keywords.value = ''
-    }
-  } finally {
-    if (generation === version) reading.value = false
-  }
-}
-const notes = computed(() => new Map(workbook.value.map(row => [row.name, row])))
-const missing = computed(() => {
-  const names = new Set(tableList.value.map((item: any) => item.tableName))
-  return workbook.value.filter(row => !names.has(row.name))
-})
-async function report(response: any) {
-  const summary = response?.import_result
-  if (!summary) return
-  const message = t('remarks.result', summary) + (summary.missing_fields.length
-    ? ' · ' + t('remarks.fields') + '：' + summary.missing_fields.join('、') : '')
-  await ElMessageBox.alert(message, t('remarks.save')).catch(() => {})
-}
 const keywords = ref('')
 const tableListWithSearch = computed(() => {
-  const visible = workbookName.value ? tableList.value.filter((row: any) => notes.value.has(row.tableName)) : tableList.value
-  if (!keywords.value) return visible
-  return visible.filter((ele: any) =>
+  if (!keywords.value) return tableList.value
+  return tableList.value.filter((ele: any) =>
     ele.tableName.toLowerCase().includes(keywords.value.toLowerCase())
   )
 })
 
-watch([workbook, keywords], () => {
+watch(keywords, () => {
   const tableNameArr = tableListWithSearch.value.map((ele: any) => ele.tableName)
   checkList.value = checkTableList.value.filter((ele) => tableNameArr.includes(ele))
   const checkedCount = checkList.value.length
@@ -692,7 +636,6 @@ const tableListSave = () => {
 defineExpose({
   initForm,
   tableListSave,
-  workbookName,
 })
 </script>
 
@@ -1043,13 +986,6 @@ defineExpose({
         <div class="title">
           {{ $t('ds.form.choose_tables') }} ({{ checkTableList.length }}/ {{ tableList.length }})
         </div>
-        <div v-if="form.type !== 'excel'" class="workbook-tools">
-          <label>{{ t('remarks.upload') }} <input type="file" accept=".xlsx" :disabled="reading || saveLoading" @change="readWorkbook" /></label>
-          <template v-if="workbookName">
-            <span>{{ workbookName }} · {{ t('remarks.match', {count: workbook.length - missing.length, total: workbook.length}) }}</span>
-            <el-button link @click="resetWorkbook">{{ t('remarks.clear') }}</el-button>
-          </template>
-        </div>
         <el-input
           v-model="keywords"
           clearable
@@ -1107,10 +1043,6 @@ defineExpose({
             </FixedSizeList>
           </el-checkbox-group>
         </div>
-        <details v-if="missing.length" open class="workbook-missing">
-          <summary>{{ t('remarks.missing') }} ({{ missing.length }})</summary>
-          <div v-for="row in missing" :key="row.name">{{ t('remarks.row', {row:row.row}) }} · {{ row.name }}</div>
-        </details>
       </div>
     </div>
     <div class="draw-foot">
@@ -1125,7 +1057,7 @@ defineExpose({
         {{ t('common.next') }}
       </el-button>
       <el-button v-show="activeStep === 2 || !isCreate" type="primary" @click="save(dsFormRef)">
-        {{ workbookName ? t('remarks.save') : t('common.save') }}
+        {{ t('common.save') }}
       </el-button>
     </div>
   </div>
@@ -1133,8 +1065,6 @@ defineExpose({
 </template>
 
 <style lang="less" scoped>
-.workbook-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 12px 0; }
-.workbook-missing { max-height: 10rem; overflow: auto; margin: 12px 0; }
 .model-form {
   width: calc(100% - 280px);
   position: absolute;

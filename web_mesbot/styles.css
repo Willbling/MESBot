@@ -369,16 +369,9 @@ header {
   display: flex;
   flex-direction: column;
 }
-.console-credit {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: .3rem;
-  padding: .15rem .65rem;
-  font-size: .75rem;
-  color: var(--muted);
-}
-.console-credit img {width: 1rem;height: 1rem}
+.console-brand { display: none; }
+.managing .console-brand { display: grid; place-items: center; }
+.console-brand img { width: 1.6rem; height: 1.6rem; }
 #management iframe {
   flex: 1;
   min-height: 0;
