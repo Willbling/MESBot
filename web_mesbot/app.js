@@ -400,6 +400,7 @@ async function showExecution(id, question) {
           traceField(content, roles[msg.type || msg.role] || '消息', msg.content ?? msg)
         }
       } else traceField(content, '运行结果', step.message)
+      traceField(content, '步骤说明', step.summary)
       traceField(content, '模型推理', step.reasoning_content)
       if (!content.childElementCount) content.textContent = '此步骤没有记录内容。'
       const state = step.error ? '失败' : step.finish_time ? '完成' : '未完成'
@@ -591,7 +592,7 @@ function savedRecord(record) {
         const event = {...step, id}
         card.update({...event, phase: 'delta', reasoning: step.reasoning_content,
           output: typeof output === 'string' ? output : JSON.stringify(output, null, 2)})
-        card.update({...event, phase: step.error ? 'error' : step.finish_time ? 'done' : '未完成'})
+        card.update({...event, result: step.summary, phase: step.error ? 'error' : step.finish_time ? 'done' : '未完成'})
       }
     } catch (err) {
       loaded = false

@@ -244,7 +244,7 @@ def _score_table_vectors(tables: list[dict], query_embedding, session=None) -> i
 
 def calc_table_embedding(tables: list[dict], question: str, session=None, oid: int = None,  # noqa: ARG001 - retained for caller compatibility
                          keywords: str = None, *, config: EmbeddingConfig = None,
-                         retrieval_question: str = None):
+                         retrieval_question: str = None, vector_query=None, keyword_scorer=None):
     """使用向量相似度和关键词匹配的融合评分计算表的相关性分数。
 
     当 keywords 不为空时（已由调用方提取并扩展）：
@@ -291,7 +291,7 @@ def calc_table_embedding(tables: list[dict], question: str, session=None, oid: i
         # 步骤 1：用关键词计算向量相似度（批量向量化）
         model = EmbeddingModelCache.get_model()
         t0 = time.time()
-        q_embedding = embed_query(model, keywords, stage="table")
+        q_embedding = embed_query(model, vector_query or keywords, stage="table")
         t1 = time.time()
         SQLBotLogUtil.info(f"[perf] embed_query 耗时 {t1 - t0:.3f}s")
 
@@ -309,7 +309,7 @@ def calc_table_embedding(tables: list[dict], question: str, session=None, oid: i
         for table in _list:
             vec_score = table['cosine_similarity']
             _kw_start = time.time()
-            kw_score = calc_keyword_score(
+            kw_score = (keyword_scorer or calc_keyword_score)(
                 keywords,
                 table.get('table_name', ''),
                 table.get('table_comment', ''),

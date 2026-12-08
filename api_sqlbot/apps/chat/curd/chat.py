@@ -689,6 +689,7 @@ def get_chat_log_history(session: SessionDep, chat_record_id: int, current_user:
 
             # 创建ChatLogHistoryItem
             history_item = ChatLogHistoryItem(
+                summary=log.token_usage.get("summary") if isinstance(log.token_usage, dict) else None,
                 start_time=log.start_time,
                 finish_time=log.finish_time,
                 duration=duration,

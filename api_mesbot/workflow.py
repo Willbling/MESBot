@@ -1,6 +1,9 @@
 """Bounded recovery for MES questions. Each attempt uses the base SQL and permission pipeline."""
+import json
 import re
+from time import monotonic
 
+from openai import APITimeoutError
 from sqlalchemy import select
 
 from apps.chat.curd.chat import end_log
@@ -8,6 +11,9 @@ from apps.chat.models.chat_model import ChatRecord, HumanPromptMessage, Operatio
 from apps.chat.task.llm import LLMService
 from apps.datasource.crud.datasource import get_table_obj_by_ds, get_table_schema
 from common.error import SingleMessageError, SQLBotDBError
+
+from common.utils.utils import extract_nested_json
+from .retrieval import PreprocessLimit, event_score, guarded_chunks, keywords, rank_tables, subjects
 
 PENDING = "需要补充信息："
 FIELD_ERRORS = (
@@ -35,7 +41,76 @@ class CandidateFormatError(Exception):
     pass
 
 
+class MissingSchema(SingleMessageError):
+    pass
+
+
 class MESQuestionService(LLMService):
+    table_ranker = staticmethod(rank_tables)
+
+    def extract_keywords(self, session):
+        error, raw = super().extract_keywords(session)
+        normalized = keywords(raw)
+        self.chat_question.extracted_keywords = normalized
+        return error, normalized
+
+    def preprocess_stream(self, messages, usage):
+        started = monotonic()
+        response = self.llm.stream(messages, timeout=30)
+        try:
+            yield from guarded_chunks(self._step_stream(response, usage), started)
+        except PreprocessLimit as exc:
+            usage["summary"] = f"{exc}，沿用问题文本继续检索"
+            raise
+        except (TimeoutError, APITimeoutError):
+            usage["summary"] = "预处理响应超时，沿用问题文本继续检索"
+            raise
+        finally:
+            close = getattr(response, "close", None)
+            if close:
+                close()
+
+    def supplement_schema(self, session, reason):
+        before = list(self.table_name_list)
+        used = set(before)
+        intent = self.question_completion.text if self.question_completion else self.chat_question.question
+        terms = keywords(self.chat_question.expanded_keywords or self.chat_question.extracted_keywords or "")
+        topics = subjects(intent, terms)
+        search = terms or ",".join(topics)
+        options = []
+        for obj in get_table_obj_by_ds(session, self.current_user, self.ds):
+            name = obj.table.table_name
+            if name in used or not obj.fields:
+                continue
+            note = obj.table.custom_comment or obj.table.table_comment or ""
+            fields = [dict(field_name=f.field_name, custom_comment=f.custom_comment,
+                           field_comment=f.field_comment) for f in obj.fields]
+            relevance = event_score(search, name, note, fields, topics)
+            if topics and not any(t in note or any(t in (f["custom_comment"] or f["field_comment"] or "")
+                                                   for f in fields) for t in topics):
+                continue
+            if relevance > 0:
+                options.append((relevance, name))
+        options.sort(key=lambda pair: (-pair[0], pair[1]))
+        names = [name for _, name in options[:5]]
+        schema = ""
+        if names:
+            schema, allowed = get_table_schema(session, self.current_user, self.ds, intent,
+                                               embedding=False, table_list=before + names)
+            names = [name for name in allowed if name not in used]
+            if names:
+                self.table_name_list = allowed
+                self.chat_question.db_schema = schema
+        log = self._start_step(session=session, operate=OperationEnum.CHOOSE_TABLE,
+                               record_id=self.record.id, local_operation=True)
+        summary = "补查加入：" + "、".join(names) if names else "补查后仍缺少相关表"
+        self._end_step(session=session, log=log, full_message={"原因": reason, "首次候选": before,
+                       "补查新增": names}, token_usage={"summary": summary, "table_count": len(names)})
+        if names:
+            return f"{summary}。请根据以下授权结构核对业务事件、关联依据与统计口径，再生成 SQL：\n{schema}"
+        return None
+
+
     def complete_question(self, session):
         latest = session.execute(select(ChatRecord.question, ChatRecord.error).where(
             ChatRecord.chat_id == self.record.chat_id, ChatRecord.create_by == self.current_user.id,
@@ -64,6 +139,14 @@ class MESQuestionService(LLMService):
                 raise
             if any(msg in str(exc) for msg in ("not a valid json object", "Cannot parse sql", "SQL query is empty")):
                 raise CandidateFormatError("生成结果缺少符合约定的 SQL 或 JSON") from exc
+            try:
+                payload = json.loads(extract_nested_json(res) or "{}")
+            except (TypeError, ValueError):
+                payload = {}
+            category = payload.get("reason_type") if isinstance(payload, dict) else None
+            missing = re.search(r"(表结构|候选表|数据表).{0,30}(没有|缺少|不存在|不足)|找不到.{0,16}(表|字段)", str(exc))
+            if category == "missing_schema" or (not category and missing):
+                raise MissingSchema(str(exc)) from exc
             raise SingleMessageError(PENDING + str(exc)) from exc
         if operate == OperationEnum.GENERATE_SQL:
             self.candidate_sql = sql
@@ -95,6 +178,11 @@ class MESQuestionService(LLMService):
         self.failed_sql = set()
         if self.clarification_context:
             self.sql_message.append(HumanPromptMessage(content=self.clarification_context))
+        self.sql_message.append(HumanPromptMessage(content=(
+            "若无法生成 SQL，在原有失败 JSON 中增加 reason_type：候选表或字段不足填 missing_schema；"
+            "业务口径有歧义填 ambiguous；其他原因填 other。message 需说明具体原因。"
+        )))
+        supplemented = False
         original_messages = list(self.sql_message)
         original_title = self.change_title
         try:
@@ -103,7 +191,15 @@ class MESQuestionService(LLMService):
                 try:
                     return (yield from self.sql_attempt(session, in_chat, stream, finish_step, json_result))
                 except (CandidateFormatError, SingleMessageError) as exc:
-                    if isinstance(exc, CandidateFormatError):
+                    if isinstance(exc, MissingSchema):
+                        reason = str(exc)
+                        if supplemented or self.current_assistant or attempt == 3:
+                            raise SingleMessageError(PENDING + reason) from exc
+                        supplemented = True
+                        advice = self.supplement_schema(session, reason)
+                        if not advice:
+                            raise SingleMessageError(PENDING + reason) from exc
+                    elif isinstance(exc, CandidateFormatError):
                         reason = str(exc)
                         advice = "请按原模板重新输出合法 JSON，并提供非空 SQL。"
                     elif str(exc).startswith("SQL parsing failed: unable to extract table names."):

@@ -220,6 +220,7 @@ class ChatInfo(BaseModel):
 
 
 class ChatLogHistoryItem(BaseModel):
+    summary: Optional[str] = None
     reasoning_content: Optional[str] = None
     table_count: Optional[int] = None
     start_time: Optional[datetime] = None

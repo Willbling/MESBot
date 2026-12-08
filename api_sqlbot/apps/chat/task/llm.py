@@ -427,6 +427,9 @@ class LLMService:
                                                                                 OperationEnum.FILTER_CUSTOM_PROMPT],
                                                                             full_message=prompt_list)
 
+    def preprocess_stream(self, messages, usage):
+        return self._step_stream(self.llm.stream(messages), usage)
+
     def complete_question(self, _session: Session) -> QuestionCompletion:
         """Prepare retrieval intent once; never replace the SQL question/history."""
         if self.question_completion is not None:
@@ -468,7 +471,7 @@ class LLMService:
         completed = original
         reason = "completed"
         try:
-            for chunk in self._step_stream(self.llm.stream(messages), usage):
+            for chunk in self.preprocess_stream(messages, usage):
                 response += chunk.get("content", "") or ""
                 reasoning_content += chunk.get("reasoning_content", "") or ""
             try:
@@ -609,7 +612,7 @@ class LLMService:
         started = time.monotonic()
         reason = "extracted"
         try:
-            res = self._step_stream(self.llm.stream(keywords_msg), token_usage)
+            res = self.preprocess_stream(keywords_msg, token_usage)
             for chunk in res:
                 if chunk.get('content'):
                     full_text += chunk.get('content')
@@ -665,7 +668,8 @@ class LLMService:
             current_user=self.current_user,
             ds=self.ds,
             question=self.chat_question.question,
-            keywords=keywords, config=self.embedding_config, retrieval_question=retrieval_question)
+            keywords=keywords, config=self.embedding_config, retrieval_question=retrieval_question,
+            **({"table_ranker": self.table_ranker} if getattr(type(self), "table_ranker", None) else {}))
 
         SQLBotLogUtil.info(
             f"[embedding] stage=table_context chat_id={self.chat_question.chat_id} "
@@ -1469,10 +1473,10 @@ class LLMService:
         if self.trace_steps:
             usage = log.token_usage
             count = usage.get("table_count") if isinstance(usage, dict) else None
-            summary = None
-            if count is not None:
+            summary = usage.get("summary") if isinstance(usage, dict) else None
+            if count is not None and not summary:
                 summary = f"匹配到 {count} 张表"
-            elif log.local_operation and isinstance(log.messages, list):
+            elif not summary and log.local_operation and isinstance(log.messages, list):
                 summary = f"命中 {len(log.messages)} 条"
             elif log.operate == OperationEnum.EXECUTE_SQL and isinstance(log.messages, dict):
                 summary = f"查询返回 {log.messages.get('count', 0)} 行"

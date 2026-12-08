@@ -24,7 +24,9 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
       return route.fulfill({contentType:'text/event-stream',body:events.map(e=>'data:'+JSON.stringify(e)+'\n\n').join('')})
     }
     if (path === '/chat/record/902/log') return reply({steps:[{operate:'GENERATE_SQL', finish_time:'now',
-      message:[{type:'system',content:'仅查询工单'}], reasoning_content:'核对工单字段'}]})
+      message:[{type:'system',content:'仅查询工单'}], reasoning_content:'核对工单字段'},
+      {operate:'CHOOSE_TABLE',finish_time:'now',local_operation:true,summary:'补查加入：维修处理记录',
+       message:{'首次候选':['工单主表'],'补查新增':['维修处理记录']}}]})
     if (path === '/chat/record/902/data') return reply({fields:['line','qty'],data:[{line:'A',qty:7}]})
     throw Error('Unexpected request: '+path)
   })
@@ -53,9 +55,11 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
   await expect(page.getByText('匹配数据表 · 2 张表 · 完成')).toBeVisible()
   await page.getByRole('button',{name:'执行详情'}).click()
   const dialog = page.getByRole('dialog',{name:'执行详情'})
-  await dialog.locator('summary').click()
+  await dialog.locator('summary').first().click()
   await expect(dialog.getByText('仅查询工单')).toBeVisible()
   await expect(dialog.getByText('核对工单字段')).toBeVisible()
+  await dialog.locator('summary').last().click()
+  await expect(dialog.getByText('补查加入：维修处理记录')).toBeVisible()
   await dialog.getByText('关闭').click()
   await page.getByText('查看 SQL',{exact:true}).click()
   await expect(page.getByText('SELECT 7 AS qty',{exact:true})).toBeVisible()
