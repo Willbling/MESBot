@@ -603,7 +603,7 @@ async function send() {
     hasData = false
   try {
     const stream = await request(
-      '/chat/question',
+      '/mes/chat/question',
       post(
         {
           chat_id: current.id,

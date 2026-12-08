@@ -16,7 +16,7 @@ import pytest
 
 _SRC_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-    "api_mesbot",
+    "api_sqlbot",
     "apps",
     "datasource",
     "crud",

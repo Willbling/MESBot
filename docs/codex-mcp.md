@@ -70,7 +70,7 @@ chmod 600 .codex/tapd_official_mcp/.env.local
 从仓库根运行：
 
 ```bash
-python3 -B api_mesbot/tests/test_codex_mcp_runtime.py
+python3 -B api_sqlbot/tests/test_codex_mcp_runtime.py
 ```
 
 离线测试覆盖配置校验、解释器选择和启动参数/环境变量传递，不连接外部服务。

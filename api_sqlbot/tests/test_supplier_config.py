@@ -2,7 +2,7 @@
 Unit tests for the MiniMax supplier configuration in SQLBot.
 
 These tests validate that the MiniMax LLM provider is correctly configured
-in the frontend supplier registry, i18n translation files, and api_mesbot
+in the frontend supplier registry, i18n translation files, and api_sqlbot
 model factory.
 """
 
@@ -202,7 +202,7 @@ class TestModelFactoryConfig(unittest.TestCase):
 
     def setUp(self):
         factory_path = os.path.join(
-            PROJECT_ROOT, "api_mesbot", "apps", "ai_model", "model_factory.py"
+            PROJECT_ROOT, "api_sqlbot", "apps", "ai_model", "model_factory.py"
         )
         with open(factory_path, encoding="utf-8") as f:
             self.factory_content = f.read()

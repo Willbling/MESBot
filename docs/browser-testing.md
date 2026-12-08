@@ -80,7 +80,7 @@ PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173 npm --prefix tests/browser test -- --p
 ```
 
 该项目要求已启动前端，不访问真实后端或模型供应商；覆盖设置保存、取消、刷新回显，以及授权撤销和删除模型的影响确认。
-真实后端路由、权限、SQLite 持久化及本地模型请求由 `api_mesbot/tests/test_workspace_model_policy.py` 覆盖。
+真实后端路由、权限、SQLite 持久化及本地模型请求由 `api_sqlbot/tests/test_workspace_model_policy.py` 覆盖。
 两者不代表完整登录、真实 SQL 执行或部署验收。
 
 ## 工作空间成员界面回归
@@ -127,7 +127,7 @@ npm --prefix tests/browser test -- --config=password.config.mjs
 
 需要先安装 `web_sqlbot` 依赖。独立 Vite 夹具监听 `127.0.0.1:4208`，加载当前 checkout 的真实 `PwdForm.vue`、`userApi` 和 HTTP 请求封装，替换会话/Store 边界，并通过 Playwright 拦截改密响应。覆盖中英文策略拒绝提示、保留表单、修改后重试成功、允许保存及网络失败提示。测试使用合成密码，不访问业务数据库；它不验证真实系统参数保存、鉴权、数据库事务或重新登录。
 
-后端对应离线测试为 `api_mesbot/tests/test_initial_password_policy.py`，提取实际函数并替换配置、用户和 Session 边界，验证开启/关闭策略、普通用户/管理员、旧密码与格式校验、拒绝时不写入。真实环境验收仍需在隔离账号上完成“开启策略 → 改密拒绝 → 合法改密 → 重新登录”。
+后端对应离线测试为 `api_sqlbot/tests/test_initial_password_policy.py`，提取实际函数并替换配置、用户和 Session 边界，验证开启/关闭策略、普通用户/管理员、旧密码与格式校验、拒绝时不写入。真实环境验收仍需在隔离账号上完成“开启策略 → 改密拒绝 → 合法改密 → 重新登录”。
 
 ## 嵌入助手流式请求语言
 
@@ -229,7 +229,7 @@ npm --prefix tests/browser test -- --config=platform-login.config.mjs
 `account-binding-quota.config.mjs` 显式启动跨仓库测试，不进入默认测试收集。
 先按 `docs/agents/xpack.md` 在隔离 Python 环境准备目标 xpack editable 安装及静态资源，
 提供 `SQLBOT_BINDING_TEST_PYTHON`（解释器绝对路径）、`SQLBOT_XPACK_TEST_ROOT`
-（xpack checkout 根目录）和 `PYTHONPATH`（待测主工程的 `api_mesbot/`），再执行：
+（xpack checkout 根目录）和 `PYTHONPATH`（待测主工程的 `api_sqlbot/`），再执行：
 
 ```sh
 npm --prefix tests/browser test -- --config=account-binding-quota.config.mjs

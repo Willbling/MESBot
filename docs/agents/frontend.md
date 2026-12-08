@@ -110,4 +110,4 @@ cd web_sqlbot
 npx eslint <changed-file...> --fix
 ```
 
-不要默认执行 `npm run lint`，它会修复整个前端，容易产生无关变更。当前没有独立前端单测框架；跨前端结构或安全约定由 `api_mesbot/tests/` 中的守卫测试保护，必要时新增或更新对应守卫。
+不要默认执行 `npm run lint`，它会修复整个前端，容易产生无关变更。当前没有独立前端单测框架；跨前端结构或安全约定由 `api_sqlbot/tests/` 中的守卫测试保护，必要时新增或更新对应守卫。

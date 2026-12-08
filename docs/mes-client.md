@@ -40,4 +40,4 @@ Nginx 将 API 和登录所需的脚本请求转发给 `api` 服务。客户端�
 npm --prefix tests/browser test -- --config=mes-client.config.mjs
 ```
 
-后端策略回归为 `api_mesbot/tests/test_workspace_model_policy.py`。真实问数验收需要已获授权的测试数据源和模型。
+后端策略回归为 `api_sqlbot/tests/test_workspace_model_policy.py`。真实问数验收需要已获授权的测试数据源和模型。

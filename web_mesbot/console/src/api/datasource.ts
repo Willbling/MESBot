@@ -7,7 +7,7 @@ export interface RemarkTable {
   fields: Record<string, string>
 }
 export const datasourceApi = {
-  previewRemarks: (file: File) => request.upload<RemarkTable[]>('/datasource/previewRemarkWorkbook', file),
+  previewRemarks: (file: File) => request.upload<RemarkTable[]>('/mes/datasource/previewRemarkWorkbook', file),
   check: (data: any) => request.post('/datasource/check', data),
   check_by_id: (id: any) => request.get(`/datasource/check/${id}`),
   relationGet: (id: any) => request.post(`/table_relation/get/${id}`),

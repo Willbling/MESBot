@@ -12,7 +12,7 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
     if (path === '/datasource/list') return reply([{id:'7',name:'测试产线',type:'mysql'}])
     if (path === '/chat/model-options') return reply([{id:'30',name:'试验模型',supplier:3}])
     if (path === '/chat/start') return reply({id:'901',datasource:'7',brief:'测试会话'})
-    if (path === '/chat/question') {
+    if (path === '/mes/chat/question') {
       payloads.push(route.request().postDataJSON())
       const events = payloads.length === 1
         ? [{type:'id',id:'902'},{type:'execution-step',id:'1',record_id:'902',operate:'CHOOSE_TABLE',phase:'start'},

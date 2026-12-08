@@ -1,7 +1,11 @@
 name: mesbot
 services:
   api:
-    image: ${SQLBOT_IMAGE:-dataease/sqlbot@sha256:9f458e4c3236902f1d7a23f5edccdd7e3c6cf54ef645a5ef256f55b1c138e4b2}
+    build:
+      context: .
+      dockerfile: api_mesbot/Dockerfile
+      args:
+        SQLBOT_IMAGE: ${SQLBOT_IMAGE:-dataease/sqlbot@sha256:9f458e4c3236902f1d7a23f5edccdd7e3c6cf54ef645a5ef256f55b1c138e4b2}
     restart: unless-stopped
     ports:
       - "127.0.0.1:${MESBOT_API_PORT:-8100}:8000"
@@ -16,13 +20,14 @@ services:
       SERVER_IMAGE_HOST: http://127.0.0.1:${MESBOT_MCP_PORT:-8101}/images/
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
-      - ./api_mesbot/main.py:/opt/sqlbot/app/main.py:ro
-      - ./api_mesbot/apps:/opt/sqlbot/app/apps:ro
-      - ./api_mesbot/common:/opt/sqlbot/app/common:ro
-      - ./api_mesbot/alembic:/opt/sqlbot/app/alembic:ro
-      - ./api_mesbot/alembic.ini:/opt/sqlbot/app/alembic.ini:ro
-      - ./api_mesbot/templates:/opt/sqlbot/app/templates:ro
-      - ./api_mesbot/locales:/opt/sqlbot/app/locales:ro
+      - ./api_mesbot:/opt/sqlbot/app/api_mesbot:ro
+      - ./api_sqlbot/main.py:/opt/sqlbot/app/main.py:ro
+      - ./api_sqlbot/apps:/opt/sqlbot/app/apps:ro
+      - ./api_sqlbot/common:/opt/sqlbot/app/common:ro
+      - ./api_sqlbot/alembic:/opt/sqlbot/app/alembic:ro
+      - ./api_sqlbot/alembic.ini:/opt/sqlbot/app/alembic.ini:ro
+      - ./api_sqlbot/templates:/opt/sqlbot/app/templates:ro
+      - ./api_sqlbot/locales:/opt/sqlbot/app/locales:ro
       - database:/var/lib/postgresql/data
       - files:/opt/sqlbot/data/file
       - excel:/opt/sqlbot/data/excel

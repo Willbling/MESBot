@@ -32,7 +32,8 @@ ENV PYTHONUNBUFFERED=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never
 WORKDIR /opt/sqlbot/app
-COPY api_mesbot/ ./
+COPY api_sqlbot/ ./
+COPY api_mesbot/*.py ./api_mesbot/
 
 # Resolve the security constraints together with the application dependencies.
 # Elasticsearch 7.17.13 permits urllib3 2.x on Python 3.11. The source-built
@@ -83,6 +84,7 @@ RUN ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && \
     echo "Asia/Shanghai" > /etc/timezone
 
 # Set runtime environment variables
+ENV SQLBOT_EXTENSION_ROUTER=api_mesbot.routes
 ENV PYTHONUNBUFFERED=1
 ENV SQLBOT_HOME=/opt/sqlbot
 ENV PYTHONPATH=${SQLBOT_HOME}/app

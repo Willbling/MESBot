@@ -53,6 +53,6 @@
 
 ## 代码入口
 
-- 命中与作用域查询：`api_mesbot/apps/terminology/curd/terminology.py`、`api_mesbot/apps/data_training/curd/data_training.py`、`sqlbot-xpack/src/sqlbot_xpack/custom_prompt/curd/custom_prompt.py`。
-- 注入编排：`api_mesbot/apps/chat/task/llm.py` 的 `filter_terminology_template` / `filter_training_template` / `filter_custom_prompts`。
-- `api_mesbot/apps/settings/models/setting_models.py` 的 `term_model` 是无引用的遗留代码，与术语功能无关，不要在其上扩展。
+- 命中与作用域查询：`api_sqlbot/apps/terminology/curd/terminology.py`、`api_sqlbot/apps/data_training/curd/data_training.py`、`sqlbot-xpack/src/sqlbot_xpack/custom_prompt/curd/custom_prompt.py`。
+- 注入编排：`api_sqlbot/apps/chat/task/llm.py` 的 `filter_terminology_template` / `filter_training_template` / `filter_custom_prompts`。
+- `api_sqlbot/apps/settings/models/setting_models.py` 的 `term_model` 是无引用的遗留代码，与术语功能无关，不要在其上扩展。

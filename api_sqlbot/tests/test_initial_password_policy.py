@@ -68,7 +68,7 @@ def context():
 
     ns["re"] = re
     schema = ast.parse(
-        (ROOT / "api_mesbot/apps/system/schemas/system_schema.py").read_text()
+        (ROOT / "api_sqlbot/apps/system/schemas/system_schema.py").read_text()
     )
     regex = next(
         n
@@ -80,12 +80,12 @@ def context():
         compile(ast.Module(body=[regex], type_ignores=[]), "<password-regex>", "exec"),
         ns,
     )
-    load_function("api_mesbot/apps/system/crud/user.py", "check_pwd_format", ns)
-    policy_path = "api_mesbot/apps/system/crud/password_policy.py"
+    load_function("api_sqlbot/apps/system/crud/user.py", "check_pwd_format", ns)
+    policy_path = "api_sqlbot/apps/system/crud/password_policy.py"
     if not (ROOT / policy_path).exists():
-        policy_path = "api_mesbot/apps/system/api/login.py"
+        policy_path = "api_sqlbot/apps/system/api/login.py"
     load_function(policy_path, "initial_pwd_disabled", ns)
-    handler = load_function("api_mesbot/apps/system/api/user.py", "pwdUpdate", ns)
+    handler = load_function("api_sqlbot/apps/system/api/user.py", "pwdUpdate", ns)
     return user, session, args, ns, handler
 
 
@@ -171,5 +171,5 @@ def test_missing_policy_defaults_off(context):
 
 def test_error_translations_present():
     for locale in ["en", "zh-CN", "zh-TW", "ko-KR", "th-TH"]:
-        messages = json.loads((ROOT / "api_mesbot/locales" / f"{locale}.json").read_text())
+        messages = json.loads((ROOT / "api_sqlbot/locales" / f"{locale}.json").read_text())
         assert messages["i18n_login"]["new_pwd_is_initial"]

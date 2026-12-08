@@ -281,7 +281,7 @@ async def question_answer_inner(session: SessionDep, current_user: CurrentUser, 
                                 current_assistant: Optional[CurrentAssistant] = None, in_chat: bool = True,
                                 stream: bool = True,
                                 finish_step: ChatFinishStep = ChatFinishStep.GENERATE_CHART, embedding: bool = False,
-                                return_img: bool = True):
+                                return_img: bool = True, *, service_class: type[LLMService] = LLMService):
     chat = session.get(Chat, request_question.chat_id)
     if chat is None or chat.oid != current_user.oid or chat.create_by != current_user.id:
         trans = i18n(lang=current_user.language)
@@ -342,7 +342,7 @@ async def question_answer_inner(session: SessionDep, current_user: CurrentUser, 
                 request_question.question = text_before_command
                 request_question.regenerate_record_id = rec_id
                 return await stream_sql(session, current_user, request_question, current_assistant, in_chat, stream,
-                                        finish_step, embedding, return_img)
+                                        finish_step, embedding, return_img, service_class=service_class)
 
             elif command == QuickCommand.ANALYSIS:
                 return await analysis_or_predict(session, current_user, rec_id, 'analysis', current_assistant, in_chat,
@@ -355,7 +355,7 @@ async def question_answer_inner(session: SessionDep, current_user: CurrentUser, 
                 raise Exception(f'Unknown command: {command.value}')
         else:
             return await stream_sql(session, current_user, request_question, current_assistant, in_chat, stream,
-                                    finish_step, embedding, return_img)
+                                    finish_step, embedding, return_img, service_class=service_class)
     except Exception as e:
         traceback.print_exc()
 
@@ -378,9 +378,9 @@ async def question_answer_inner(session: SessionDep, current_user: CurrentUser, 
 async def stream_sql(session: SessionDep, current_user: CurrentUser, request_question: ChatQuestion,
                      current_assistant: Optional[CurrentAssistant] = None, in_chat: bool = True, stream: bool = True,
                      finish_step: ChatFinishStep = ChatFinishStep.GENERATE_CHART, embedding: bool = False,
-                     return_img: bool = True):
+                     return_img: bool = True, *, service_class: type[LLMService] = LLMService):
     try:
-        llm_service = await LLMService.create(session, current_user, request_question, current_assistant,
+        llm_service = await service_class.create(session, current_user, request_question, current_assistant,
                                               embedding=embedding)
         llm_service.init_record(session=session)
         llm_service.run_task_async(in_chat=in_chat, stream=stream, finish_step=finish_step, return_img=return_img)

@@ -562,23 +562,6 @@ async def export_ds_schema(session: SessionDep, id: int = Path(..., description=
     )
 
 
-@router.post("/previewRemarkWorkbook")
-@require_permissions(permission=SqlbotPermission(role=['ws_admin']))
-async def preview_remark_workbook(file: UploadFile = File(...)):
-    from ..utils.remark_workbook import parse_workbook
-    if not (file.filename or "").lower().endswith(".xlsx"):
-        raise HTTPException(400, "请选择 XLSX 备注工作簿")
-    contents = await file.read(16 * 1024 * 1024 + 1)
-    if len(contents) > 16 * 1024 * 1024:
-        raise HTTPException(413, "工作簿超过 16 MB")
-    try:
-        return await asyncio.to_thread(parse_workbook, contents)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(400, "无法读取 XLSX 工作簿") from exc
-
-
 @router.post("/uploadDsSchema/{id}", response_model=None, summary=f"{PLACEHOLDER_PREFIX}ds_upload_ds_schema")
 @require_permissions(permission=SqlbotPermission(role=['ws_admin'], type='ds', keyExpression="id"))
 async def upload_ds_schema(trans: Trans, session: SessionDep,

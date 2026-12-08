@@ -19,8 +19,9 @@ MESBot 使用一个 Git 仓库维护独立的 web 和 api 服务。启动入口�
 
 | 路径 | 职责 |
 | --- | --- |
-| `api_mesbot/` | Python 3.11 / FastAPI / SQLModel 后端。`main.py` 组装应用、MCP、中间件、静态资源和 xpack；业务域在 `apps/`，共享代码在 `common/`，迁移在 `alembic/versions/`，后端测试（含仓库守卫）在 `tests/`。 |
+| `api_sqlbot/` | Python 3.11 / FastAPI / SQLModel 后端。`main.py` 组装应用、MCP、中间件、静态资源和 xpack；业务域在 `apps/`，共享代码在 `common/`，迁移在 `alembic/versions/`，后端测试（含仓库守卫）在 `tests/`。 |
 | `web_mesbot/` | 独立的 MES 生产问数工作台，聊天工作台、Nginx 配置以及独立构建的管理页副本（`console/`）位于本目录。使用和验证见 `docs/mes-client.md`。 |
+| `api_mesbot/` | MES 专属路由、工作簿解析和组合镜像。复用基础后端、日志与数据库迁移。 |
 | `web_sqlbot/` | Vue 3、TypeScript strict、Vite、Pinia、Vue Router 和 Element Plus。请求在 `src/api/`，共享实体在 `src/entity/`，状态在 `src/stores/`，路由在 `src/router/`，UI 在 `src/views/` 和 `src/components/`。 |
 | `g2-ssr/` | Node.js 图表渲染服务，使用 `@antv/g2-ssr`；图表实现位于 `charts/`，目录内有独立 `AGENTS.md`。 |
 | `tests/browser/` | 独立 Playwright CLI 复现与 Playwright Test 浏览器回归，使用方式见 `docs/browser-testing.md`。 |
@@ -32,7 +33,7 @@ MESBot 使用一个 Git 仓库维护独立的 web 和 api 服务。启动入口�
 
 ## xpack 工作流
 
-默认使用开源版 SQLBot 工作流：把 `sqlbot-xpack` 视为版本范围由 `api_mesbot/pyproject.toml` 约束的已发布 wheel（精确版本冻结在不入库的 `uv.lock`）。不读取、不修改本地 xpack checkout。
+默认使用开源版 SQLBot 工作流：把 `sqlbot-xpack` 视为版本范围由 `api_sqlbot/pyproject.toml` 约束的已发布 wheel（精确版本冻结在不入库的 `uv.lock`）。不读取、不修改本地 xpack checkout。
 
 只有任务确实需要修改或调试闭源 xpack 代码，或需要两个仓库联动验证时，才按 `docs/agents/xpack.md` 检查本地关联开关（`AGENTS.local.env`）并协调两个仓库的变更。
 

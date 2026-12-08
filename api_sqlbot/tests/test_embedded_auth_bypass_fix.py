@@ -23,10 +23,10 @@ import pytest
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 _HOST_VALIDATION_SRC = os.path.join(
-    _ROOT, "api_mesbot", "common", "core", "host_validation.py"
+    _ROOT, "api_sqlbot", "common", "core", "host_validation.py"
 )
-_WHITELIST_SRC = os.path.join(_ROOT, "api_mesbot", "common", "utils", "whitelist.py")
-_AUTH_SRC = os.path.join(_ROOT, "api_mesbot", "apps", "system", "middleware", "auth.py")
+_WHITELIST_SRC = os.path.join(_ROOT, "api_sqlbot", "common", "utils", "whitelist.py")
+_AUTH_SRC = os.path.join(_ROOT, "api_sqlbot", "apps", "system", "middleware", "auth.py")
 
 with open(_HOST_VALIDATION_SRC) as f:
     _host_validation_source = f.read()
@@ -280,7 +280,7 @@ class TestSourceLevelGuards:
         assert "class HostValidationMiddleware" in _host_validation_source
 
     def test_host_validation_registered(self):
-        main_src_path = os.path.join(_ROOT, "api_mesbot", "main.py")
+        main_src_path = os.path.join(_ROOT, "api_sqlbot", "main.py")
         with open(main_src_path) as f:
             main_source = f.read()
         assert "app.add_middleware(HostValidationMiddleware)" in main_source, (

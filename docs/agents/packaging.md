@@ -14,7 +14,7 @@ MESBot 的 Compose 默认从 web_sqlbot/Dockerfile 构建独立 web，api 复用
 
 应用镜像保留默认中文向量模型的 PyTorch 权重和 tokenizer，复制模型时排除同一模型未使用的 ONNX 导出。修改模型打包内容时，应在断网容器中验证默认模型可以加载并生成向量。
 
-dmPython 版本以 `api_mesbot/pyproject.toml` 为准，Dockerfile 不重复覆盖其版本。升级时核对双架构 wheel 中的 DPI、SSL 和 crypto 库及应用镜像的加载路径。
+dmPython 版本以 `api_sqlbot/pyproject.toml` 为准，Dockerfile 不重复覆盖其版本。升级时核对双架构 wheel 中的 DPI、SSL 和 crypto 库及应用镜像的加载路径。
 
 修改路径、端口、依赖或构建脚本时，必须核对最终运行目录仍是 `/opt/sqlbot` 布局，且数据、图片、日志和字体路径没有断开。
 
@@ -30,7 +30,7 @@ npm run build
 ```
 
 ```bash
-cd api_mesbot
+cd api_sqlbot
 uv run pytest -q
 ```
 
@@ -79,7 +79,7 @@ node --check g2-ssr/charts/<changed-file.js>
 2. 若涉及 xpack：
    1. xpack 独立仓库完成实现、版本提升（经使用者确认）和静态构建；
    2. 发布目标 wheel；
-   3. 主仓库更新 `api_mesbot/pyproject.toml` 版本范围，`uv sync` 重锁本机 lock 并安装新 wheel 后重新验证。
+   3. 主仓库更新 `api_sqlbot/pyproject.toml` 版本范围，`uv sync` 重锁本机 lock 并安装新 wheel 后重新验证。
 3. 确认迁移、默认配置和 installer 模板兼容。
 4. 构建运行和构建基础镜像（仅在基础镜像变更时）。
 5. 构建主镜像。
@@ -89,4 +89,4 @@ node --check g2-ssr/charts/<changed-file.js>
 
 ## Kerberos 运行依赖
 
-Hive/Impala 的应用内认证使用 Python kerberos（api_mesbot/pyproject.toml）和 kinit。应用 Dockerfile 在 runtime-base 安装 krb5-user、libgssapi-krb5-2；Python 扩展编译依赖现有构建基础镜像的 libkrb5-dev。无需挂载全局 keytab/票据缓存，上传文件由后端按连接临时解密使用。/opt/sqlbot 工作目录和现有数据、图表、日志挂载保持原布局。验证边界及客户端配置限制见 docs/api-development.md。
+Hive/Impala 的应用内认证使用 Python kerberos（api_sqlbot/pyproject.toml）和 kinit。应用 Dockerfile 在 runtime-base 安装 krb5-user、libgssapi-krb5-2；Python 扩展编译依赖现有构建基础镜像的 libkrb5-dev。无需挂载全局 keytab/票据缓存，上传文件由后端按连接临时解密使用。/opt/sqlbot 工作目录和现有数据、图表、日志挂载保持原布局。验证边界及客户端配置限制见 docs/api-development.md。

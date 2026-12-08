@@ -17,7 +17,7 @@ class DockerDependencyOverrideTests(unittest.TestCase):
         cls.script = dockerfile.split("RUN python - <<'PY'\n", 1)[1].split("\nPY\n", 1)[
             0
         ]
-        cls.project = (ROOT / "api_mesbot/pyproject.toml").read_text()
+        cls.project = (ROOT / "api_sqlbot/pyproject.toml").read_text()
 
     def rewrite(self, project):
         with tempfile.TemporaryDirectory() as directory:

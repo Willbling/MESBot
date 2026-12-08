@@ -4,9 +4,17 @@
 
 `web_sqlbot/` 保存原版 Vue 3 控制台。浏览器通过 web 访问同源的 `/api/v1/`、`/xpack_static/` 和 `/assistant.js`。Nginx 关闭代理缓冲以支持流式问数。Vue 使用 hash 路由。
 
-`api_mesbot/` 保存 FastAPI 业务代码和数据库迁移。Compose 将入口、业务模块、模板、翻译和迁移只读挂载到固定摘要的 SQLBot 运行镜像。Python 环境、数据库驱动、已发布的 xpack wheel、向量模型、内置 PostgreSQL 和图表服务由镜像提供。PostgreSQL 和图表服务仅供容器内部使用。API 容器仍包含上游随包页面，开发和回归的统一入口为 web。
+`api_sqlbot/` 保存 FastAPI 业务代码和数据库迁移。Compose 将入口、业务模块、模板、翻译和迁移只读挂载到固定摘要的 SQLBot 运行镜像。Python 环境、数据库驱动、已发布的 xpack wheel、向量模型、内置 PostgreSQL 和图表服务由镜像提供。PostgreSQL 和图表服务仅供容器内部使用。API 容器仍包含上游随包页面，开发和回归的统一入口为 web。
 
 `web_mesbot/` 已提供独立 MES 问数工作台，使用同一个后端。启动与功能见 [MES 客户端说明](mes-client.md)。
+
+## 组合启动
+
+完成环境初始化后，在仓库根目录执行 `docker compose up -d --build`。服务为 api、web、mes-web；已有镜像可用 `docker compose up -d` 启动。api 镜像以现有 SQLBot 运行环境为基础，同时包含两套源码。开发环境只读挂载源码。
+
+- SQLBot（5180）使用 `/api/v1/chat/question`。
+- MESBot（5182）使用 `/api/v1/mes/chat/question`，入口在 `api_mesbot/routes.py`。目前复用基础问数流程；MES 工作簿预览与解析归属扩展。
+- 部署变量 `SQLBOT_EXTENSION_ROUTER=api_mesbot.routes` 注册扩展。两端共享认证、权限、模型、基础提示词及 chat、chat_record、chat_log 数据表。数据库迁移由 api_sqlbot 管理。
 
 ## 前端开发
 

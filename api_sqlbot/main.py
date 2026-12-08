@@ -1,4 +1,5 @@
 import os
+from importlib import import_module
 from typing import Dict, Any
 
 import sqlbot_xpack
@@ -257,6 +258,10 @@ app.add_middleware(RequestContextMiddlewareCommon)
 # 最后注册即最外层：非法 Host 头（携带路径片段等）在进入任何业务逻辑前被拒绝
 app.add_middleware(HostValidationMiddleware)
 app.include_router(api_router, prefix=settings.API_V1_STR)
+# Deployment-owned router; the standalone SQLBot application needs no extension.
+extension_module = os.environ.get("SQLBOT_EXTENSION_ROUTER")
+if extension_module:
+    app.include_router(import_module(extension_module).router, prefix=settings.API_V1_STR)
 
 # Register exception handlers
 app.add_exception_handler(StarletteHTTPException, exception_handler.http_exception_handler)

@@ -2,10 +2,10 @@
 
 ## 测试布局
 
-后端单元与仓库守卫测试位于 `api_mesbot/tests/`，浏览器复现和回归工具位于 `tests/browser/`。以下命令从仓库根进入 `api_mesbot/` 后运行；其余文档中的命令也应按注明的工作目录执行：
+后端单元与仓库守卫测试位于 `api_sqlbot/tests/`，浏览器复现和回归工具位于 `tests/browser/`。以下命令从仓库根进入 `api_sqlbot/` 后运行；其余文档中的命令也应按注明的工作目录执行：
 
 ```bash
-cd api_mesbot
+cd api_sqlbot
 uv run pytest -q
 uv run pytest -q tests/<relevant-test.py>
 ```
@@ -13,7 +13,7 @@ uv run pytest -q tests/<relevant-test.py>
 按用途分两类（目录内不按类再分层级）：
 
 - 后端单元回归：纯函数、连接池、数据格式、embedding、驱动兼容、分布式锁。
-- 仓库守卫：SQL 转义、权限过滤、Host 校验、嵌入认证等安全修复；关键前端组件之间的错误传递和结构契约；supplier/model 配置一致性；i18n 键。这类测试常直接读取源码文本或用 AST 提取局部实现，路径从 `api_mesbot/tests/` 推到仓库根。
+- 仓库守卫：SQL 转义、权限过滤、Host 校验、嵌入认证等安全修复；关键前端组件之间的错误传递和结构契约；supplier/model 配置一致性；i18n 键。这类测试常直接读取源码文本或用 AST 提取局部实现，路径从 `api_sqlbot/tests/` 推到仓库根。
 
 前端没有独立单测框架；`npm run build` 中的 `vue-tsc` 是类型验证，结构性契约由上述守卫测试保护。xpack 在独立仓库内先做 compileall 和静态 SDK 构建；完整集成在 SQLBot 后端环境中执行。
 
@@ -21,8 +21,8 @@ uv run pytest -q tests/<relevant-test.py>
 
 ## 环境与证据
 
-Codex 开发用 MCP 的离线回归位于 `api_mesbot/tests/test_codex_mcp_runtime.py`。
-从仓库根运行 `python3 -B api_mesbot/tests/test_codex_mcp_runtime.py`，只需 Python 标准库，
+Codex 开发用 MCP 的离线回归位于 `api_sqlbot/tests/test_codex_mcp_runtime.py`。
+从仓库根运行 `python3 -B api_sqlbot/tests/test_codex_mcp_runtime.py`，只需 Python 标准库，
 使用临时配置和模拟进程启动，不连接 TAPD、浏览器或数据库；也可用上述 pytest 命令执行该文件。
 
 - 记录测试提交、命令、工作目录和必要的依赖版本/配置；不记录凭据。独立 worktree 复用环境时确认模块实际从当前 worktree 导入，避免测试到旧代码。
@@ -75,7 +75,7 @@ npm run build
 后端 Ruff 只针对改动文件运行，避免全仓库历史问题产生无关 diff：
 
 ```bash
-cd api_mesbot
+cd api_sqlbot
 uv run ruff check <changed-file.py...>
 uv run ruff format --check <changed-file.py...>
 ```
@@ -108,7 +108,7 @@ uv run ruff format --check <changed-file.py...>
 显式 PostgreSQL 验证使用已授权的开发数据库，每个用例创建并清理独立随机 schema，不读取既有用户记录：
 
 ```bash
-cd api_mesbot
+cd api_sqlbot
 uv run --no-sync pytest -q tests/test_local_password_hashes.py tests/test_initial_password_policy.py tests/test_embedded_auth_bypass_fix.py
 # 在进程环境中安全提供 SQLBOT_TEST_DATABASE_URL，不把凭据写入命令或日志。
 SQLBOT_PASSWORD_TEST_PG=1 uv run --no-sync pytest -q tests/test_local_password_hashes.py
@@ -118,7 +118,7 @@ SQLBOT_PASSWORD_TEST_PG=1 uv run --no-sync pytest -q tests/test_local_password_h
 
 ## 数据源配置加密回归
 
-`api_mesbot/tests/test_datasource_configuration_crypto.py` 默认执行合成配置的离线加密回归。显式设置 `SQLBOT_DATASOURCE_TEST_DATABASE_URL` 后，在指定隔离 PostgreSQL 数据库内创建并清理随机 schema，执行配置迁移和真实 FastAPI 数据源路由测试。HTTP 测试注入合成身份，保留工作空间权限检查，隔离审计写入与 embedding 调度。预览使用真实连接，查询通过正常执行函数验证。
+`api_sqlbot/tests/test_datasource_configuration_crypto.py` 默认执行合成配置的离线加密回归。显式设置 `SQLBOT_DATASOURCE_TEST_DATABASE_URL` 后，在指定隔离 PostgreSQL 数据库内创建并清理随机 schema，执行配置迁移和真实 FastAPI 数据源路由测试。HTTP 测试注入合成身份，保留工作空间权限检查，隔离审计写入与 embedding 调度。预览使用真实连接，查询通过正常执行函数验证。
 
 ## 数据源 Kerberos 离线回归
 
@@ -126,7 +126,7 @@ SQLBOT_PASSWORD_TEST_PG=1 uv run --no-sync pytest -q tests/test_local_password_h
 
 ## 账号绑定回归
 
-绑定后端跨仓库回归位于 xpack 的 `tests/test_account_bindings.py`。在已按 xpack 联调步骤准备的隔离环境中，从主工程 `api_mesbot/` 执行（解释器必须确实导入待测的主工程和 xpack checkout）：
+绑定后端跨仓库回归位于 xpack 的 `tests/test_account_bindings.py`。在已按 xpack 联调步骤准备的隔离环境中，从主工程 `api_sqlbot/` 执行（解释器必须确实导入待测的主工程和 xpack checkout）：
 
 ```sh
 PYTHONPATH=. "$SQLBOT_TEST_PYTHON" -m pytest -q "$SQLBOT_XPACK_REPO/tests/test_account_bindings.py"
@@ -138,11 +138,11 @@ PYTHONPATH=. "$SQLBOT_TEST_PYTHON" -m pytest -q "$SQLBOT_XPACK_REPO/tests/test_a
 
 ## 共享分页回归
 
-`api_mesbot/tests/test_pagination_arguments.py` 覆盖共享分页器的参数归一化、SQLite 小数据分页、实际 LIMIT/OFFSET 绑定及响应元数据。超出总页数（包括极大页码）只执行 count，不向数据库绑定超大 OFFSET。该测试不覆盖 PostgreSQL 驱动、完整认证/授权路由链或独立知识分页实现。工作空间授权弹窗的浏览器回归见 `docs/browser-testing.md` 的分页容量章节。
+`api_sqlbot/tests/test_pagination_arguments.py` 覆盖共享分页器的参数归一化、SQLite 小数据分页、实际 LIMIT/OFFSET 绑定及响应元数据。超出总页数（包括极大页码）只执行 count，不向数据库绑定超大 OFFSET。该测试不覆盖 PostgreSQL 驱动、完整认证/授权路由链或独立知识分页实现。工作空间授权弹窗的浏览器回归见 `docs/browser-testing.md` 的分页容量章节。
 
 ## 平台 token 存储回归
 
-`api_mesbot/tests/integration/test_platform_token_migration.py` 默认跳过，只有显式设置
+`api_sqlbot/tests/integration/test_platform_token_migration.py` 默认跳过，只有显式设置
 `SQLBOT_PLATFORM_TOKEN_TEST_PG=1` 和 `SQLBOT_TEST_DATABASE_URL` 才连接 PostgreSQL；
 每个用例创建随机隔离 schema，结束后清理，不修改业务 schema。
 覆盖原 `060` 字段长度限制、`077` 升级保留数据、长 token 写入、拒绝有损降级及短值回滚。
@@ -150,7 +150,7 @@ PYTHONPATH=. "$SQLBOT_TEST_PYTHON" -m pytest -q "$SQLBOT_XPACK_REPO/tests/test_a
 真实 SQLModel / PostgreSQL，合成平台响应覆盖缓存复用、过期、配置变更及旧缓存更新。
 
 ```sh
-cd api_mesbot
+cd api_sqlbot
 SQLBOT_PLATFORM_TOKEN_TEST_PG=1 uv run --no-sync pytest -q tests/integration/test_platform_token_migration.py
 ```
 

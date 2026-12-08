@@ -3,7 +3,7 @@
 ## 基本规则
 
 - 数据库是 PostgreSQL；SQLModel 变更必须配套 Alembic 迁移。
-- 迁移位于 `api_mesbot/alembic/versions/`。
+- 迁移位于 `api_sqlbot/alembic/versions/`。
 - 文件名沿用三位编号加语义描述（存在 `009_0`、`009_1` 子编号形态）；编号从现有迁移文件推导下一个可用值，不要假设固定值。
 - 每个迁移必须：
   - 设置唯一 `revision`；
@@ -14,7 +14,7 @@
 生成方式：
 
 ```bash
-cd api_mesbot
+cd api_sqlbot
 uv run alembic revision --autogenerate -m "073 describe change"
 ```
 
@@ -53,7 +53,7 @@ autogenerate 只是草稿。必须人工检查：
 在有可用的一次性开发数据库前，不要默认执行迁移。至少执行：
 
 ```bash
-cd api_mesbot
+cd api_sqlbot
 uv run alembic heads
 uv run alembic history
 ```

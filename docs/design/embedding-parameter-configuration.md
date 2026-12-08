@@ -8,7 +8,7 @@
 
 ## 参数范围
 
-启动默认值定义位于 [config.py](../../api_mesbot/common/core/config.py) 的 `Settings`，持久化键与不可变配置模型见 [embedding_config.py](../../api_mesbot/common/core/embedding_config.py)。
+启动默认值定义位于 [config.py](../../api_sqlbot/common/core/config.py) 的 `Settings`，持久化键与不可变配置模型见 [embedding_config.py](../../api_sqlbot/common/core/embedding_config.py)。
 
 | 启动配置名 | 代码默认值 | 页面含义与实际影响 |
 | --- | --- | --- |
@@ -51,10 +51,10 @@
 | --- | --- | --- |
 | 路由与页面 | [router/index.ts](../../web_sqlbot/src/router/index.ts)；[parameter/index.vue](../../web_sqlbot/src/views/system/parameter/index.vue) | `setting/parameter`；现有 `chat.limit_rows` 为参考。旧 `chat/login/platform` 控件保留；十个 `embedding.*` 字段按明确键与类型独立绑定、保存和回显 |
 | 值解析 | [utils.ts](../../web_sqlbot/src/utils/utils.ts) 的 `formatArg` | 旧配置沿用 `formatArg`；新字段按布尔、数量和小数解析，避免把 `0/1` 混成布尔值 |
-| 参数 API | [parameter.py](../../api_mesbot/apps/system/api/parameter.py) 的 `get_args/save_args` | GET/POST `/system/parameter` 要求系统管理员权限；保存有参数设置审计 |
-| 持久化适配 | [parameter_manage.py](../../api_mesbot/apps/system/crud/parameter_manage.py) | 保存委托已发布 xpack 的 `save_group_args`；写入前整批校验并串行化参数写事务；有效向量配置直接读取 `sys_arg`，不依赖适配器缓存 |
-| 存储结构 | [035_sys_arg_ddl.py](../../api_mesbot/alembic/versions/035_sys_arg_ddl.py) | `sys_arg` 使用 `pkey/pval`，没有工作空间维度；不因本次配置迁移引入工作空间覆盖 |
-| 任务读取 | [llm.py](../../api_mesbot/apps/chat/task/llm.py) 的 `LLMService.create` | 构造任务时加载不可变 `EmbeddingConfig`；旧 `chat.*` 参数仍在 `create` 中加载，不修改全局 `settings` |
+| 参数 API | [parameter.py](../../api_sqlbot/apps/system/api/parameter.py) 的 `get_args/save_args` | GET/POST `/system/parameter` 要求系统管理员权限；保存有参数设置审计 |
+| 持久化适配 | [parameter_manage.py](../../api_sqlbot/apps/system/crud/parameter_manage.py) | 保存委托已发布 xpack 的 `save_group_args`；写入前整批校验并串行化参数写事务；有效向量配置直接读取 `sys_arg`，不依赖适配器缓存 |
+| 存储结构 | [035_sys_arg_ddl.py](../../api_sqlbot/alembic/versions/035_sys_arg_ddl.py) | `sys_arg` 使用 `pkey/pval`，没有工作空间维度；不因本次配置迁移引入工作空间覆盖 |
+| 任务读取 | [llm.py](../../api_sqlbot/apps/chat/task/llm.py) 的 `LLMService.create` | 构造任务时加载不可变 `EmbeddingConfig`；旧 `chat.*` 参数仍在 `create` 中加载，不修改全局 `settings` |
 
 已用发布 wheel 验证未知 `embedding.*` 键的保存与读取。运行时读取不依赖适配器的缓存失效：每次任务以单条数据库查询取得全部覆盖值。历史迁移缺少 `pkey` 唯一约束，参数写事务使用 advisory lock 串行化；历史重复键按最大 ID 确定有效值，保存可更新该值。本次不新增迁移或修改 wheel。
 
@@ -62,38 +62,38 @@
 
 | 功能 | 源码入口与函数 | 影响 |
 | --- | --- | --- |
-| 模型加载 | [ai_model/embedding.py](../../api_mesbot/apps/ai_model/embedding.py) 的 `local_embedding_model`、`EmbeddingModelCache` | 模型路径及默认参数在导入时确定，模型对象为进程内缓存；本次不切模型 |
-| 启动补齐 | [main.py](../../api_mesbot/main.py) 的 `lifespan`、三个 `init_*embedding*` 函数 | 迁移和缓存初始化后提交补齐；各进程均可恢复待补齐任务，工作线程读取有效开关 |
-| 后台任务提交 | [embedding_threads.py](../../api_mesbot/common/utils/embedding_threads.py) 的全部 `run_save_*`、`fill_empty_*` | 术语、SQL 示例、表、数据源共用线程池和独立 session；任务执行时取得配置，不能遗漏这一读取路径 |
-| 启动任务互斥 | [distributed_lock.py](../../api_mesbot/common/utils/distributed_lock.py) 的 `SingleWorkerGuard` | 旧启动锁不再承担向量补齐去重；`embedding_lifecycle.py` 按资源事务锁、锁后重读和条件发布协调各进程 |
-| 术语新增、编辑、导入 | [terminology.py](../../api_mesbot/apps/terminology/curd/terminology.py) 的 `create_terminology/update_terminology/batch_create_terminology` | 提交父术语 id，生成覆盖主词和同义词；输入改变与向量失效在同一业务事务内 |
+| 模型加载 | [ai_model/embedding.py](../../api_sqlbot/apps/ai_model/embedding.py) 的 `local_embedding_model`、`EmbeddingModelCache` | 模型路径及默认参数在导入时确定，模型对象为进程内缓存；本次不切模型 |
+| 启动补齐 | [main.py](../../api_sqlbot/main.py) 的 `lifespan`、三个 `init_*embedding*` 函数 | 迁移和缓存初始化后提交补齐；各进程均可恢复待补齐任务，工作线程读取有效开关 |
+| 后台任务提交 | [embedding_threads.py](../../api_sqlbot/common/utils/embedding_threads.py) 的全部 `run_save_*`、`fill_empty_*` | 术语、SQL 示例、表、数据源共用线程池和独立 session；任务执行时取得配置，不能遗漏这一读取路径 |
+| 启动任务互斥 | [distributed_lock.py](../../api_sqlbot/common/utils/distributed_lock.py) 的 `SingleWorkerGuard` | 旧启动锁不再承担向量补齐去重；`embedding_lifecycle.py` 按资源事务锁、锁后重读和条件发布协调各进程 |
+| 术语新增、编辑、导入 | [terminology.py](../../api_sqlbot/apps/terminology/curd/terminology.py) 的 `create_terminology/update_terminology/batch_create_terminology` | 提交父术语 id，生成覆盖主词和同义词；输入改变与向量失效在同一业务事务内 |
 | 术语生成与补齐 | 同文件 `save_embeddings/run_fill_empty_embeddings` | 任务开始读取知识开关；业务修改先将过期向量清空，补齐只生成空向量并保留有效值 |
-| SQL 示例新增、编辑、导入 | [data_training.py](../../api_mesbot/apps/data_training/curd/data_training.py) 的 `create_training/update_training/batch_create_training` | 向量输入为示例问题；问题变更时原子清空旧向量 |
+| SQL 示例新增、编辑、导入 | [data_training.py](../../api_sqlbot/apps/data_training/curd/data_training.py) 的 `create_training/update_training/batch_create_training` | 向量输入为示例问题；问题变更时原子清空旧向量 |
 | SQL 示例生成与补齐 | 同文件 `save_embeddings/run_fill_empty_embeddings` | 任务开始读取知识开关，补齐空向量；按问题输入条件写回 |
-| 数据源创建、选择表与同步 | [datasource.py](../../api_mesbot/apps/datasource/crud/datasource.py) 的 `create_ds/chooseTables/sync_table/sync_single_fields` | 创建及选择表进入同步链；同步更新表和所属数据源向量 |
+| 数据源创建、选择表与同步 | [datasource.py](../../api_sqlbot/apps/datasource/crud/datasource.py) 的 `create_ds/chooseTables/sync_table/sync_single_fields` | 创建及选择表进入同步链；同步更新表和所属数据源向量 |
 | 数据源与元数据编辑 | 同文件 `update_ds/update_table_and_fields/updateTable/updateField` | 名称、描述、表和字段内容影响表或数据源向量；失效必须沿依赖传播 |
-| 表与数据源生成和补齐 | [table.py](../../api_mesbot/apps/datasource/crud/table.py) 的 `save_table_embedding/save_ds_embedding/run_fill_empty_table_and_ds_embedding` | 共用表向量开关；数据源向量包含名称、描述及表字段结构；扫描空值和无效 JSON 向量，保留有效向量；发布前重读完整输入 |
-| 向量存储 | [terminology_model.py](../../api_mesbot/apps/terminology/models/terminology_model.py)、[data_training_model.py](../../api_mesbot/apps/data_training/models/data_training_model.py)、[datasource/models/datasource.py](../../api_mesbot/apps/datasource/models/datasource.py) | 术语和 SQL 示例使用 pgvector；表和数据源使用 Text JSON，失效/补齐需覆盖两种表示 |
+| 表与数据源生成和补齐 | [table.py](../../api_sqlbot/apps/datasource/crud/table.py) 的 `save_table_embedding/save_ds_embedding/run_fill_empty_table_and_ds_embedding` | 共用表向量开关；数据源向量包含名称、描述及表字段结构；扫描空值和无效 JSON 向量，保留有效向量；发布前重读完整输入 |
+| 向量存储 | [terminology_model.py](../../api_sqlbot/apps/terminology/models/terminology_model.py)、[data_training_model.py](../../api_sqlbot/apps/data_training/models/data_training_model.py)、[datasource/models/datasource.py](../../api_sqlbot/apps/datasource/models/datasource.py) | 术语和 SQL 示例使用 pgvector；表和数据源使用 Text JSON，失效/补齐需覆盖两种表示 |
 
 ## 问数及其他消费链
 
 | 功能 | 源码入口与函数 | 影响与边界 |
 | --- | --- | --- |
-| 术语召回 | [terminology.py](../../api_mesbot/apps/terminology/curd/terminology.py) 的 `select_terminology_by_word/get_terminology_template` | 工作空间、数据源、高级应用三条向量 SQL；与字面匹配合并，按关键词逐次召回 |
-| SQL 示例召回 | [data_training.py](../../api_mesbot/apps/data_training/curd/data_training.py) 的 `select_training_by_question/get_training_template` | 数据源和高级应用两条向量 SQL；与双向包含匹配合并 |
-| SQL 上下文注入 | [llm.py](../../api_mesbot/apps/chat/task/llm.py) 的 `filter_terminology_template/filter_training_template/init_messages` | 自动选数据源和已指定数据源两条问数路径都需传递同一配置快照；保持知识作用域隔离 |
-| 自动选择数据源 | 同文件 `select_datasource`；[ds_embedding.py](../../api_mesbot/apps/datasource/embedding/ds_embedding.py) 的 `get_ds_embedding` | 多数据源时复用本轮补全问题预筛选并交 LLM 选择，向量输入按部署 tokenizer 检查，超限保留合法候选；选择 ID 校验后写入会话；表开关还影响选择结果持久化分支，不可遗漏 |
-| 表结构筛选 | `llm.py` 的 `choose_table_schema`；[datasource.py](../../api_mesbot/apps/datasource/crud/datasource.py) 的 `get_table_schema/get_table_obj_by_ds` | 使用已有权限及选中状态约束后的候选；开关关闭保留该候选集合；配置不能绕过权限过滤 |
-| 表混合匹配 | [table_embedding.py](../../api_mesbot/apps/datasource/embedding/table_embedding.py) 的 `calc_table_embedding/_calc_vector_only/_select_tables` | 关键词与向量按 alpha 融合，保留问题明确提到的表，再按数量补充；异常或不完整向量的降级不能任意丢表 |
+| 术语召回 | [terminology.py](../../api_sqlbot/apps/terminology/curd/terminology.py) 的 `select_terminology_by_word/get_terminology_template` | 工作空间、数据源、高级应用三条向量 SQL；与字面匹配合并，按关键词逐次召回 |
+| SQL 示例召回 | [data_training.py](../../api_sqlbot/apps/data_training/curd/data_training.py) 的 `select_training_by_question/get_training_template` | 数据源和高级应用两条向量 SQL；与双向包含匹配合并 |
+| SQL 上下文注入 | [llm.py](../../api_sqlbot/apps/chat/task/llm.py) 的 `filter_terminology_template/filter_training_template/init_messages` | 自动选数据源和已指定数据源两条问数路径都需传递同一配置快照；保持知识作用域隔离 |
+| 自动选择数据源 | 同文件 `select_datasource`；[ds_embedding.py](../../api_sqlbot/apps/datasource/embedding/ds_embedding.py) 的 `get_ds_embedding` | 多数据源时复用本轮补全问题预筛选并交 LLM 选择，向量输入按部署 tokenizer 检查，超限保留合法候选；选择 ID 校验后写入会话；表开关还影响选择结果持久化分支，不可遗漏 |
+| 表结构筛选 | `llm.py` 的 `choose_table_schema`；[datasource.py](../../api_sqlbot/apps/datasource/crud/datasource.py) 的 `get_table_schema/get_table_obj_by_ds` | 使用已有权限及选中状态约束后的候选；开关关闭保留该候选集合；配置不能绕过权限过滤 |
+| 表混合匹配 | [table_embedding.py](../../api_sqlbot/apps/datasource/embedding/table_embedding.py) 的 `calc_table_embedding/_calc_vector_only/_select_tables` | 关键词与向量按 alpha 融合，保留问题明确提到的表，再按数量补充；异常或不完整向量的降级不能任意丢表 |
 | 关系与样例数据 | `datasource.py` 的 `get_table_schema/get_tables_sample_data`；`llm.py` 的 `choose_table_schema` | 筛选后仅从原授权表和字段补充关系上下文，明确表与关系表可超出候选数；样例数据使用最终选表 |
 | 关键词提取和同义词扩展 | `llm.py` 的 `extract_keywords` 及两条问数入口；`terminology.py` 的 `expand_with_terminology` | 关键词开关控制额外 LLM 调用、术语匹配输入及扩展结果保存，即使表向量关闭仍可生效 |
 | 分析 | `llm.py` 的 `generate_analysis` | 使用记录已保存的关键词并重新检索术语，后续新发起分析受新知识召回参数影响 |
 | 预测 | 同文件 `generate_predict` | 当前不重新筛选术语，不能声称直接采用新术语阈值；可间接使用之前形成的上下文 |
 | 推荐问题 | 同文件推荐问题生成链 | 独立获取 schema 时显式 `embedding=False`；问数链内可能复用此前已筛选 schema |
 | 已选表上下文重建 | 同文件 `run_task` 中生成图表前调用 `get_table_schema` 的路径 | 显式 `embedding=False`，不对已确定的表再次筛选 |
-| 页面、普通及嵌入助手 | [chat/api/chat.py](../../api_mesbot/apps/chat/api/chat.py) 的 `question_answer_inner` 等任务创建入口 | 进入共同 `LLMService` 流程；各任务都需取得有效配置 |
-| MCP | [mcp.py](../../api_mesbot/apps/mcp/mcp.py) 的问数入口 | 也调用 `question_answer_inner`；现有 `embedding` 入参没有被 `LLMService` 消费，不能据此判断 MCP 不使用向量功能 |
-| 高级应用 | [assistant.py](../../api_mesbot/apps/system/crud/assistant.py) 的 `AssistantOutDs.get_db_schema`；`llm.py` 的助手分支 | 术语与 SQL 示例仍按高级应用作用域召回；表向量调用被注释，数据源向量预筛选被当前调用方排除，本次不新增 |
+| 页面、普通及嵌入助手 | [chat/api/chat.py](../../api_sqlbot/apps/chat/api/chat.py) 的 `question_answer_inner` 等任务创建入口 | 进入共同 `LLMService` 流程；各任务都需取得有效配置 |
+| MCP | [mcp.py](../../api_sqlbot/apps/mcp/mcp.py) 的问数入口 | 也调用 `question_answer_inner`；现有 `embedding` 入参没有被 `LLMService` 消费，不能据此判断 MCP 不使用向量功能 |
+| 高级应用 | [assistant.py](../../api_sqlbot/apps/system/crud/assistant.py) 的 `AssistantOutDs.get_db_schema`；`llm.py` 的助手分支 | 术语与 SQL 示例仍按高级应用作用域召回；表向量调用被注释，数据源向量预筛选被当前调用方排除，本次不新增 |
 
 `table_embedding.py` 的旧 `get_table_embedding` 仍读取表数量，但当前没有活动调用。`ds_embedding.py` 内虽保留高级应用动态向量分支，当前唯一调用方却排除了该类助手。维护时应区分活动链路与这些遗留分支，不把后者描述为已有产品能力。
 
@@ -117,13 +117,13 @@
 | 不同入口与后续任务 | 覆盖页面、MCP、普通/嵌入助手、高级应用知识作用域及分析重新检索；未使用向量的路径保持边界 |
 | 页面说明 | 两组参数、开关关系和候选数量含义准确；关键词开关保持独立可理解 |
 
-[test_table_embedding.py](../../api_mesbot/tests/test_table_embedding.py) 覆盖表匹配逻辑；参数与生命周期测试进一步覆盖配置解析、持久化覆盖、任务快照、失效与补齐和并发写回。真实 API/数据库、独立 MCP 传输和页面保存回显分别记录证据；构建和源码守卫不能替代这些验证。
+[test_table_embedding.py](../../api_sqlbot/tests/test_table_embedding.py) 覆盖表匹配逻辑；参数与生命周期测试进一步覆盖配置解析、持久化覆盖、任务快照、失效与补齐和并发写回。真实 API/数据库、独立 MCP 传输和页面保存回显分别记录证据；构建和源码守卫不能替代这些验证。
 
 规格确认采用两个既有业务测试边界：参数管理的真实读取/保存接口，以及问数、分析和资源变更的任务入口。前者观察权限、有效值和持久化结果，后者观察候选、模型上下文和向量结果；使用可控模型提供者复现边界与并发，并另行以真实数据库、多进程和浏览器验证集成行为。
 
 ## 验证入口与限制
 
-从 `api_mesbot/` 执行默认离线回归；集成测试必须显式选择授权的可销毁 PostgreSQL/pgvector 数据库，每个用例创建并清理独立 schema：
+从 `api_sqlbot/` 执行默认离线回归；集成测试必须显式选择授权的可销毁 PostgreSQL/pgvector 数据库，每个用例创建并清理独立 schema：
 
 ```bash
 uv run --no-sync pytest -q
