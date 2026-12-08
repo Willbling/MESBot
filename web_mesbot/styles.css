@@ -722,3 +722,15 @@ option:checked {
     align-items: start;
   }
 }
+
+.history-row { display: flex; align-items: center; border-radius: .5rem; }
+.history-row:hover, .history-row:focus-within, .history-row:has(.active) { background: var(--hover); }
+.history-row > button:first-child { flex: 1; min-width: 0; }
+#history .history-more { width: 2rem; padding: .25rem; text-align: center; opacity: 0; }
+.history-row:hover .history-more, .history-row:focus-within .history-more,
+.history-row:has(.active) .history-more { opacity: 1 !important; }
+@media (hover: none) { #history .history-more { opacity: 1; } }
+.history-menu { position: fixed; z-index: 10; display: grid; min-width: 8rem; padding: .25rem;
+  border: 1px solid var(--line); border-radius: .5rem; background: var(--paper); box-shadow: 0 .3rem 1rem #0002; }
+.history-menu button { text-align: left; background: transparent; border: 0; padding: .55rem .8rem; }
+.history-menu button:hover, .history-menu button:focus-visible { background: var(--hover); }

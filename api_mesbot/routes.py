@@ -5,7 +5,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from apps.chat.api.chat import question_answer_inner
 from apps.chat.models.chat_model import ChatQuestion, PageQuestion
-from apps.chat.task.llm import LLMService
+from .workflow import MESQuestionService
 from apps.system.schemas.permission import SqlbotPermission, require_permissions
 from common.core.deps import CurrentAssistant, CurrentUser, SessionDep
 
@@ -19,9 +19,8 @@ async def mes_question(session: SessionDep, current_user: CurrentUser, request_q
     question = ChatQuestion(chat_id=request_question.chat_id, question=request_question.question,
                             custom_model=request_question.custom_model,
                             trace_steps=request_question.trace_steps and not current_assistant)
-    # Select the MES workflow here; both products currently use the baseline implementation.
     return await question_answer_inner(session, current_user, question, current_assistant,
-                                       embedding=True, service_class=LLMService)
+                                       embedding=True, service_class=MESQuestionService)
 
 
 @router.post("/datasource/previewRemarkWorkbook", include_in_schema=False)

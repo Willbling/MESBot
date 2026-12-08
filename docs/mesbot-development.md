@@ -13,7 +13,7 @@
 完成环境初始化后，在仓库根目录执行 `docker compose up -d --build`。服务为 api、web、mes-web；已有镜像可用 `docker compose up -d` 启动。api 镜像以现有 SQLBot 运行环境为基础，同时包含两套源码。开发环境只读挂载源码。
 
 - SQLBot（5180）使用 `/api/v1/chat/question`。
-- MESBot（5182）使用 `/api/v1/mes/chat/question`，入口在 `api_mesbot/routes.py`。目前复用基础问数流程；MES 工作簿预览与解析归属扩展。
+- MESBot（5182）使用 `/api/v1/mes/chat/question`，入口在 `api_mesbot/routes.py`。纠错策略在 `api_mesbot/workflow.py`，每次尝试均复用基础 SQL 校验、过滤和执行；MES 工作簿预览与解析归属扩展。
 - 部署变量 `SQLBOT_EXTENSION_ROUTER=api_mesbot.routes` 注册扩展。两端共享认证、权限、模型、基础提示词及 chat、chat_record、chat_log 数据表。数据库迁移由 api_sqlbot 管理。
 
 ## 前端开发

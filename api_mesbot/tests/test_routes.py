@@ -14,7 +14,7 @@ from apps.chat.models.chat_model import Chat
 from apps.system.models.system_model import WorkspaceModel, UserWsModel
 from apps.system.schemas.permission import RequestContextMiddleware
 from common.core.db import get_session
-from api_mesbot.routes import router
+from api_mesbot.routes import router, MESQuestionService
 
 
 class SharedQuestionRoutes(unittest.TestCase):
@@ -53,5 +53,6 @@ class SharedQuestionRoutes(unittest.TestCase):
                 ok = client.post(path, json=payload, headers={"test-user": "10"})
                 self.assertEqual(ok.json(), {"ok": True})
                 stream.assert_awaited_once()
-                self.assertIs(stream.await_args.kwargs["service_class"], chat.LLMService)
+                expected = MESQuestionService if path.startswith("/mes/") else chat.LLMService
+                self.assertIs(stream.await_args.kwargs["service_class"], expected)
                 stream.reset_mock()

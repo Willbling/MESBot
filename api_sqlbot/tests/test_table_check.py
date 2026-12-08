@@ -41,6 +41,8 @@ def task(monkeypatch):
     monkeypatch.setattr(llm, "end_log", Mock())
     monkeypatch.setattr(llm, "get_chat_chart_data", Mock(return_value=[]))
     service = Mock(spec=llm.LLMService)
+    service.run_sql_attempts.side_effect = llm.LLMService.run_sql_attempts.__get__(service)
+    service.sql_attempt.side_effect = llm.LLMService.sql_attempt.__get__(service)
     service.ds = SimpleNamespace(id=1, type="pg")
     service.chat_question = SimpleNamespace(question="sales")
     service.record = SimpleNamespace(id=1)

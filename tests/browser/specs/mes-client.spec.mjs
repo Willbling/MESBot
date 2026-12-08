@@ -85,7 +85,7 @@ test('长回答滚到底时末行位于输入框上方，滚动区域延伸到�
     return route.fulfill({json:{code:0, data:data[path] ?? []}})
   })
   await page.goto('/')
-  await page.getByRole('button', {name:'长回答'}).click()
+  await page.getByRole('button', {name:'长回答',exact:true}).click()
   await expect(page.locator('.turn p').last()).toContainText('最后一行')
   for (const size of [{width:1280,height:720},{width:700,height:540}]) {
     await page.setViewportSize(size)
@@ -105,4 +105,40 @@ test('长回答滚到底时末行位于输入框上方，滚动区域延伸到�
     expect(geometry.contentGap).toBeGreaterThan(0)
     expect(geometry.composerGap).toBeGreaterThanOrEqual(0)
   }
+})
+
+test('会话菜单重命名、取消删除和确认删除', async ({page}) => {
+  const chat = {id:'11', brief:'原始会话'}
+  let deletes = 0
+  await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
+  await page.route('**/api/v1/**', route => {
+    const path = new URL(route.request().url()).pathname.slice(7)
+    const reply = data => route.fulfill({json:{code:0,data}})
+    if (path === '/chat/list') return reply([chat])
+    if (path === '/chat/11/with_data') return reply({...chat,records:[]})
+    if (path === '/chat/rename') {
+      chat.brief = route.request().postDataJSON().brief
+      return reply(chat.brief)
+    }
+    if (path === '/chat/11' && route.request().method() === 'DELETE') {
+      deletes++
+      return reply('deleted')
+    }
+    return reply(path === '/user/info' ? {account:'admin'} : [])
+  })
+  await page.goto('/')
+  await page.getByRole('button',{name:'原始会话',exact:true}).click()
+  await page.getByRole('button',{name:'会话操作：原始会话'}).click()
+  page.once('dialog', dialog => dialog.accept('新名称'))
+  await page.getByRole('button',{name:'重命名',exact:true}).click()
+  await expect(page.locator('#title')).toHaveText('新名称')
+  for (const confirm of [false,true]) {
+    await page.getByRole('button',{name:'会话操作：新名称'}).click()
+    page.once('dialog', dialog => confirm ? dialog.accept() : dialog.dismiss())
+    await page.getByRole('button',{name:'删除',exact:true}).click()
+    if (!confirm) await expect(page.locator('#title')).toHaveText('新名称')
+  }
+  await expect(page.locator('#history .history-row')).toHaveCount(0)
+  await expect(page.locator('#title')).toHaveText('生产问数')
+  expect(deletes).toBe(1)
 })

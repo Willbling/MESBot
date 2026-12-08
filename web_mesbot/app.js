@@ -144,9 +144,73 @@ function lock(value) {
   $('datasource').disabled = value || Boolean(current)
   $('stop').hidden = !controller
   $('send').hidden = Boolean(controller)
-  for (const button of $('history').children) button.disabled = value
+  for (const button of $('history').querySelectorAll('button')) button.disabled = value
+}
+let historyMenu
+function closeHistoryMenu() {
+  if (historyMenu) {
+    historyMenu.trigger.setAttribute('aria-expanded', 'false')
+    historyMenu.menu.remove()
+    historyMenu = null
+  }
+}
+document.addEventListener('click', e => {
+  if (historyMenu && !historyMenu.menu.contains(e.target) && !historyMenu.trigger.contains(e.target)) closeHistoryMenu()
+})
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && historyMenu) {
+    historyMenu.trigger.focus()
+    closeHistoryMenu()
+  }
+})
+window.addEventListener('resize', closeHistoryMenu)
+$('history').addEventListener('scroll', closeHistoryMenu)
+function openHistoryMenu(trigger, chat) {
+  const same = historyMenu?.trigger === trigger
+  closeHistoryMenu()
+  if (same || busy) return
+  const menu = element('div', null, 'history-menu')
+  const rename = element('button', '重命名')
+  const remove = element('button', '删除')
+  rename.onclick = () => {
+    closeHistoryMenu()
+    const brief = window.prompt('重命名会话（最多 20 个字）', chat.brief || '')?.trim()
+    if (!brief || brief === chat.brief) return
+    if (Array.from(brief).length > 20) return status('会话名称最多 20 个字。')
+    void guarded(async () => {
+      const saved = await request('/chat/rename', post({id: chat.id, brief}))
+      chat.brief = saved
+      if (String(current?.id) === String(chat.id)) {
+        current.brief = saved
+        $('title').textContent = saved
+      }
+      renderHistory()
+    })
+  }
+  remove.onclick = () => {
+    closeHistoryMenu()
+    if (!window.confirm('删除“' + (chat.brief || '新会话') + '”？两个页面的这段会话都会删除。')) return
+    void guarded(async () => {
+      await request('/chat/' + encodeURIComponent(chat.id), post({id: chat.id, brief: chat.brief || ''}, {method: 'DELETE'}))
+      history = history.filter(item => String(item.id) !== String(chat.id))
+      const memory = modelMemory()
+      delete memory[chat.id]
+      sessionStorage.setItem('mesbot.models', JSON.stringify(memory))
+      if (String(current?.id) === String(chat.id)) welcome()
+      else renderHistory()
+    })
+  }
+  menu.append(rename, remove)
+  document.body.append(menu)
+  const rect = trigger.getBoundingClientRect()
+  menu.style.left = Math.max(4, Math.min(rect.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 4)) + 'px'
+  menu.style.top = (rect.bottom + menu.offsetHeight > innerHeight ? rect.top - menu.offsetHeight : rect.bottom) + 'px'
+  historyMenu = {menu, trigger}
+  trigger.setAttribute('aria-expanded', 'true')
+  rename.focus()
 }
 function renderHistory() {
+  closeHistoryMenu()
   $('history').replaceChildren()
   for (const chat of history) {
     const button = element(
@@ -156,7 +220,15 @@ function renderHistory() {
     )
     button.disabled = busy
     button.onclick = () => guarded(() => selectChat(chat.id))
-    $('history').append(button)
+    const row = element('div', null, 'history-row')
+    const more = element('button', '···', 'history-more')
+    more.title = '会话操作'
+    more.setAttribute('aria-label', '会话操作：' + (chat.brief || '新会话'))
+    more.setAttribute('aria-expanded', 'false')
+    more.disabled = busy
+    more.onclick = () => openHistoryMenu(more, chat)
+    row.append(button, more)
+    $('history').append(row)
   }
 }
 function modelMemory() {
@@ -228,7 +300,7 @@ async function refresh() {
     hint.disabled = true
     $('model').add(hint)
   }
-  if (current) await selectChat(current.id)
+  if (current && chats.some(chat => String(chat.id) === String(current.id))) await selectChat(current.id)
   else welcome()
 }
 async function guarded(fn) {
@@ -500,7 +572,7 @@ function savedRecord(record) {
   if (record.chart) card.add('已生成图表配置')
   if (record.analysis) card.box.append(element('p', record.analysis))
   if (record.error) {
-    card.add('执行失败')
+    card.add(record.error.startsWith('需要补充信息：') ? '等待补充信息' : '执行失败')
     card.box.append(element('p', record.error, 'error'))
   } else card.add(record.finish ? '已结束' : '尚无完成记录')
   let loaded = false
@@ -631,7 +703,10 @@ async function send() {
           renderHistory()
           break
         case 'sql':
-          card.box.append(detail('查看 SQL', element('pre', event.content)))
+          card.box.querySelector('.candidate-sql')?.remove()
+          const query = detail('查看 SQL', element('pre', event.content))
+          query.className = 'candidate-sql'
+          card.box.append(query)
           break
         case 'sql-data':
           hasData = true
@@ -645,7 +720,7 @@ async function send() {
         case 'error':
           failed = true
           card.interrupt()
-          card.add('执行失败')
+          card.add(event.content?.startsWith('需要补充信息：') ? '等待补充信息' : '执行失败')
           card.box.append(
             element('p', event.content || '后端执行失败', 'error'),
           )

@@ -152,11 +152,18 @@ def delete_chat(session, chart_id) -> str:
 
 
 def delete_chat_with_user(session, current_user: CurrentUser, chart_id) -> str:
-    chat = session.query(Chat).filter(Chat.id == chart_id).first()
+    chat = session.query(Chat).filter(Chat.id == chart_id).with_for_update().first()
     if not chat:
         return f'Chat with id {chart_id} has been deleted'
     if chat.create_by != current_user.id:
         raise Exception(f"Chat with id {chart_id} not Owned by the current user")
+    if chat.oid != current_user.oid:
+        raise SingleMessageError("Chat does not belong to the current workspace")
+    record_ids = select(ChatRecord.id).where(ChatRecord.chat_id == chat.id)
+    session.execute(record_ids.with_for_update()).all()
+    session.query(ChatLog).filter(ChatLog.type == TypeEnum.CHAT, ChatLog.pid.in_(record_ids)).delete(
+        synchronize_session=False)
+    session.query(ChatRecord).filter(ChatRecord.chat_id == chat.id).delete(synchronize_session=False)
     session.delete(chat)
     session.commit()
 
@@ -376,7 +383,11 @@ def get_chat_with_records(session: SessionDep, chart_id: int, current_user: Curr
         chat_info.datasource_name = ds.name
         chat_info.ds_type = ds.type
 
-    sql_alias_log = aliased(ChatLog)
+    latest_sql_reasoning = (select(ChatLog.reasoning_content)
+                            .where(ChatLog.pid == ChatRecord.id, ChatLog.type == TypeEnum.CHAT,
+                                   ChatLog.operate == OperationEnum.GENERATE_SQL)
+                            .order_by(ChatLog.start_time.desc(), ChatLog.id.desc())
+                            .limit(1).correlate(ChatRecord).scalar_subquery())
     chart_alias_log = aliased(ChatLog)
     analysis_alias_log = aliased(ChatLog)
     predict_alias_log = aliased(ChatLog)
@@ -388,14 +399,11 @@ def get_chat_with_records(session: SessionDep, chart_id: int, current_user: Curr
                    ChatRecord.regenerate_record_id,
                    ChatRecord.recommended_question, ChatRecord.first_chat,
                    ChatRecord.finish, ChatRecord.error,
-                   sql_alias_log.reasoning_content.label('sql_reasoning_content'),
+                   latest_sql_reasoning.label('sql_reasoning_content'),
                    chart_alias_log.reasoning_content.label('chart_reasoning_content'),
                    analysis_alias_log.reasoning_content.label('analysis_reasoning_content'),
                    predict_alias_log.reasoning_content.label('predict_reasoning_content')
                    )
-    .outerjoin(sql_alias_log, and_(sql_alias_log.pid == ChatRecord.id,
-                                   sql_alias_log.type == TypeEnum.CHAT,
-                                   sql_alias_log.operate == OperationEnum.GENERATE_SQL))
     .outerjoin(chart_alias_log, and_(chart_alias_log.pid == ChatRecord.id,
                                      chart_alias_log.type == TypeEnum.CHAT,
                                      chart_alias_log.operate == OperationEnum.GENERATE_CHART))
@@ -728,13 +736,12 @@ def list_generate_sql_logs(session: SessionDep, chart_id: int) -> List[ChatLog]:
     stmt = select(ChatLog).where(
         and_(ChatLog.pid.in_(select(ChatRecord.id).where(and_(ChatRecord.chat_id == chart_id))),
              ChatLog.type == TypeEnum.CHAT, ChatLog.operate == OperationEnum.GENERATE_SQL)).order_by(
-        ChatLog.start_time)
-    result = session.execute(stmt).all()
-    _list = []
-    for row in result:
-        for r in row:
-            _list.append(ChatLog(**r.model_dump()))
-    return _list
+        ChatLog.start_time, ChatLog.id)
+    latest_by_record = {}
+    for log in session.execute(stmt).scalars():
+        latest_by_record[log.pid] = ChatLog(**log.model_dump())
+    return list(latest_by_record.values())
+
 
 
 def list_generate_chart_logs(session: SessionDep, chart_id: int) -> List[ChatLog]:
@@ -832,7 +839,7 @@ def save_question(session: SessionDep, current_user: CurrentUser, question: Chat
         raise Exception("Question cannot be Empty")
 
     # chat = session.query(Chat).filter(Chat.id == question.chat_id).first()
-    chat: Chat = session.get(Chat, question.chat_id)
+    chat: Chat = session.get(Chat, question.chat_id, with_for_update={"read": True})
     if not chat:
         raise Exception(f"Chat with id {question.chat_id} not found")
 
@@ -858,6 +865,8 @@ def save_question(session: SessionDep, current_user: CurrentUser, question: Chat
 
 
 def save_analysis_predict_record(session: SessionDep, base_record: ChatRecord, action_type: str) -> ChatRecord:
+    if session.get(Chat, base_record.chat_id, with_for_update={"read": True}) is None:
+        raise SingleMessageError("Chat has been deleted")
     record = ChatRecord()
     record.question = base_record.question
     record.chat_id = base_record.chat_id
@@ -888,6 +897,8 @@ def save_analysis_predict_record(session: SessionDep, base_record: ChatRecord, a
 def start_log(session: SessionDep, ai_modal_id: int = None, ai_modal_name: str = None, operate: OperationEnum = None,
               record_id: int = None, full_message: Union[list[dict], dict] = None,
               local_operation: bool = False) -> ChatLog:
+    if session.get(ChatRecord, record_id, with_for_update={"read": True}) is None:
+        raise SingleMessageError("Chat record has been deleted")
     log = ChatLog(type=TypeEnum.CHAT, operate=operate, pid=record_id, ai_modal_id=ai_modal_id, base_modal=ai_modal_name,
                   messages=full_message, start_time=datetime.datetime.now(), local_operation=local_operation)
 

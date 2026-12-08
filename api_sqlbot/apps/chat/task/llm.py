@@ -1532,6 +1532,129 @@ class LLMService:
         for chunk in self.run_task(in_chat, stream, finish_step, return_img):
             self.chunk_list.append(chunk)
 
+    def run_sql_attempts(self, session, in_chat, stream, finish_step, json_result):
+        return (yield from self.sql_attempt(session, in_chat, stream, finish_step, json_result))
+
+    def sql_attempt(self, _session, in_chat, stream, finish_step, json_result):
+        # generate sql
+        sql_res = self.generate_sql(_session)
+        full_sql_text = ''
+        for chunk in sql_res:
+            full_sql_text += chunk.get('content')
+            if in_chat:
+                yield 'data:' + orjson.dumps(
+                    {'content': chunk.get('content'), 'reasoning_content': chunk.get('reasoning_content'),
+                     'type': 'sql-result'}).decode() + '\n\n'
+        if in_chat:
+            yield 'data:' + orjson.dumps({'type': 'info', 'msg': 'sql generated'}).decode() + '\n\n'
+        # filter sql
+        SQLBotLogUtil.info(full_sql_text)
+
+        chart_type = self.get_chart_type_from_sql_answer(full_sql_text)
+
+        # return title
+        if self.change_title:
+            llm_brief = self.get_brief_from_sql_answer(full_sql_text)
+            llm_brief_generated = bool(llm_brief)
+            if llm_brief_generated or (self.chat_question.question and self.chat_question.question.strip() != ''):
+                save_brief = llm_brief if (llm_brief and llm_brief != '') else self.chat_question.question.strip()[
+                                                                               :20]
+                brief = rename_chat(session=_session,
+                                    rename_object=RenameChat(id=self.get_record().chat_id,
+                                                             brief=save_brief, brief_generate=llm_brief_generated))
+                if in_chat:
+                    yield 'data:' + orjson.dumps({'type': 'brief', 'brief': brief}).decode() + '\n\n'
+                if not stream:
+                    json_result['title'] = brief
+
+        use_dynamic_ds: bool = self.current_assistant and self.current_assistant.type in dynamic_ds_types
+        is_page_embedded: bool = self.current_assistant and self.current_assistant.type == 4
+        dynamic_sql_result = None
+        sqlbot_temp_sql_text = None
+        assistant_dynamic_sql = None
+        # row permission
+
+        sql_operate = OperationEnum.GENERATE_SQL
+        sql, tables = self.check_sql(session=_session, res=full_sql_text, operate=sql_operate)
+
+        # 表名安全检查：用 sqlglot 解析真实 SQL，不信任 AI 返回的 tables
+        actual_tables = extract_tables_from_sql(sql, ds_type=self.ds.type)
+        if not actual_tables:
+            raise SingleMessageError(
+                "SQL parsing failed: unable to extract table names. "
+                "This may indicate an unsupported SQL syntax or a security issue."
+            )
+        allowed_tables = set(self.table_name_list)
+        unauthorized_tables = actual_tables - allowed_tables
+        if unauthorized_tables and not settings.SQLBOT_SKIP_TABLE_CHECK:
+            raise SingleMessageError(
+                f"SQL contains unauthorized tables: {', '.join(unauthorized_tables)}. "
+                f"Allowed tables: {', '.join(allowed_tables)}"
+            )
+
+        if ((not self.current_assistant or is_page_embedded) and is_normal_user(
+                self.current_user)) or use_dynamic_ds:
+            sql_result = None
+
+            if use_dynamic_ds:
+                dynamic_sql_result = self.generate_assistant_dynamic_sql(_session, sql, tables)
+                sqlbot_temp_sql_text = dynamic_sql_result.get(
+                    'sqlbot_temp_sql_text') if dynamic_sql_result else None
+            else:
+                sql_result = self.generate_filter(_session, sql, tables)  # maybe no sql and tables
+
+            if sql_result:
+                SQLBotLogUtil.info(sql_result)
+                sql_operate = OperationEnum.GENERATE_SQL_WITH_PERMISSIONS
+                sql = self.check_save_sql(session=_session, res=sql_result, operate=sql_operate)
+            elif dynamic_sql_result and sqlbot_temp_sql_text:
+                sql_operate = OperationEnum.GENERATE_DYNAMIC_SQL
+                assistant_dynamic_sql = self.check_save_sql(session=_session, res=sqlbot_temp_sql_text,
+                                                            operate=sql_operate)
+            else:
+                sql = self.check_save_sql(session=_session, res=full_sql_text, operate=sql_operate)
+        else:
+            sql = self.check_save_sql(session=_session, res=full_sql_text, operate=sql_operate)
+
+        SQLBotLogUtil.info('sql: ' + sql)
+
+        if not stream:
+            json_result['sql'] = sql
+
+        format_sql = sqlparse.format(sql, reindent=True)
+        if in_chat:
+            yield 'data:' + orjson.dumps({'content': format_sql, 'type': 'sql'}).decode() + '\n\n'
+        else:
+            if stream:
+                yield f'```sql\n{format_sql}\n```\n\n'
+
+        # execute sql
+        real_execute_sql = sql
+        if sqlbot_temp_sql_text and assistant_dynamic_sql:
+            dynamic_sql_result.pop('sqlbot_temp_sql_text')
+            for origin_table, subsql in dynamic_sql_result.items():
+                assistant_dynamic_sql = assistant_dynamic_sql.replace(f'{dynamic_subsql_prefix}{origin_table}',
+                                                                      subsql)
+            real_execute_sql = assistant_dynamic_sql
+
+        if finish_step.value <= ChatFinishStep.GENERATE_SQL.value:
+            if in_chat:
+                yield 'data:' + orjson.dumps({'type': 'finish'}).decode() + '\n\n'
+            if not stream:
+                yield json_result
+            return
+
+        self.current_logs[OperationEnum.EXECUTE_SQL] = self._start_step(session=_session,
+                                                                 operate=OperationEnum.EXECUTE_SQL,
+                                                                 record_id=self.record.id, local_operation=True)
+        result = self.execute_sql(sql=real_execute_sql)
+        self.current_logs[OperationEnum.EXECUTE_SQL] = self._end_step(session=_session,
+                                                               log=self.current_logs[OperationEnum.EXECUTE_SQL],
+                                                               full_message={'sql': real_execute_sql,
+                                                                             'count': len(result.get('data'))})
+
+        return result, chart_type, tables
+
     def run_task(self, in_chat: bool = True, stream: bool = True,
                  finish_step: ChatFinishStep = ChatFinishStep.GENERATE_CHART, return_img: bool = True):
         json_result: Dict[str, Any] = {'success': True}
@@ -1591,122 +1714,10 @@ class LLMService:
             if not connected:
                 raise SQLBotDBConnectionError('Connect DB failed')
 
-            # generate sql
-            sql_res = self.generate_sql(_session)
-            full_sql_text = ''
-            for chunk in sql_res:
-                full_sql_text += chunk.get('content')
-                if in_chat:
-                    yield 'data:' + orjson.dumps(
-                        {'content': chunk.get('content'), 'reasoning_content': chunk.get('reasoning_content'),
-                         'type': 'sql-result'}).decode() + '\n\n'
-            if in_chat:
-                yield 'data:' + orjson.dumps({'type': 'info', 'msg': 'sql generated'}).decode() + '\n\n'
-            # filter sql
-            SQLBotLogUtil.info(full_sql_text)
-
-            chart_type = self.get_chart_type_from_sql_answer(full_sql_text)
-
-            # return title
-            if self.change_title:
-                llm_brief = self.get_brief_from_sql_answer(full_sql_text)
-                llm_brief_generated = bool(llm_brief)
-                if llm_brief_generated or (self.chat_question.question and self.chat_question.question.strip() != ''):
-                    save_brief = llm_brief if (llm_brief and llm_brief != '') else self.chat_question.question.strip()[
-                                                                                   :20]
-                    brief = rename_chat(session=_session,
-                                        rename_object=RenameChat(id=self.get_record().chat_id,
-                                                                 brief=save_brief, brief_generate=llm_brief_generated))
-                    if in_chat:
-                        yield 'data:' + orjson.dumps({'type': 'brief', 'brief': brief}).decode() + '\n\n'
-                    if not stream:
-                        json_result['title'] = brief
-
-            use_dynamic_ds: bool = self.current_assistant and self.current_assistant.type in dynamic_ds_types
-            is_page_embedded: bool = self.current_assistant and self.current_assistant.type == 4
-            dynamic_sql_result = None
-            sqlbot_temp_sql_text = None
-            assistant_dynamic_sql = None
-            # row permission
-
-            sql_operate = OperationEnum.GENERATE_SQL
-            sql, tables = self.check_sql(session=_session, res=full_sql_text, operate=sql_operate)
-
-            # 表名安全检查：用 sqlglot 解析真实 SQL，不信任 AI 返回的 tables
-            actual_tables = extract_tables_from_sql(sql, ds_type=self.ds.type)
-            if not actual_tables:
-                raise SingleMessageError(
-                    "SQL parsing failed: unable to extract table names. "
-                    "This may indicate an unsupported SQL syntax or a security issue."
-                )
-            allowed_tables = set(self.table_name_list)
-            unauthorized_tables = actual_tables - allowed_tables
-            if unauthorized_tables and not settings.SQLBOT_SKIP_TABLE_CHECK:
-                raise SingleMessageError(
-                    f"SQL contains unauthorized tables: {', '.join(unauthorized_tables)}. "
-                    f"Allowed tables: {', '.join(allowed_tables)}"
-                )
-
-            if ((not self.current_assistant or is_page_embedded) and is_normal_user(
-                    self.current_user)) or use_dynamic_ds:
-                sql_result = None
-
-                if use_dynamic_ds:
-                    dynamic_sql_result = self.generate_assistant_dynamic_sql(_session, sql, tables)
-                    sqlbot_temp_sql_text = dynamic_sql_result.get(
-                        'sqlbot_temp_sql_text') if dynamic_sql_result else None
-                else:
-                    sql_result = self.generate_filter(_session, sql, tables)  # maybe no sql and tables
-
-                if sql_result:
-                    SQLBotLogUtil.info(sql_result)
-                    sql_operate = OperationEnum.GENERATE_SQL_WITH_PERMISSIONS
-                    sql = self.check_save_sql(session=_session, res=sql_result, operate=sql_operate)
-                elif dynamic_sql_result and sqlbot_temp_sql_text:
-                    sql_operate = OperationEnum.GENERATE_DYNAMIC_SQL
-                    assistant_dynamic_sql = self.check_save_sql(session=_session, res=sqlbot_temp_sql_text,
-                                                                operate=sql_operate)
-                else:
-                    sql = self.check_save_sql(session=_session, res=full_sql_text, operate=sql_operate)
-            else:
-                sql = self.check_save_sql(session=_session, res=full_sql_text, operate=sql_operate)
-
-            SQLBotLogUtil.info('sql: ' + sql)
-
-            if not stream:
-                json_result['sql'] = sql
-
-            format_sql = sqlparse.format(sql, reindent=True)
-            if in_chat:
-                yield 'data:' + orjson.dumps({'content': format_sql, 'type': 'sql'}).decode() + '\n\n'
-            else:
-                if stream:
-                    yield f'```sql\n{format_sql}\n```\n\n'
-
-            # execute sql
-            real_execute_sql = sql
-            if sqlbot_temp_sql_text and assistant_dynamic_sql:
-                dynamic_sql_result.pop('sqlbot_temp_sql_text')
-                for origin_table, subsql in dynamic_sql_result.items():
-                    assistant_dynamic_sql = assistant_dynamic_sql.replace(f'{dynamic_subsql_prefix}{origin_table}',
-                                                                          subsql)
-                real_execute_sql = assistant_dynamic_sql
-
-            if finish_step.value <= ChatFinishStep.GENERATE_SQL.value:
-                if in_chat:
-                    yield 'data:' + orjson.dumps({'type': 'finish'}).decode() + '\n\n'
-                if not stream:
-                    yield json_result
+            attempt = yield from self.run_sql_attempts(_session, in_chat, stream, finish_step, json_result)
+            if attempt is None:
                 return
-
-            self.current_logs[OperationEnum.EXECUTE_SQL] = self._start_step(session=_session,
-                                                                     operate=OperationEnum.EXECUTE_SQL,
-                                                                     record_id=self.record.id, local_operation=True)
-            result = self.execute_sql(sql=real_execute_sql)
-            self.current_logs[OperationEnum.EXECUTE_SQL] = self._end_step(session=_session,
-                                                                   log=self.current_logs[OperationEnum.EXECUTE_SQL],
-                                                                   full_message={'sql': real_execute_sql,
-                                                                                 'count': len(result.get('data'))})
+            result, chart_type, tables = attempt
 
             _data = DataFormat.convert_large_numbers_in_object_array(result.get('data'))
             _data = DataFormat.normalize_qualified_sql_column_keys_in_object_array(_data)
