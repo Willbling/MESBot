@@ -4,14 +4,15 @@ from zipfile import ZipFile
 from openpyxl import load_workbook
 
 
-def records(sheet, required):
+def records(sheet, required, *, literal_columns=()):
     rows = iter(sheet.values)
     header = next(rows, ())
     if any(column not in header for column in required):
         raise ValueError(f"{sheet.title} 缺少列：{', '.join(c for c in required if c not in header)}")
     indexes = [header.index(column) for column in required]
     for number, row in enumerate(rows, 2):
-        values = [str(row[i]).strip() if i < len(row) and row[i] is not None else "" for i in indexes]
+        values = [str(row[i]) if i < len(row) and row[i] is not None else "" for i in indexes]
+        values = [value if key in literal_columns else value.strip() for key, value in zip(required, values)]
         if any(values):
             yield number, values
 

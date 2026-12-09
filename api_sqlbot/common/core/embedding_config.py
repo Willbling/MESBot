@@ -27,10 +27,16 @@ class EmbeddingConfig:
     table_alpha: float
     keyword_enabled: bool
     datasource_count: int
+    report_similarity: float = 0.6
+    report_top_count: int = 5
+    report_reference_count: int = 2
 
 
 # Stable persisted keys use the embedding group; startup settings remain deployment defaults.
 PARAMETER_SETTINGS = {
+    "report_similarity": "MES_REPORT_SIMILARITY",
+    "report_top_count": "MES_REPORT_TOP_COUNT",
+    "report_reference_count": "MES_REPORT_REFERENCE_COUNT",
     "enabled": "EMBEDDING_ENABLED",
     "terminology_similarity": "EMBEDDING_TERMINOLOGY_SIMILARITY",
     "terminology_top_count": "EMBEDDING_TERMINOLOGY_TOP_COUNT",
@@ -43,6 +49,7 @@ PARAMETER_SETTINGS = {
     "datasource_count": "DS_EMBEDDING_COUNT",
 }
 EDITABLE_FIELDS = (
+    "report_similarity", "report_top_count", "report_reference_count",
     "enabled",
     "table_enabled",
     "terminology_similarity",
@@ -56,6 +63,7 @@ EDITABLE_FIELDS = (
 )
 BOOLEAN_FIELDS = {"enabled", "table_enabled", "keyword_enabled"}
 INTEGER_FIELDS = {
+    "report_top_count", "report_reference_count",
     "terminology_top_count",
     "data_training_top_count",
     "table_count",

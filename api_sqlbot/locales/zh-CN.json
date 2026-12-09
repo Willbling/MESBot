@@ -1,4 +1,9 @@
 {
+  "i18n_mes_reports": {
+    "invalid_fields": "请填写有效的报表编号和名称",
+    "missing": "报表不存在或不属于当前工作空间",
+    "duplicate": "该数据源已存在相同编号的报表"
+  },
   "i18n_ds_kerberos_failed": "Kerberos 连接失败，请检查凭据、KDC 网络、DNS 和运行依赖。",
   "i18n_platform_token_cache_error": "平台认证暂时不可用，请重试或联系管理员。",
   "ws_model_settings": "工作空间模型设置",

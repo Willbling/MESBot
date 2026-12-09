@@ -1,4 +1,9 @@
 {
+  "i18n_mes_reports": {
+    "invalid_fields": "請填寫有效的報表編號和名稱",
+    "missing": "報表不存在或不屬於目前的工作空間",
+    "duplicate": "此資料來源已存在相同編號的報表"
+  },
   "i18n_ds_kerberos_failed": "Kerberos 連線失敗，請檢查憑證、KDC 網路、DNS 及執行環境相依套件。",
   "i18n_platform_token_cache_error": "平台驗證暫時無法使用，請重試或聯絡管理員。",
   "ws_model_settings": "工作空間模型設定",

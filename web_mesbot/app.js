@@ -1,4 +1,4 @@
-import { initLayout, fillPicker, profile, resetView } from './workspace.js'
+import { initLayout, fillPicker, profile, resetView, showPage } from './workspace.js'
 initLayout()
 const $ = (id) => document.getElementById(id)
 const base = '/api/v1'
@@ -319,6 +319,9 @@ async function openWorkspace() {
   $('login').hidden = true
   $('workspace').hidden = false
   await guarded(refresh)
+  if (token && new URLSearchParams(location.search).get('view') === 'report-examples') {
+    showPage('reports')
+  }
 }
 function detail(title, content) {
   const group = element('details')
@@ -354,7 +357,7 @@ function tableView(rows, fields = []) {
   return result
 }
 const operations = {
-  COMPLETE_QUESTION: '问题补全', EXTRACT_KEYWORDS: '提取关键词', FILTER_TERMS: '匹配术语',
+  MATCH_REPORT: '匹配报表', COMPLETE_QUESTION: '问题补全', EXTRACT_KEYWORDS: '提取关键词', FILTER_TERMS: '匹配术语',
   FILTER_SQL_EXAMPLE: '匹配 SQL 示例', FILTER_CUSTOM_PROMPT: '匹配自定义提示词',
   CHOOSE_TABLE: '匹配数据表', CHOOSE_DATASOURCE: '选择数据源', GENERATE_SQL: '生成 SQL',
   GENERATE_SQL_WITH_PERMISSIONS: '应用数据权限', GENERATE_DYNAMIC_SQL: '生成动态 SQL',

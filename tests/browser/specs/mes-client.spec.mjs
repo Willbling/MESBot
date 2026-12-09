@@ -1,5 +1,28 @@
 import { test, expect } from '@playwright/test'
 
+test('管理页左侧导航底部保留设置入口且不显示 Logo', async ({page}) => {
+  await page.addInitScript(() => sessionStorage.setItem('mesbot.session', 'fixture-token'))
+  await page.route('**/api/v1/**', route => {
+    const path = new URL(route.request().url()).pathname
+    const data = path === '/api/v1/user/info' ? {account:'admin'} : []
+    return route.fulfill({json:{code:0,data}})
+  })
+  await page.route('**/console/', route => route.fulfill({contentType:'text/html', body:'<!doctype html>'}))
+  await page.goto('/')
+  const rail = page.getByRole('navigation', {name:'工作台导航'})
+  const settings = rail.getByRole('button', {name:'设置'})
+  for (const [label, path] of [['数据源', 'ds/index'], ['AI 模型配置', 'system/model']]) {
+    await rail.getByRole('button', {name:label}).click()
+    await expect(page.locator('#admin-frame')).toBeVisible()
+    await expect(page.locator('#admin-frame')).toHaveAttribute('src', `/console/#/${path}`)
+    await expect(settings).toBeVisible()
+    await expect(rail.getByRole('img', {name:'SQLBot'})).toHaveCount(0)
+    await settings.click()
+    await expect(page.getByLabel('外观设置')).toBeVisible()
+    await page.getByRole('button', {name:'关闭设置'}).click()
+  }
+})
+
 test('在同一会话逐轮切换模型并展示真实事件类型', async ({page}) => {
   const payloads = []
   await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
@@ -145,4 +168,115 @@ test('会话菜单重命名、取消删除和确认删除', async ({page}) => {
   await expect(page.locator('#history .history-row')).toHaveCount(0)
   await expect(page.locator('#title')).toHaveText('生产问数')
   expect(deletes).toBe(1)
+})
+
+test('知识库切换三个管理页，参数配置使用独立入口', async ({page}) => {
+  await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
+  await page.route('**/api/v1/**', route => route.fulfill({json:{code:0,data:
+    route.request().url().endsWith('/user/info') ? {account:'admin'} : []}}))
+  await page.route(url => url.pathname === '/console/', route => route.fulfill({contentType:'text/html',body:'<!doctype html>'}))
+  await page.goto('/')
+  const knowledge = page.getByRole('button',{name:'知识库',exact:true})
+  await knowledge.click()
+  await expect(knowledge).toHaveAttribute('aria-pressed','true')
+  const nav=page.getByRole('navigation',{name:'知识库',exact:true})
+  await expect(nav).toHaveText('')
+  for (const [label,path] of [['报表示例','reports'],['术语配置','professional'],['SQL 示例库','training']]) {
+    const button = nav.getByRole('button',{name:label,exact:true})
+    await button.click()
+    await expect(button).toHaveAttribute('aria-pressed','true')
+    await expect(button).toHaveAttribute('data-tip',label)
+    const entry = path === 'reports' ? '/console/?view=report-examples' : '/console/'
+    await expect(page.locator('#admin-frame')).toHaveAttribute('src',entry+'#/set/'+path)
+  }
+  const parameters = page.getByRole('button',{name:'参数配置',exact:true})
+  await parameters.click()
+  await expect(parameters).toHaveAttribute('aria-pressed','true')
+  await expect(knowledge).toHaveAttribute('aria-pressed','false')
+  await expect(nav).toBeHidden()
+  await expect(page.locator('#admin-frame')).toHaveAttribute('src','/console/#/system/setting/parameter')
+})
+test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', async ({page}) => {
+  await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
+  await page.route('**/xpack_static/license-generator.umd.js*', route => route.fulfill({
+    contentType:'application/javascript',
+    body:'window.LicenseGenerator={init:async()=>{},generateRouters:()=>{},getLicense:()=>({}),generate:()=>""}'
+  }))
+  let uploaded = 0
+  let sample = {id:'1',datasource:'42',datasource_name:'测试数据源',REPORT_NAME:'过站维修统计',
+    REPORT_ID:'100001', enabled:false, REPORT_SQL:'SELECT 1', DETAIL_SQL:'SELECT 2'}
+  let saves = 0
+  let failOnce = true
+  await page.route('**/api/v1/**', async route => {
+    const url = new URL(route.request().url())
+    const path = url.pathname.split('/api/v1')[1]
+    let data=[]
+    if(path === '/user/info') data={id:1,account:'admin',oid:1,language:'zh-CN',weight:2}
+    if(path === '/datasource/list') data=[{id:'42',name:'测试数据源',type:'oracle'}]
+    if(path === '/mes/reports/uploadExcel'){
+      expect(route.request().headers()['content-type']).toContain('multipart/form-data; boundary=')
+      expect(route.request().postData()).toContain('name="file"')
+      if (failOnce) {
+        failOnce = false
+        return route.fulfill({status:400,json:'报表的生效数据源不存在'})
+      }
+      uploaded++
+      data={created:1,updated:0,success_count:1,failed_count:0}
+    }
+    if(path === '/mes/reports/template') return route.fulfill({
+      contentType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',body:'template'
+    })
+    if(path === '/mes/reports') {
+      if (route.request().method() === 'PUT') {
+        const body = route.request().postDataJSON()
+        expect(body.datasource).toBe('42')
+        sample = {...sample,...body.payload}
+        saves++
+      }
+    }
+    if(path.startsWith('/mes/reports/page/')) {
+      const dataRows = uploaded && !url.searchParams.get('keyword') ? [sample] : []
+      data={current_page:1,total_count:dataRows.length,data:dataRows}
+    }
+    await route.fulfill({json:{code:0,data}})
+  })
+  const shell = await page.goto('/?view=report-examples')
+  expect(shell.headers()['cache-control']).toContain('no-store')
+  const frame = page.frameLocator('#admin-frame')
+  await expect(frame.locator('.report-examples')).toBeVisible()
+  await expect(frame.getByPlaceholder('全部状态')).toHaveCount(0)
+  await expect(frame.getByPlaceholder('全部分类')).toHaveCount(0)
+  await frame.getByRole('button',{name:'批量导入',exact:true}).click()
+  const importer = frame.getByRole('dialog',{name:'批量导入',exact:true})
+  await expect(importer).toBeVisible()
+  const download = page.waitForEvent('download')
+  await importer.getByRole('button',{name:'下载模板'}).click()
+  expect((await download).suggestedFilename()).toBe('报表示例.xlsx')
+  const file = process.env.MES_REPORT_WORKBOOK || {
+    name:'测试报表.xlsx', mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from('fixture')
+  }
+  await importer.locator('input[type=file]').setInputFiles(file)
+  const submit = importer.getByRole('button',{name:'导入',exact:true})
+  await submit.click()
+  const failure = frame.getByRole('dialog',{name:'数据导入失败'})
+  await expect(failure.getByText('报表的生效数据源不存在')).toBeVisible()
+  await failure.getByRole('button',{name:'继续导入'}).click()
+  await importer.locator('input[type=file]').setInputFiles(file)
+  await submit.click()
+  await frame.getByRole('dialog',{name:'数据导入完成'}).getByRole('button',{name:'取消',exact:true}).click()
+  const row = frame.getByRole('row').filter({hasText:sample.REPORT_NAME})
+  await expect(row).toBeVisible()
+  await expect(row.getByRole('switch')).toHaveAttribute('aria-checked','false')
+  expect(uploaded).toBe(1)
+  await row.getByRole('button',{name:'编辑',exact:true}).click()
+  const editor = frame.getByRole('dialog',{name:'编辑报表示例'})
+  await expect(editor.getByLabel('主查询 SQL',{exact:true})).toHaveValue('SELECT 1')
+  await expect(editor.getByLabel('明细查询 SQL',{exact:true})).toHaveValue('SELECT 2')
+  await editor.getByLabel('报表名称',{exact:true}).fill('修改过的名称')
+  await editor.getByRole('button',{name:'保存',exact:true}).click()
+  await expect(frame.getByText('修改过的名称',{exact:true})).toBeVisible()
+  expect(saves).toBe(1)
+  await frame.getByPlaceholder('搜索名称、编号或描述').fill('没有的报表')
+  await frame.getByPlaceholder('搜索名称、编号或描述').press('Enter')
+  await expect(frame.getByText('修改过的名称',{exact:true})).toHaveCount(0)
 })

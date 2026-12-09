@@ -1,4 +1,9 @@
 {
+  "i18n_mes_reports": {
+    "invalid_fields": "Enter a valid report ID and name",
+    "missing": "The report does not exist in the current workspace",
+    "duplicate": "A report with this ID already exists for the data source"
+  },
   "i18n_ds_kerberos_failed": "Kerberos connection failed. Check credentials, KDC connectivity, DNS and runtime dependencies.",
   "i18n_platform_token_cache_error": "Platform authentication is temporarily unavailable. Please retry or contact the administrator.",
   "ws_model_settings": "Workspace model settings",

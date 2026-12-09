@@ -9,7 +9,10 @@ from .workflow import MESQuestionService
 from apps.system.schemas.permission import SqlbotPermission, require_permissions
 from common.core.deps import CurrentAssistant, CurrentUser, SessionDep
 
+from .report_routes import router as report_router
+
 router = APIRouter(tags=["MESBot"])
+router.include_router(report_router)
 
 
 @router.post("/mes/chat/question")

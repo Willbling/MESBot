@@ -126,12 +126,13 @@ async def save_parameter_args(session: SessionDep, request: Request):
     current = load_embedding_config(session)
     if not previous.enabled and current.enabled:
         from common.utils.embedding_threads import (
-            fill_empty_data_training_embeddings,
+            fill_empty_data_training_embeddings, fill_report_embeddings,
             fill_empty_terminology_embeddings,
         )
 
         fill_empty_terminology_embeddings()
         fill_empty_data_training_embeddings()
+        fill_report_embeddings()
     if not previous.table_enabled and current.table_enabled:
         from common.utils.embedding_threads import fill_empty_table_and_ds_embeddings
 

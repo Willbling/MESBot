@@ -212,13 +212,13 @@ function open() {
 }
 
 function close() {
-  uploadRef.value!.clearFiles()
+  uploadRef.value?.clearFiles()
   fileList.value = []
   dialogShow.value = false
 }
 
 const submitUpload = () => {
-  uploadRef.value!.submit()
+  if (!uploadLoading.value) uploadRef.value?.submit()
 }
 </script>
 
@@ -235,6 +235,9 @@ const submitUpload = () => {
     :title="t('user.batch_import')"
     width="600px"
     modal-class="user-import-class"
+    :close-on-click-modal="!uploadLoading"
+    :close-on-press-escape="!uploadLoading"
+    :show-close="!uploadLoading"
     @close="close"
   >
     <div class="import-container flex-gap-fallback flex-col">
@@ -270,7 +273,7 @@ const submitUpload = () => {
           :on-exceed="handleExceed"
         >
           <el-input
-            v-model="fileName"
+            :model-value="fileName"
             style="width: 100%"
             :placeholder="t('common.click_to_select_file')"
             readonly
@@ -297,10 +300,11 @@ const submitUpload = () => {
     </div>
     <template #footer>
       <span class="dialog-footer">
-        <el-button @click="close">{{ t('common.cancel') }}</el-button>
+        <el-button :disabled="uploadLoading" @click="close">{{ t('common.cancel') }}</el-button>
         <el-button
           :type="fileName ? 'primary' : 'info'"
           :disabled="!fileName"
+          :loading="uploadLoading"
           @click="submitUpload"
         >
           {{ t('user.import') }}

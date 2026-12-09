@@ -49,6 +49,7 @@ class OperationEnum(Enum):
     GENERATE_PICTURE = '13'
     EXTRACT_KEYWORDS = '14'
     COMPLETE_QUESTION = '15'
+    MATCH_REPORT = '16'
 
 
 class ChatFinishStep(Enum):

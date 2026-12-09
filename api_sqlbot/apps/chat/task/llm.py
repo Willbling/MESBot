@@ -1659,6 +1659,9 @@ class LLMService:
 
         return result, chart_type, tables
 
+    def report_lookup_result(self):
+        return None
+
     def run_task(self, in_chat: bool = True, stream: bool = True,
                  finish_step: ChatFinishStep = ChatFinishStep.GENERATE_CHART, return_img: bool = True):
         json_result: Dict[str, Any] = {'success': True}
@@ -1712,6 +1715,16 @@ class LLMService:
 
             else:
                 self.validate_history_ds(_session)
+
+            catalog = self.report_lookup_result()
+            if catalog is not None:
+                self.save_sql_data(session=_session, data_obj=catalog)
+                if in_chat:
+                    yield 'data:' + orjson.dumps({'type':'sql-data','content':'report-catalog'}).decode() + '\n\n'
+                    yield 'data:' + orjson.dumps({'type':'finish'}).decode() + '\n\n'
+                if not stream:
+                    yield dict(json_result, data=catalog)
+                return
 
             # check connection
             connected = check_connection(ds=self.ds, trans=None)

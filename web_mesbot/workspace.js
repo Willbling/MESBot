@@ -110,6 +110,12 @@ function historyOpen(open) {
 }
 export function showPage(page) {
   const chat = page === 'chat'
+  const knowledge = ['reports','terms','examples'].includes(page)
+  $('knowledge-nav').hidden = !knowledge
+  $('workspace').classList.toggle('knowledge-open', knowledge)
+  $('knowledge-tab').setAttribute('aria-expanded', String(knowledge))
+  $('knowledge-tab').setAttribute('aria-pressed', String(knowledge))
+  for (const el of $('knowledge-nav').querySelectorAll('button')) el.setAttribute('aria-pressed', String(el.dataset.page === page))
   $('workspace').classList.toggle('managing', !chat)
   $('management').hidden = chat
   document.querySelector('.desk').hidden = !chat
@@ -117,12 +123,15 @@ export function showPage(page) {
     ['chat-tab', 'chat'],
     ['ds-tab', 'ds'],
     ['model-tab', 'model'],
+    ['parameters-tab', 'parameters'],
   ])
     $(id).setAttribute('aria-pressed', String(key === page))
   if (!chat) {
-    $('admin-frame').title = page === 'ds' ? '数据源管理' : 'AI 模型配置'
-    $('admin-frame').src =
-      '/console/#/' + (page === 'ds' ? 'ds/index' : 'system/model')
+    const routes = {ds:['ds/index','数据源管理'],model:['system/model','AI 模型配置'],reports:['set/reports','报表示例'],terms:['set/professional','术语配置'],examples:['set/training','SQL 示例库'],parameters:['system/setting/parameter','参数配置']}
+    const [path,title] = routes[page]
+    $('admin-frame').title = title
+    const entry = page === 'reports' ? '/console/?view=report-examples' : '/console/'
+    $('admin-frame').src = entry + '#/' + path
   }
 }
 export function resetView() {
@@ -163,6 +172,9 @@ export function initLayout() {
     historyOpen(open)
     localStorage.setItem(prefs('history'), String(open))
   }
+  $('knowledge-tab').onclick = () => showPage($('knowledge-nav').hidden ? 'reports' : 'chat')
+  $('parameters-tab').onclick = () => showPage('parameters')
+  for (const el of $('knowledge-nav').querySelectorAll('button')) el.onclick = () => showPage(el.dataset.page)
   $('chat-tab').onclick = () => showPage('chat')
   $('ds-tab').onclick = () => showPage('ds')
   $('model-tab').onclick = () => showPage('model')

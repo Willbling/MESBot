@@ -655,6 +655,9 @@ const setFile = (file: any) => {
   fileSize.value = setSize(file.size)
 }
 
+const tableRowHeight = 32
+const tableListHeight = computed(() => Math.min(tableListWithSearch.value.length * tableRowHeight, 460))
+
 const checkAll = ref(false)
 const isIndeterminate = ref(false)
 const checkTableList = ref([] as any[])
@@ -1079,17 +1082,17 @@ defineExpose({
             style="width: 100%"
           />
           <el-checkbox-group
-            v-else
+            v-else-if="tableListWithSearch.length"
             v-model="checkList"
             style="position: relative"
             @change="handleCheckedTablesChange"
           >
             <FixedSizeList
-              :item-size="32"
+              :item-size="tableRowHeight"
               :data="tableListWithSearch"
               :total="tableListWithSearch.length"
               :width="800"
-              :height="460"
+              :height="tableListHeight"
               :scrollbar-always-on="true"
               class-name="ed-select-dropdown__list"
               layout="vertical"
@@ -1134,7 +1137,7 @@ defineExpose({
 
 <style lang="less" scoped>
 .workbook-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 12px 0; }
-.workbook-missing { max-height: 10rem; overflow: auto; margin: 12px 0; }
+.workbook-missing { max-height: 10rem; overflow: auto; margin: 8px 0 0; }
 .model-form {
   width: calc(100% - 280px);
   position: absolute;

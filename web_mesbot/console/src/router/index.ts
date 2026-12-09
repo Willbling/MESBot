@@ -145,6 +145,12 @@ export const routes = [
         meta: { titleKey: 'embedded.assistant_app' },
       }, */
       {
+        path: '/set/reports',
+        name: 'mesReports',
+        meta: { titleKey: 'mes_reports.title' },
+        component: () => import('@/views/system/ReportExamples.vue'),
+      },
+      {
         path: '/set/professional',
         name: 'professional',
         component: Professional,

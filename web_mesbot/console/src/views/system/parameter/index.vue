@@ -11,11 +11,15 @@ const knowledgeFields = [
   { key: 'embedding.terminology_top_count', label: 'terminology_top_count', integer: true },
   { key: 'embedding.data_training_similarity', label: 'data_training_similarity', integer: false },
   { key: 'embedding.data_training_top_count', label: 'data_training_top_count', integer: true },
+  { key: 'embedding.report_similarity', label: 'report_similarity', integer: false },
+  { key: 'embedding.report_top_count', label: 'report_top_count', integer: true },
+  { key: 'embedding.report_reference_count', label: 'report_reference_count', integer: true },
 ] as const
 
 const knowledgeRows = [
   { label: 'terminology', similarity: knowledgeFields[0], count: knowledgeFields[1] },
   { label: 'sql_example', similarity: knowledgeFields[2], count: knowledgeFields[3] },
+  { label: 'report_example', similarity: knowledgeFields[4], count: knowledgeFields[5] },
 ] as const
 
 const tableFields = [
@@ -324,6 +328,9 @@ onMounted(() => {
               </tr>
             </tbody>
           </table>
+          <label>{{ t('parameter.report_reference_count') }}
+            <el-input-number v-model="embeddingForm['embedding.report_reference_count']" :min="1" :step="1" />
+          </label>
         </div>
       </div>
       <div class="card embedding-card">

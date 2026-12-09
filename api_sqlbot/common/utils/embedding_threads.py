@@ -32,6 +32,13 @@ def run_save_data_training_embeddings(ids: list[int]):
     return executor.submit(save_embeddings, session_maker, ids)
 
 
+def fill_report_embeddings():
+    from apps.data_training.models.report_example import ReportExample
+    from common.utils.embedding_lifecycle import generate_missing_embeddings
+    return executor.submit(generate_missing_embeddings, session_maker, ReportExample, ReportExample.search_text,
+                           ReportExample.enabled.is_(True))
+
+
 def fill_empty_data_training_embeddings():
     from apps.data_training.curd.data_training import run_fill_empty_embeddings
 

@@ -38,7 +38,7 @@ from common.core.response_middleware import ResponseMiddleware, exception_handle
 from common.core.sqlbot_cache import init_sqlbot_cache
 from common.utils.distributed_lock import SingleWorkerGuard
 from common.utils.embedding_threads import (
-    fill_empty_data_training_embeddings,
+    fill_empty_data_training_embeddings, fill_report_embeddings,
     fill_empty_table_and_ds_embeddings,
     fill_empty_terminology_embeddings,
 )
@@ -58,6 +58,7 @@ def init_terminology_embedding_data():
 
 def init_data_training_embedding_data():
     fill_empty_data_training_embeddings()
+    fill_report_embeddings()
 
 
 # Per-resource database locks deduplicate startup work and recover after worker death.
