@@ -38,6 +38,21 @@ function parse(text) {
       : value,
   )
 }
+function showQuestionError(card, value) {
+  let detail
+  if (typeof value === 'string' && value.startsWith('{')) {
+    try {
+      detail = parse(value)
+    } catch {
+      // Older records can contain plain database output.
+    }
+  }
+  const message = detail?.message || value || '后端执行失败'
+  card.add(message.startsWith('需要补充信息：') ? '等待补充信息' : '执行失败')
+  card.box.append(element('p', message, 'error'))
+  if (detail?.analysis) card.box.append(element('p', '原因分析　' + detail.analysis, 'error-explanation'))
+  if (detail?.advice) card.box.append(element('p', '处理建议　' + detail.advice, 'error-explanation'))
+}
 function status(message = '') {
   $('notice').textContent = message
 }
@@ -576,8 +591,7 @@ function savedRecord(record) {
   if (record.chart) card.add('已生成图表配置')
   if (record.analysis) card.box.append(element('p', record.analysis))
   if (record.error) {
-    card.add(record.error.startsWith('需要补充信息：') ? '等待补充信息' : '执行失败')
-    card.box.append(element('p', record.error, 'error'))
+    showQuestionError(card, record.error)
   } else card.add(record.finish ? '已结束' : '尚无完成记录')
   let loaded = false
   card.steps.ontoggle = async () => {
@@ -724,10 +738,7 @@ async function send() {
         case 'error':
           failed = true
           card.interrupt()
-          card.add(event.content?.startsWith('需要补充信息：') ? '等待补充信息' : '执行失败')
-          card.box.append(
-            element('p', event.content || '后端执行失败', 'error'),
-          )
+          showQuestionError(card, event.content)
           break
         case 'finish':
           ended = true

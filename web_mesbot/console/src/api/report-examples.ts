@@ -1,4 +1,5 @@
 import { request } from '@/utils/request'
+import type { HealthStatus } from './datasource'
 
 const endpoint = '/mes/reports'
 
@@ -8,6 +9,12 @@ export const reportExamplesApi = {
   updateEmbedded: (report: object) => request.put(endpoint, report),
   deleteEmbedded: (ids: string[]) => request.delete(endpoint, { data: ids }),
   enable: (id: string, enabled: boolean) => request.get(`${endpoint}/${id}/enable/${enabled}`),
+  checkDependencies: (id: string) => request.post<HealthStatus & {
+    checked_at?: string
+    issues: { table: string; code: string; part: string }[]
+  }>(`${endpoint}/${id}/checkDependencies`),
+  checkFilteredDependencies: (params: URLSearchParams) =>
+    request.post<{ count: number }>(`${endpoint}/checkDependencies`, null, { params }),
   export2Excel: (params: URLSearchParams) =>
     request.download(`${endpoint}/export`, { params, requestOptions: { customError: true } }),
 }

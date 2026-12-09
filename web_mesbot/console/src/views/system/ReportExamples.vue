@@ -2,6 +2,9 @@
 import { computed, nextTick, onMounted, reactive, ref, unref } from 'vue'
 import icon_export_outlined from '@/assets/svg/icon_export_outlined.svg'
 import { reportExamplesApi } from '@/api/report-examples'
+import SchemaHealthText from '@/components/SchemaHealthText.vue'
+import ReportColumnFilter from './ReportColumnFilter.vue'
+import { Refresh } from '@element-plus/icons-vue'
 import { datasourceApi } from '@/api/datasource'
 import icon_add_outlined from '@/assets/svg/icon_add_outlined.svg'
 import IconOpeEdit from '@/assets/svg/icon_edit_outlined.svg'
@@ -13,9 +16,6 @@ import { useClipboard } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { cloneDeep } from 'lodash-es'
 import Uploader from '@/views/system/excel-upload/Uploader.vue'
-import { convertFilterText, FilterText } from '@/components/filter-text'
-import { DrawerMain } from '@/components/drawer-main'
-import iconFilter from '@/assets/svg/icon-filter_outlined.svg'
 
 interface Form {
   id?: string | null
@@ -25,6 +25,7 @@ interface Form {
   DETAIL_SQL: string
   REPORT_DESC: string
   AI_DESCRIPTION: string
+  MAPPED_TABLES: string
   datasource: string | null
   datasource_name?: string
   enabled: boolean
@@ -34,6 +35,43 @@ const multipleSelectionAll = ref<any[]>([])
 const keywords = ref('')
 const oldKeywords = ref('')
 const searchLoading = ref(false)
+const healthFilter = ref('')
+const enabledFilter = ref('')
+const sourceFilter = ref('')
+const checkingReport = ref('')
+const checkingFiltered = ref(false)
+const healthOptions = computed(() =>
+  ['normal', 'abnormal', 'pending', 'missing_table', 'disabled_table', 'unconfigured_table', 'field_issue', 'unreachable']
+    .map(code => ({ value: code, label: t('schema_health.' + code) }))
+)
+const enabledOptions = computed(() => [
+  { value: 'true', label: t('mes_reports.enabled') },
+  { value: 'false', label: t('mes_reports.disabled') },
+])
+const checkDependencies = async (id: string) => {
+  checkingReport.value = id
+  try {
+    const result = await reportExamplesApi.checkDependencies(id)
+    if (healthFilter.value) {
+      loadReports()
+    } else {
+      const row = fieldList.value.find((item: Form) => item.id === id)
+      if (row) row.health = result
+    }
+  } finally {
+    checkingReport.value = ''
+  }
+}
+const checkFilteredDependencies = async () => {
+  checkingFiltered.value = true
+  try {
+    const result = await reportExamplesApi.checkFilteredDependencies(configParams())
+    ElMessage.success(t('mes_reports.checked_count', { count: result.count }))
+    loadReports()
+  } finally {
+    checkingFiltered.value = false
+  }
+}
 const { copy } = useClipboard({ legacy: true })
 const options = ref<any[]>([])
 const selectable = () => {
@@ -42,7 +80,6 @@ const selectable = () => {
 onMounted(() => {
   datasourceApi.list().then((sources: { id: string | number; name: string }[]) => {
     options.value = sources.map(source => ({ ...source, id: String(source.id) }))
-    filterOption.value[0].option = options.value
   })
   search()
 })
@@ -67,6 +104,7 @@ const defaultForm: Form = {
   DETAIL_SQL: '',
   REPORT_DESC: '',
   AI_DESCRIPTION: '',
+  MAPPED_TABLES: '',
   datasource: null,
   enabled: true,
 }
@@ -218,76 +256,24 @@ const handleToggleRowSelection = (check: boolean = true) => {
   isIndeterminate.value = !(i === 0 || i === arr.length)
 }
 
-const drawerMainRef = ref()
-
-const filterOption = ref<any[]>([
-  {
-    type: 'select',
-    option: [],
-    field: 'ds_list',
-    title: t('ds.title'),
-    operate: 'in',
-    single: true,
-    property: { placeholder: t('common.empty') + t('ds.title') },
-  },
-])
-
-const state = reactive<any>({
-  conditions: [],
-  filterTexts: [],
-})
-
-const searchCondition = (conditions: any) => {
-  state.conditions = conditions
+const applyColumnFilter = () => {
   pageInfo.currentPage = 1
   cancelDelete()
-  fillFilterText()
   search()
-  drawerMainClose()
 }
-const clearFilter = (params?: number) => {
-  let index = params ? params : 0
-  if (isNaN(index)) {
-    state.filterTexts = []
-  } else {
-    state.filterTexts.splice(index, 1)
-  }
-  drawerMainRef.value.clearFilter(index)
-}
-const drawerMainOpen = async () => {
-  drawerMainRef.value.init()
-}
-
-const drawerMainClose = () => {
-  drawerMainRef.value.close()
-}
-
-const fillFilterText = () => {
-  const textArray = state.conditions?.length
-    ? convertFilterText(state.conditions, filterOption.value)
-    : []
-  state.filterTexts = [...textArray]
-  Object.assign(state.filterTexts, textArray)
-}
-
 const sortOrder = ref('')
 const configParams = () => {
   const params = new URLSearchParams()
   if (oldKeywords.value.trim()) params.set('keyword', oldKeywords.value.trim())
   if (sortOrder.value) params.set('sort', sortOrder.value)
-  for (const condition of state.conditions) {
-    for (const value of condition.value) params.append(condition.field, String(value))
-  }
+  if (healthFilter.value) params.set('health', healthFilter.value)
+  if (enabledFilter.value) params.set('enabled', enabledFilter.value)
+  if (sourceFilter.value) params.append('ds_list', sourceFilter.value)
   return params
 }
 
 let searchGeneration = 0
-const search = () => {
-  if (oldKeywords.value !== keywords.value) {
-    pageInfo.currentPage = 1
-    cancelDelete()
-    oldKeywords.value = keywords.value
-  }
+const loadReports = () => {
   const version = ++searchGeneration
   searchLoading.value = true
   reportExamplesApi
@@ -304,6 +290,14 @@ const search = () => {
     .finally(() => {
       if (version === searchGeneration) searchLoading.value = false
     })
+}
+const search = () => {
+  if (oldKeywords.value !== keywords.value) {
+    pageInfo.currentPage = 1
+    cancelDelete()
+    oldKeywords.value = keywords.value
+  }
+  loadReports()
 }
 const searchFromInput = (event: KeyboardEvent) => {
   if (!event.isComposing) search()
@@ -413,6 +407,13 @@ const onRowFormClose = () => {
             </el-icon>
           </template>
         </el-input>
+        <el-button
+          secondary :icon="Refresh" :loading="checkingFiltered"
+          :disabled="searchLoading || !!checkingReport || !pageInfo.total"
+          @click="checkFilteredDependencies"
+        >
+          {{ t('mes_reports.check_filtered') }}
+        </el-button>
         <el-button secondary @click="exportExcel">
           <template #icon>
             <icon_export_outlined />
@@ -425,12 +426,6 @@ const onRowFormClose = () => {
           :template-name="`${t('mes_reports.title')}.xlsx`"
           @upload-finished="search"
         />
-        <el-button class="no-margin" secondary @click="drawerMainOpen">
-          <template #icon>
-            <iconFilter></iconFilter>
-          </template>
-          {{ $t('user.filter') }}
-        </el-button>
         <el-button class="no-margin" type="primary" @click="editHandler(null)">
           <template #icon>
             <icon_add_outlined></icon_add_outlined>
@@ -444,11 +439,6 @@ const onRowFormClose = () => {
       class="table-content"
       :class="multipleSelectionAll?.length ? 'show-pagination_height' : ''"
     >
-      <filter-text
-        :total="pageInfo.total"
-        :filter-texts="state.filterTexts"
-        @clear-filter="clearFilter"
-      />
       <div class="preview-or-schema">
         <el-table
           ref="multipleTableRef"
@@ -474,8 +464,25 @@ const onRowFormClose = () => {
               </div>
             </template>
           </el-table-column>
-          <el-table-column prop="datasource_name" :label="$t('ds.title')" min-width="180" />
+          <el-table-column prop="datasource_name" :label="$t('ds.title')" min-width="180">
+            <template #header>
+              <ReportColumnFilter
+                :model-value="sourceFilter" :label="t('ds.title')"
+                :filter-label="t('mes_reports.filter_source')" :all-label="t('mes_reports.all_sources')"
+                :options="options.map(item => ({ value: item.id, label: item.name }))"
+                @update:model-value="value => { sourceFilter = value; applyColumnFilter() }"
+              />
+            </template>
+          </el-table-column>
           <el-table-column :label="t('ds.status')" width="100">
+            <template #header>
+              <ReportColumnFilter
+                :model-value="enabledFilter" :label="t('ds.status')"
+                :filter-label="t('mes_reports.filter_enabled')" :all-label="t('mes_reports.all_statuses')"
+                :options="enabledOptions"
+                @update:model-value="value => { enabledFilter = value; applyColumnFilter() }"
+              />
+            </template>
             <template #default="scope">
               <div style="display: flex; align-items: center" @click.stop>
                 <el-switch
@@ -484,6 +491,42 @@ const onRowFormClose = () => {
                   size="small"
                   @change="(val: any) => changeStatus(scope.row.id, val)"
                 />
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column
+            :label="t('schema_health.dependency')" width="185"
+          >
+            <template #header>
+              <ReportColumnFilter
+                :model-value="healthFilter" :label="t('schema_health.dependency')"
+                :filter-label="t('mes_reports.filter_dependency')" :all-label="t('schema_health.all_dependencies')"
+                :options="healthOptions"
+                @update:model-value="value => { healthFilter = value; applyColumnFilter() }"
+              />
+            </template>
+            <template #default="{ row }">
+              <div class="report-health-actions" @click.stop>
+                <el-tooltip :content="t('schema_health.check_report')" placement="top">
+                  <button
+                    type="button" class="action-btn health-refresh"
+                    :aria-label="t('schema_health.check_report')"
+                    :disabled="checkingFiltered || !!checkingReport"
+                    :aria-busy="checkingReport === row.id"
+                    @click.stop="checkDependencies(row.id)"
+                  ><el-icon size="16" :class="{ 'is-loading': checkingReport === row.id }"><Refresh /></el-icon></button>
+                </el-tooltip>
+                <el-popover trigger="click" width="360" placement="bottom-start">
+                  <template #reference>
+                    <el-button link><SchemaHealthText :result="row.health" /></el-button>
+                  </template>
+                  <p v-if="row.health?.checked_at">{{ new Date(row.health.checked_at).toLocaleString() }}</p>
+                  <div v-for="(issue, index) in row.health?.issues" :key="index">
+                    <strong v-if="issue.table">{{ issue.table }} · </strong>{{ t('schema_health.' + issue.code) }}
+                    <span v-if="issue.part"> · {{ t(issue.part === 'REPORT_SQL' ? 'mes_reports.main_sql' : 'mes_reports.detail_sql') }}</span>
+                  </div>
+                  <p v-if="row.health?.status === 'abnormal'">{{ t('schema_health.review_enabled') }}</p>
+                </el-popover>
               </div>
             </template>
           </el-table-column>
@@ -631,6 +674,9 @@ const onRowFormClose = () => {
       <el-form-item :label="t('mes_reports.ai_description')">
         <el-input v-model="pageForm.AI_DESCRIPTION" type="textarea" />
       </el-form-item>
+      <el-form-item :label="t('schema_health.related_tables')">
+        <el-input v-model="pageForm.MAPPED_TABLES" type="textarea" />
+      </el-form-item>
       <el-form-item :label="t('ds.status')">
         <el-switch v-model="pageForm.enabled" />
       </el-form-item>
@@ -686,11 +732,6 @@ const onRowFormClose = () => {
       </el-form-item>
     </el-form>
   </el-drawer>
-  <drawer-main
-    ref="drawerMainRef"
-    :filter-options="filterOption"
-    @trigger-filter="searchCondition"
-  />
 </template>
 
 <style lang="less" scoped>
@@ -699,6 +740,25 @@ const onRowFormClose = () => {
 }
 .report-number { color: var(--ed-text-color-secondary); }
 .sql-text { white-space: pre-wrap; }
+.report-health-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.health-refresh {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ed-text-color-secondary);
+  cursor: pointer;
+}
+.health-refresh:hover:not(:disabled) { background: var(--ed-fill-color-darker); }
+.health-refresh:disabled { opacity: 0.55; cursor: default; }
 .training {
   height: 100%;
   position: relative;

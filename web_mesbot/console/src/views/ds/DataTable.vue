@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { ref, computed, onMounted, reactive } from 'vue'
-import { datasourceApi } from '@/api/datasource'
+import { datasourceApi, type StructureStatus } from '@/api/datasource'
+import SchemaHealthText from '@/components/SchemaHealthText.vue'
 import icon_right_outlined from '@/assets/svg/icon_right_outlined.svg'
 import icon_form_outlined from '@/assets/svg/icon_form_outlined.svg'
 import icon_import_outlined from '@/assets/svg/icon_import_outlined.svg'
@@ -62,12 +63,23 @@ const loading = ref(false)
 const initLoading = ref(false)
 const activeRelationship = ref(false)
 const keywords = ref('')
-const tableListWithSearch = computed(() => {
-  if (!keywords.value) return tableList.value
-  return tableList.value.filter((ele) =>
-    ele.table_name.toLowerCase().includes(keywords.value.toLowerCase())
-  )
-})
+const structure = ref<StructureStatus>({ tables: {} })
+const tableHealthFilter = ref('')
+const fieldHealthFilter = ref('')
+const checkingStructure = ref(false)
+const healthOptions = ['normal', 'abnormal', 'pending']
+const tableListWithSearch = computed(() => tableList.value.filter((ele) =>
+  ele.table_name.toLowerCase().includes(keywords.value.toLowerCase()) &&
+  (!tableHealthFilter.value || (structure.value.tables[ele.id]?.status || 'pending') === tableHealthFilter.value)
+))
+const checkStructure = async (tableId?: string | number) => {
+  checkingStructure.value = true
+  try {
+    structure.value = await datasourceApi.inspectStructure(props.info.id, tableId)
+  } finally {
+    checkingStructure.value = false
+  }
+}
 const total = ref(1000)
 const showNum = ref(100)
 const currentTable = ref<any>({})
@@ -112,12 +124,14 @@ const fieldListComputed = computed(() => {
 
 const fieldListTotalComputed = computed(() => {
   return fieldList.value.filter((ele: any) =>
-    ele.field_name.toLowerCase().includes(fieldName.value.toLowerCase())
+    ele.field_name.toLowerCase().includes(fieldName.value.toLowerCase()) &&
+    (!fieldHealthFilter.value || (structure.value.tables[currentTable.value.id]?.fields[ele.id]?.status || 'pending') === fieldHealthFilter.value)
   )
 })
 
 const init = (reset = false) => {
   initLoading.value = true
+  datasourceApi.structureStatus(props.info.id).then((result) => { structure.value = result })
   datasourceApi.getDs(props.info.id).then((res) => {
     ds.value = res
     fieldList.value = []
@@ -418,6 +432,18 @@ const btnSelectClick = (val: any) => {
           </template>
         </el-input>
 
+        <div style="display: flex; gap: 4px; margin: 8px 0">
+          <el-select
+            v-model="tableHealthFilter" :aria-label="t('schema_health.structure')"
+            :placeholder="t('schema_health.all_structures')" style="width: 112px"
+          >
+            <el-option :label="t('schema_health.all_structures')" value="" />
+            <el-option v-for="code in healthOptions" :key="code" :label="t('schema_health.' + code)" :value="code" />
+          </el-select>
+          <el-button secondary :loading="checkingStructure" @click="checkStructure()">
+            {{ t('schema_health.check_all') }}
+          </el-button>
+        </div>
         <div v-loading="initLoading" class="list-content">
           <el-scrollbar v-if="tableListWithSearch.length">
             <div
@@ -429,7 +455,7 @@ const btnSelectClick = (val: any) => {
                 currentTable.table_name === ele.table_name && 'isActive',
                 tableName.includes(ele.id) && activeRelationship && 'disabled-table',
               ]"
-              :title="ele.table_name"
+              :title="`${ele.table_name} · ${t('schema_health.' + (structure.tables[ele.id]?.code || 'pending'))}`"
               @dragstart="($event: any) => singleDragStartD($event, ele)"
               @dragend="singleDragEnd"
               @click="clickTable(ele)"
@@ -437,11 +463,11 @@ const btnSelectClick = (val: any) => {
               <el-icon size="16">
                 <icon_form_outlined></icon_form_outlined>
               </el-icon>
-              <span class="name">{{ ele.table_name }}</span>
+              <span class="name" :class="structure.tables[ele.id]?.status || 'pending'">{{ ele.table_name }}</span>
             </div>
           </el-scrollbar>
           <EmptyBackground
-            v-if="!!keywords && !tableListWithSearch.length"
+            v-if="(!!keywords || !!tableHealthFilter) && !tableListWithSearch.length"
             :description="$t('datasource.relevant_content_found')"
             img-type="tree"
             style="width: 100%"
@@ -503,6 +529,12 @@ const btnSelectClick = (val: any) => {
               />
 
               {{ currentTable.checked ? t('user.disable') : t('user.enable') }}
+              <span style="margin: 0 8px" :title="structure.checked_at ? new Date(structure.checked_at).toLocaleString() : ''">
+                <SchemaHealthText :result="structure.tables[currentTable.id]" />
+              </span>
+              <el-button secondary :disabled="checkingStructure" @click="checkStructure(currentTable.id)">
+                {{ t('schema_health.check_table') }}
+              </el-button>
             </div>
           </div>
           <div class="notes">
@@ -545,6 +577,15 @@ const btnSelectClick = (val: any) => {
               clearable
               @input="fieldNameSearch"
             />
+            <el-select
+              v-model="fieldHealthFilter" :aria-label="t('schema_health.structure')"
+              :placeholder="t('schema_health.all_structures')"
+              style="width: 132px; margin-left: 8px"
+              @change="fieldNameSearch"
+            >
+              <el-option :label="t('schema_health.all_structures')" value="" />
+              <el-option v-for="code in healthOptions" :key="code" :label="t('schema_health.' + code)" :value="code" />
+            </el-select>
             <el-button
               v-if="ds.type !== 'excel'"
               :icon="Refresh"
@@ -609,6 +650,11 @@ const btnSelectClick = (val: any) => {
                         @change="changeStatus(scope.row)"
                       />
                     </div>
+                  </template>
+                </el-table-column>
+                <el-table-column :label="t('schema_health.structure')" width="150">
+                  <template #default="{ row }">
+                    <SchemaHealthText :result="structure.tables[currentTable.id]?.fields[row.id]" />
                   </template>
                 </el-table-column>
               </el-table>
@@ -840,6 +886,9 @@ const btnSelectClick = (val: any) => {
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
+            &.normal { color: #087b61; }
+            &.abnormal { color: #b42318; }
+            &.pending { color: var(--ed-text-color-primary, #181818); }
           }
           &:hover {
             background: #1f23291a;

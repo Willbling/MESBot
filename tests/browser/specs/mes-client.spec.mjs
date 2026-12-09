@@ -43,7 +43,8 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
           {type:'execution-step',id:'2',record_id:'902',operate:'GENERATE_SQL',phase:'delta',reasoning:'核对工单字段'},
           {type:'execution-step',id:'2',record_id:'902',operate:'GENERATE_SQL',phase:'done'},{type:'sql',content:'SELECT 7 AS qty'},
           {type:'sql-data'},{type:'chart',content:JSON.stringify({axis:{x:{value:'line'},y:{value:'qty'}}})},{type:'finish'}]
-        : [{type:'error',content:'测试模型不可用'}]
+        : [{type:'error',content:JSON.stringify({message:'ORA-00937: not a single-group group function',
+          analysis:'查询混用了聚合函数和未分组的表达式。',advice:'请按工单号和月份分组。'})}]
       return route.fulfill({contentType:'text/event-stream',body:events.map(e=>'data:'+JSON.stringify(e)+'\n\n').join('')})
     }
     if (path === '/chat/record/902/log') return reply({steps:[{operate:'GENERATE_SQL', finish_time:'now',
@@ -89,9 +90,12 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
   await page.getByText(/数值对比/).click()
   await expect(page.locator('.bar')).toHaveCount(1)
   await page.getByLabel('本轮模型').selectOption('')
+  await page.emulateMedia({colorScheme:'light'})
   await page.getByLabel('问题',{exact:true}).fill('继续查询')
   await page.getByLabel('问题',{exact:true}).press('Control+Enter')
-  await expect(page.getByText('测试模型不可用')).toBeVisible()
+  await expect(page.getByText('ORA-00937: not a single-group group function')).toHaveClass('error')
+  await expect(page.getByText(/原因分析.*查询混用了聚合函数/)).toHaveCSS('color', 'rgb(24, 24, 24)')
+  await expect(page.getByText(/处理建议.*请按工单号和月份分组/)).toBeVisible()
   expect(payloads).toEqual([
     {chat_id:'901',trace_steps:true,question:'查询测试产线',custom_model:'30'},
     {chat_id:'901',trace_steps:true,question:'继续查询'},
@@ -204,9 +208,12 @@ test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', 
   }))
   let uploaded = 0
   let sample = {id:'1',datasource:'42',datasource_name:'测试数据源',REPORT_NAME:'过站维修统计',
-    REPORT_ID:'100001', enabled:false, REPORT_SQL:'SELECT 1', DETAIL_SQL:'SELECT 2'}
+    REPORT_ID:'100001', enabled:false, REPORT_SQL:'SELECT 1', DETAIL_SQL:'SELECT 2',
+    health:{status:'abnormal',code:'missing_table',issues:[{code:'missing_table',part:'DETAIL_SQL',table:'SAJET.T_DETAIL'}]}}
   let saves = 0
   let failOnce = true
+  const inspections = []
+  const filteredInspections = []
   await page.route('**/api/v1/**', async route => {
     const url = new URL(route.request().url())
     const path = url.pathname.split('/api/v1')[1]
@@ -226,6 +233,14 @@ test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', 
     if(path === '/mes/reports/template') return route.fulfill({
       contentType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',body:'template'
     })
+    if (path === '/mes/reports/1/checkDependencies') {
+      inspections.push(path)
+      data = {...sample.health, checked_at:'2026-12-09T08:36:30Z'}
+    }
+    if (path === '/mes/reports/checkDependencies') {
+      filteredInspections.push(Object.fromEntries(url.searchParams))
+      data = {count:1}
+    }
     if(path === '/mes/reports') {
       if (route.request().method() === 'PUT') {
         const body = route.request().postDataJSON()
@@ -235,7 +250,12 @@ test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', 
       }
     }
     if(path.startsWith('/mes/reports/page/')) {
-      const dataRows = uploaded && !url.searchParams.get('keyword') ? [sample] : []
+      const health = url.searchParams.get('health')
+      const enabled = url.searchParams.get('enabled')
+      const source = url.searchParams.get('ds_list')
+      const dataRows = uploaded && !url.searchParams.get('keyword') && (!health || health === sample.health.status)
+        && (!enabled || enabled === String(sample.enabled)) && (!source || source === sample.datasource)
+        ? [sample] : []
       data={current_page:1,total_count:dataRows.length,data:dataRows}
     }
     await route.fulfill({json:{code:0,data}})
@@ -267,11 +287,35 @@ test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', 
   const row = frame.getByRole('row').filter({hasText:sample.REPORT_NAME})
   await expect(row).toBeVisible()
   await expect(row.getByRole('switch')).toHaveAttribute('aria-checked','false')
+  await expect(row.getByText('表不可访问或未找到',{exact:true})).toHaveCSS('color', 'rgb(180, 35, 24)')
+  await row.getByRole('button',{name:'检测此报表',exact:true}).click()
+  await expect.poll(() => inspections).toEqual(['/mes/reports/1/checkDependencies'])
+  await row.getByRole('button',{name:'表不可访问或未找到'}).click()
+  await expect(frame.getByText('SAJET.T_DETAIL', {exact:false})).toBeVisible()
+  const healthFilter = frame.getByRole('button', {name:'筛选依赖检测'})
+  await healthFilter.click()
+  await frame.getByRole('menuitem', {name:'正常', exact:true}).click()
+  await expect(row).toHaveCount(0)
+  await healthFilter.click()
+  await frame.getByRole('menuitem', {name:'异常', exact:true}).click()
+  await expect(row).toBeVisible()
+  const enabledFilter = frame.getByRole('button',{name:'筛选状态',exact:true})
+  await enabledFilter.click()
+  await frame.getByRole('menuitem',{name:'已启用',exact:true}).click()
+  await expect(row).toHaveCount(0)
+  await enabledFilter.click()
+  await frame.getByRole('menuitem',{name:'已关闭',exact:true}).click()
+  await frame.getByRole('button',{name:'筛选数据源',exact:true}).click()
+  await frame.getByRole('menuitem',{name:'测试数据源',exact:true}).click()
+  await frame.getByRole('button',{name:'检测所有报表',exact:true}).click()
+  await expect.poll(() => filteredInspections).toEqual([{health:'abnormal',enabled:'false',ds_list:'42'}])
+  await expect(frame.getByText('已处理 1 条匹配报表',{exact:true})).toBeVisible()
   expect(uploaded).toBe(1)
   await row.getByRole('button',{name:'编辑',exact:true}).click()
   const editor = frame.getByRole('dialog',{name:'编辑报表示例'})
   await expect(editor.getByLabel('主查询 SQL',{exact:true})).toHaveValue('SELECT 1')
   await expect(editor.getByLabel('明细查询 SQL',{exact:true})).toHaveValue('SELECT 2')
+  await editor.getByLabel('涉及的数据表',{exact:true}).fill('SAJET.T_DETAIL')
   await editor.getByLabel('报表名称',{exact:true}).fill('修改过的名称')
   await editor.getByRole('button',{name:'保存',exact:true}).click()
   await expect(frame.getByText('修改过的名称',{exact:true})).toBeVisible()
@@ -279,4 +323,62 @@ test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', 
   await frame.getByPlaceholder('搜索名称、编号或描述').fill('没有的报表')
   await frame.getByPlaceholder('搜索名称、编号或描述').press('Enter')
   await expect(frame.getByText('修改过的名称',{exact:true})).toHaveCount(0)
+})
+
+test('数据源检测按表和字段显示可筛选的结构状态', async ({page}) => {
+  await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
+  await page.route('**/xpack_static/license-generator.umd.js*', route => route.fulfill({
+    contentType:'application/javascript',
+    body:'window.LicenseGenerator={init:async()=>{},generateRouters:()=>{},getLicense:()=>({}),generate:()=>""}'
+  }))
+  const source = {id:'42',name:'检测数据源',type:'oracle',type_name:'Oracle',num:2}
+  let checkedTable
+  await page.route('**/api/v1/**', route => {
+    const url = new URL(route.request().url())
+    const path = url.pathname.split('/api/v1')[1]
+    let data = []
+    if (path === '/user/info') data = {id:1,account:'admin',oid:1,language:'zh-CN',weight:2}
+    if (path === '/datasource/list') data = [source]
+    if (path === '/datasource/get/42') data = source
+    if (path === '/datasource/tableList/42') data = [
+      {id:'100',ds_id:'42',table_name:'REPAIR',checked:true},
+      {id:'101',ds_id:'42',table_name:'PROCESS',checked:true},
+    ]
+    if (path === '/datasource/fieldList/42/100') data = [
+      {id:'200',field_name:'ID',field_type:'NUMBER',checked:true},
+      {id:'201',field_name:'REPAIR_TIME',field_type:'DATE',checked:true},
+    ]
+    if (path === '/datasource/previewData/42') data = {data:[]}
+    if (path === '/mes/datasource/42/structureStatus') {
+      if (route.request().method() === 'POST') checkedTable = url.searchParams.get('table_id')
+      data = {tables: checkedTable ? {
+        100:{status:'abnormal',code:'field_issue',fields:{
+          200:{status:'normal',code:'normal'},201:{status:'abnormal',code:'missing_field'},
+        }},
+      } : {}}
+    }
+    return route.fulfill({json:{code:0,data}})
+  })
+  await page.goto('/')
+  await page.locator('#ds-tab').click()
+  const frame = page.frameLocator('#admin-frame')
+  await frame.getByText(source.name,{exact:true}).click()
+  await frame.locator('.side-list').getByText('REPAIR',{exact:true}).click()
+  const tableName = frame.locator('.side-list').getByText('REPAIR',{exact:true})
+  await expect(tableName).toHaveClass(/pending/)
+  await frame.getByRole('button',{name:'检测此表',exact:true}).click()
+  await expect(frame.getByText('字段缺失',{exact:true})).toHaveCSS('color','rgb(180, 35, 24)')
+  await expect(tableName).toHaveCSS('color','rgb(180, 35, 24)')
+  await expect(frame.locator('.side-list').getByText('字段结构异常',{exact:true})).toHaveCount(0)
+  expect(checkedTable).toBe('100')
+  await expect(frame.locator('.info-table').getByText('正常',{exact:true})).toHaveCSS('color','rgb(8, 123, 97)')
+  await frame.locator('.side-list').getByRole('combobox',{name:'结构检测'}).press('ArrowDown')
+  await frame.getByRole('option',{name:'异常',exact:true}).click()
+  await expect(frame.locator('.side-list').getByText('PROCESS',{exact:true})).toHaveCount(0)
+  const fieldFilter = frame.locator('.info-table').getByRole('combobox',{name:'结构检测'})
+  await fieldFilter.press('ArrowDown')
+  const fieldOptions = frame.locator('#' + await fieldFilter.getAttribute('aria-controls'))
+  await fieldOptions.getByRole('option',{name:'异常',exact:true}).click()
+  await expect(frame.getByRole('cell',{name:'ID',exact:true})).toHaveCount(0)
+  await expect(frame.getByRole('cell',{name:'REPAIR_TIME',exact:true})).toBeVisible()
 })

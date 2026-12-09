@@ -10,6 +10,7 @@ from sqlmodel import Session, create_engine
 
 from apps.chat.curd.chat import delete_chat_with_user, get_chat_with_records, get_chat_log_history, list_generate_sql_logs
 from apps.chat.models.chat_model import Chat, ChatRecord, ChatLog, ChatFinishStep, OperationEnum
+from apps.datasource.models.datasource import CoreTable
 from common.error import SingleMessageError
 from api_mesbot.workflow import MESQuestionService, PENDING
 
@@ -21,7 +22,7 @@ class RecoveryTests(unittest.TestCase):
         compiler = db.dialect.type_compiler_instance
         compiler.visit_JSONB = lambda *args, **kwargs: "JSON"
         compiler.visit_BIGINT = lambda *args, **kwargs: "INTEGER"
-        for table in (Chat, ChatRecord, ChatLog):
+        for table in (Chat, ChatRecord, ChatLog, CoreTable):
             table.__table__.create(db)
         session = self.session = Session(db)
         self.addCleanup(session.close)
@@ -88,8 +89,23 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(self.session.execute(select(cls)).all(), [])
 
     def test_corrected_sql_still_checks_allowed_tables(self):
-        with self.assertRaisesRegex(SingleMessageError, "unauthorized tables"):
+        with patch("api_mesbot.workflow.get_table_obj_by_ds", return_value=[]), \
+                self.assertRaisesRegex(SingleMessageError, "unauthorized tables"):
             self.run_attempts("SELECT N FROM PRIVATE_DATA", "ORA-00933: syntax error")
+
+    def test_available_table_can_be_added_but_other_schema_cannot(self):
+        service = self.service
+        candidate = SimpleNamespace(schema="SAJET", table=SimpleNamespace(table_name="SYS_PROCESS"),
+                                    fields=[SimpleNamespace(field_name="PROCESS_ID")])
+        service.recovered_schemas = {}
+        with patch("api_mesbot.workflow.get_table_obj_by_ds", return_value=[candidate]), \
+                patch("api_mesbot.workflow.snapshot_for", return_value={"names": ["SYS_PROCESS"]}), \
+                patch("api_mesbot.workflow.get_table_schema", return_value=("authorized", ["T", "SYS_PROCESS"])):
+            service.candidate_sql = "SELECT PROCESS_ID FROM OTHER.SYS_PROCESS"
+            self.assertIsNone(service.rejected_table_evidence(self.session, {"SYS_PROCESS"}))
+            service.candidate_sql = "SELECT PROCESS_ID FROM SAJET.SYS_PROCESS"
+            self.assertIn("SYS_PROCESS", service.rejected_table_evidence(self.session, {"SYS_PROCESS"}))
+            self.assertEqual(service.table_name_list, ["T", "SYS_PROCESS"])
 
     def test_missing_field_requests_clarification(self):
         with patch.object(self.service, "schema_evidence", return_value=None) as evidence:
@@ -98,8 +114,36 @@ class RecoveryTests(unittest.TestCase):
             evidence.assert_called_once_with(self.session, "BAD")
 
     def test_database_permission_error_ends_immediately(self):
-        with self.assertRaisesRegex(SingleMessageError, "ORA-01031"):
+        with patch.object(self.service, "diagnose_unknown") as model, \
+                self.assertRaisesRegex(SingleMessageError, "ORA-01031"):
             self.run_attempts("", "ORA-01031: insufficient privileges")
+        model.assert_not_called()
+
+    def test_oracle_missing_group_by_uses_rule_and_retries(self):
+        with patch.object(self.service, "diagnose_unknown") as model:
+            ran = self.run_attempts("SELECT N FROM T", "ORA-00937: not a single-group group function")
+        self.assertEqual(len(ran), 2)
+        model.assert_not_called()
+        self.assertIn("再对结果限行", self.service.sql_message[-1].content)
+
+    def test_unknown_database_error_allows_one_model_diagnosis(self):
+        with patch.object(self.service, "diagnose_unknown",
+                          return_value=("revise_sql", "结构有误", "核对表达式")) as model:
+            ran = self.run_attempts("SELECT N FROM T", "ORA-00920: invalid relational operator")
+        self.assertEqual(len(ran), 2)
+        model.assert_called_once_with("ORA-00920: invalid relational operator")
+
+    def test_model_stop_exposes_raw_error_and_explanation(self):
+        import json
+
+        with patch.object(self.service, "diagnose_unknown",
+                          return_value=("stop", "需要检查运算符", "请检查表达式")):
+            with self.assertRaises(SingleMessageError) as caught:
+                self.run_attempts("", "ORA-00920: invalid relational operator")
+        result = json.loads(self.service.format_task_error(caught.exception, str(caught.exception)))
+        self.assertEqual(result["message"], "ORA-00920: invalid relational operator")
+        self.assertEqual(result["analysis"], "需要检查运算符")
+        self.assertEqual(result["advice"], "请检查表达式")
 
     def test_field_recovery_uses_authorized_schema_and_updates_attempt(self):
         column = SimpleNamespace(field_name="BAD")

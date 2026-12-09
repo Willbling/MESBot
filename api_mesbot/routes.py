@@ -2,17 +2,42 @@
 import asyncio
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
+from sqlalchemy import select
+from apps.datasource.models.datasource import CoreDatasource
 
 from apps.chat.api.chat import question_answer_inner
 from apps.chat.models.chat_model import ChatQuestion, PageQuestion
 from .workflow import MESQuestionService
 from apps.system.schemas.permission import SqlbotPermission, require_permissions
-from common.core.deps import CurrentAssistant, CurrentUser, SessionDep
+from common.core.deps import CurrentAssistant, CurrentUser, SessionDep, Trans
 
 from .report_routes import router as report_router
+from .schema_health import inspect_schema, structure_status
 
 router = APIRouter(tags=["MESBot"])
 router.include_router(report_router)
+
+manage_structure = SqlbotPermission(role=["ws_admin"], type="ds", keyExpression="ds_id")
+
+
+@router.get("/mes/datasource/{ds_id}/structureStatus")
+@require_permissions(permission=manage_structure)
+async def datasource_structure_status(session: SessionDep, current_user: CurrentUser, trans: Trans, ds_id: int):
+    ds = session.scalar(select(CoreDatasource).where(CoreDatasource.id == ds_id,
+                                                    CoreDatasource.oid == current_user.oid))
+    if ds is None:
+        raise HTTPException(404, trans("i18n_mes_reports.missing"))
+    return structure_status(session, ds)
+
+
+@router.post("/mes/datasource/{ds_id}/structureStatus")
+@require_permissions(permission=manage_structure)
+async def check_datasource_structure(current_user: CurrentUser, trans: Trans, ds_id: int,
+                                     table_id: int | None = None, catalogue_only: bool = False):
+    result = await asyncio.to_thread(inspect_schema, ds_id, current_user.oid, table_id, catalogue_only)
+    if result is None:
+        raise HTTPException(404, trans("i18n_mes_reports.missing"))
+    return result
 
 
 @router.post("/mes/chat/question")

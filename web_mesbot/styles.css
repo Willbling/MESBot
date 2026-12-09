@@ -196,6 +196,13 @@ small,
 }
 #login-error,
 #notice,
+.error-explanation {
+  color: #181818;
+  white-space: pre-wrap;
+}
+:root[data-mode='dark'] .error-explanation {
+  color: var(--ink);
+}
 .error {
   color: var(--error);
   font-size: 0.85rem;

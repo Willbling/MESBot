@@ -95,7 +95,17 @@ def extract_tables_from_sql(sql: str, ds_type: str = None) -> set:
     return tables
 
 
+class CandidateTablesError(SingleMessageError):
+    def __init__(self, rejected, allowed):
+        self.rejected = rejected
+        super().__init__(f"SQL contains unauthorized tables: {', '.join(sorted(rejected))}. "
+                         f"Allowed tables: {', '.join(sorted(allowed))}")
+
+
 class LLMService:
+    def format_task_error(self, error, message):
+        return message
+
     ds: CoreDatasource
     chat_question: ChatQuestion
     oid: int
@@ -550,6 +560,7 @@ class LLMService:
                                                                       log=self.current_logs[
                                                                           OperationEnum.FILTER_SQL_EXAMPLE],
                                                                       full_message=example_list)
+        return example_list
 
     def prepare_keywords(self, _session: Session, oid: int, ds_id: int | None):
         """Prepare and persist scoped keywords for both datasource paths."""
@@ -1591,10 +1602,7 @@ class LLMService:
         allowed_tables = set(self.table_name_list)
         unauthorized_tables = actual_tables - allowed_tables
         if unauthorized_tables and not settings.SQLBOT_SKIP_TABLE_CHECK:
-            raise SingleMessageError(
-                f"SQL contains unauthorized tables: {', '.join(unauthorized_tables)}. "
-                f"Allowed tables: {', '.join(allowed_tables)}"
-            )
+            raise CandidateTablesError(unauthorized_tables, allowed_tables)
 
         if ((not self.current_assistant or is_page_embedded) and is_normal_user(
                 self.current_user)) or use_dynamic_ds:
@@ -1864,6 +1872,7 @@ class LLMService:
                     {'message': 'Execute SQL Failed', 'traceback': str(e), 'type': 'exec-sql-err'}).decode()
             else:
                 error_msg = orjson.dumps({'message': str(e), 'traceback': traceback.format_exc(limit=1)}).decode()
+            error_msg = self.format_task_error(e, error_msg)
             if _session:
                 self.save_error(session=_session, message=error_msg)
                 if self.trace_steps is True and self.active_trace_log is not None:

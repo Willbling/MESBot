@@ -11,11 +11,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import defer
 
 from apps.data_training.models.report_example import ReportExample
-from apps.datasource.models.datasource import CoreDatasource
+from apps.datasource.models.datasource import CoreDatasource, CoreTable
 from apps.system.schemas.permission import SqlbotPermission, require_permissions
 from common.core.deps import SessionDep, CurrentUser, Trans
 from common.utils.embedding_threads import fill_report_embeddings
 from .report_catalog import COLUMNS, DATASOURCE_COLUMN, export_reports, read_reports, report_template, search_text
+from .schema_health import (datasource_schema, inspect_schema, report_dependencies, report_health,
+                            report_status_context, table_key)
 
 router = APIRouter(prefix="/mes/reports")
 manage = SqlbotPermission(role=["ws_admin"], type="ds", keyExpression="ds_id")
@@ -39,13 +41,15 @@ def workspace_reports(oid):
     )
 
 
-def filtered_reports(oid, keyword, ds_list):
+def filtered_reports(oid, keyword, ds_list, enabled=None):
     query = workspace_reports(oid)
     if keyword and (text := keyword.strip()):
         query = query.where(or_(ReportExample.report_id.icontains(text, autoescape=True),
                                 ReportExample.search_text.icontains(text, autoescape=True)))
     if ds_list:
         query = query.where(ReportExample.datasource.in_(ds_list))
+    if enabled is not None:
+        query = query.where(ReportExample.enabled.is_(enabled))
     return query
 
 
@@ -54,22 +58,43 @@ def report_result(row, name):
                 enabled=row.enabled, MESBOT_ENABLED="Y" if row.enabled else "N")
 
 
+def results_with_health(session, rows):
+    sources = {}
+    for row, name in rows:
+        if row.datasource not in sources:
+            ds = session.get(CoreDatasource, row.datasource)
+            sources[row.datasource] = report_status_context(session, ds)
+        yield dict(report_result(row, name), health=report_health(row.payload, *sources[row.datasource]))
+
+
 @router.get("/page/{current_page}/{page_size}")
 @require_permissions(permission=manage_workspace)
 async def pager(session: SessionDep, current_user: CurrentUser, current_page: int, page_size: int,
                 keyword: str | None = None, ds_list: Annotated[list[int] | None, Query()] = None,
-                sort: str | None = None):
-    query = filtered_reports(current_user.oid, keyword, ds_list)
-    total = session.scalar(select(func.count()).select_from(query.with_only_columns(ReportExample.id).subquery()))
+                sort: str | None = None, health: str | None = None, enabled: bool | None = None):
+    query = filtered_reports(current_user.oid, keyword, ds_list, enabled)
     page_size = max(1, min(page_size, 100))
-    total_pages = (total + page_size - 1) // page_size
-    current_page = min(max(1, current_page), max(1, total_pages))
     if sort in ("ascending", "descending"):
         updated = ReportExample.payload["UPDATE_TIME"].as_string()
         query = query.order_by(updated.asc() if sort == "ascending" else updated.desc())
-    query = query.order_by(ReportExample.id.desc()).offset((current_page - 1) * page_size).limit(page_size)
+    query = query.order_by(ReportExample.id.desc())
+    matching = None
+    if health:
+        matching = [row for row in results_with_health(session, session.execute(query))
+                    if matches_health(row, health)]
+    total = (len(matching) if matching is not None else
+             session.scalar(select(func.count()).select_from(query.order_by(None).with_only_columns(ReportExample.id).subquery())))
+    total_pages = (total + page_size - 1) // page_size
+    current_page = min(max(1, current_page), max(1, total_pages))
+    start = (current_page - 1) * page_size
+    data = (matching[start:start + page_size] if matching is not None else
+            list(results_with_health(session, session.execute(query.offset(start).limit(page_size)))))
     return {"current_page": current_page, "page_size": page_size, "total_count": total,
-            "total_pages": total_pages, "data": [report_result(row, name) for row, name in session.execute(query)]}
+            "total_pages": total_pages, "data": data}
+
+
+def matches_health(row, health):
+    return row["health"]["status"] == health or any(issue["code"] == health for issue in row["health"]["issues"])
 
 
 def workbook_response(content):
@@ -89,14 +114,76 @@ async def template(current_user: CurrentUser):
     return workbook_response(await asyncio.to_thread(report_template))
 
 
+async def inspect_report_tables(session, ds, payloads, oid):
+    schema = datasource_schema(ds)
+    dependencies = {name for payload in payloads for name, _ in report_dependencies(payload, schema, ds.type)}
+    configured = session.execute(select(CoreTable.id, CoreTable.table_name)
+                                 .where(CoreTable.ds_id == ds.id, CoreTable.checked.is_(True)))
+    table_ids = [table_id for table_id, name in configured if table_key(name, schema, ds.type) in dependencies]
+    source_id = ds.id
+    # A catalogue lookup also records the source schema when all dependencies
+    # are absent or disabled. No unrelated columns are inspected.
+    if dependencies:
+        await asyncio.to_thread(inspect_schema, source_id, oid, table_ids=table_ids)
+
+
+@router.post("/{id}/checkDependencies")
+@require_permissions(permission=manage_workspace)
+async def check_dependencies(session: SessionDep, current_user: CurrentUser, trans: Trans, id: int):
+    row = session.scalar(workspace_reports(current_user.oid).where(ReportExample.id == id))
+    if row is None:
+        raise HTTPException(404, trans("i18n_mes_reports.missing"))
+    ds = session.get(CoreDatasource, row.datasource)
+    await inspect_report_tables(session, ds, [row.payload], current_user.oid)
+    return report_health(row.payload, *report_status_context(session, ds))
+
+
+@router.post("/datasource/{ds_id}/checkDependencies")
+@require_permissions(permission=manage)
+async def check_source_dependencies(session: SessionDep, current_user: CurrentUser, ds_id: int):
+    scoped(session, current_user, ds_id)
+    ds = session.get(CoreDatasource, ds_id)
+    payloads = session.scalars(select(ReportExample.payload).where(
+        ReportExample.oid == current_user.oid, ReportExample.datasource == ds_id)).all()
+    await inspect_report_tables(session, ds, payloads, current_user.oid)
+    return None
+
+
+@router.post("/checkDependencies")
+@require_permissions(permission=manage_workspace)
+async def check_filtered_dependencies(session: SessionDep, current_user: CurrentUser,
+                                      keyword: str | None = None,
+                                      ds_list: Annotated[list[int] | None, Query()] = None,
+                                      health: str | None = None, enabled: bool | None = None):
+    oid = current_user.oid
+    selected = session.execute(filtered_reports(oid, keyword, ds_list, enabled))
+    grouped = defaultdict(list)
+    if health:
+        for row in results_with_health(session, selected):
+            if matches_health(row, health):
+                grouped[int(row["datasource"])].append(row)
+    else:
+        for row, _ in selected:
+            grouped[row.datasource].append(row.payload)
+    for source_id, payloads in grouped.items():
+        ds = session.get(CoreDatasource, source_id)
+        if ds is not None and ds.oid == oid:
+            await inspect_report_tables(session, ds, payloads, oid)
+    return {"count": sum(len(payloads) for payloads in grouped.values())}
+
+
 @router.get("/export")
 @require_permissions(permission=manage_workspace)
 async def export_all(session: SessionDep, current_user: CurrentUser, keyword: str | None = None,
-                     ds_list: Annotated[list[int] | None, Query()] = None):
-    rows = [
-        dict(payload=row.payload, enabled=row.enabled, datasource_name=name)
-        for row, name in session.execute(filtered_reports(current_user.oid, keyword, ds_list).order_by(ReportExample.id.desc()))
-    ]
+                     ds_list: Annotated[list[int] | None, Query()] = None, health: str | None = None,
+                     enabled: bool | None = None):
+    selected = session.execute(filtered_reports(current_user.oid, keyword, ds_list, enabled)
+                               .order_by(ReportExample.id.desc()))
+    if health:
+        rows = [dict(payload=row, enabled=row["enabled"], datasource_name=row["datasource_name"])
+                for row in results_with_health(session, selected) if matches_health(row, health)]
+    else:
+        rows = [dict(payload=row.payload, enabled=row.enabled, datasource_name=name) for row, name in selected]
     return workbook_response(await asyncio.to_thread(export_reports, rows))
 
 
@@ -123,6 +210,9 @@ async def save_report(session: SessionDep, current_user: CurrentUser, trans: Tra
             raise HTTPException(404, trans("i18n_mes_reports.missing"))
         if row.search_text != text:
             row.embedding = None
+        for part in ("REPORT_SQL", "DETAIL_SQL"):
+            if row.payload.get(part) != payload[part]:
+                payload[part + "_TABLES"] = ""
         row.datasource, row.report_id = form.datasource, payload["REPORT_ID"]
         row.payload, row.enabled, row.search_text = payload, form.enabled, text
     try:

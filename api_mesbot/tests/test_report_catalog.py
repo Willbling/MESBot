@@ -63,8 +63,12 @@ class ReportTests(unittest.TestCase):
         data = export_reports(rows)
         user = SimpleNamespace(oid=9001, weight=1, isAdmin=False)
         with engine.connect() as connection, connection.begin() as tx:
-            connection.execute(text("CREATE TEMP TABLE core_datasource (id bigint primary key, oid bigint, name text) ON COMMIT DROP"))
-            connection.execute(text("INSERT INTO pg_temp.core_datasource VALUES (42,9001,'生产MES_Oracle_SAJET'),(43,9002,'other-workspace'),(44,9001,'other-source')"))
+            for table in ("core_datasource", "core_table", "core_field", "mes_schema_inspection"):
+                connection.execute(text(f"CREATE TEMP TABLE {table} ON COMMIT DROP AS SELECT * FROM public.{table} WITH NO DATA"))
+            connection.execute(text(
+                "INSERT INTO pg_temp.core_datasource (id, oid, name, type, configuration) "
+                "VALUES (42,9001,'生产MES_Oracle_SAJET','oracle','fixture'),"
+                "(43,9002,'other-workspace','oracle','fixture'),(44,9001,'other-source','oracle','fixture')"))
             connection.execute(text("CREATE TEMP TABLE mes_report_example (LIKE public.mes_report_example INCLUDING IDENTITY INCLUDING DEFAULTS, CONSTRAINT uq_mes_report_source UNIQUE(oid,datasource,report_id)) ON COMMIT DROP"))
             with Session(bind=connection, join_transaction_mode="create_savepoint") as session, patch("api_mesbot.report_routes.fill_report_embeddings"):
                 def load(preview):
@@ -111,6 +115,11 @@ class ReportTests(unittest.TestCase):
                     filtered = client.get("/mes/reports/page/1/1", params={"keyword": "维修", "ds_list": 44}).json()
                     self.assertEqual(filtered["total_count"], 1)
                     self.assertEqual(filtered["data"][0]["REPORT_ID"], "100003")
+                    self.assertEqual(filtered["data"][0]["health"]["status"], "pending")
+                    pending = client.get("/mes/reports/page/1/1", params={"ds_list": 44, "health": "pending"})
+                    self.assertEqual(pending.json()["total_count"], 1)
+                    normal = client.get("/mes/reports/page/1/1", params={"ds_list": 44, "health": "normal"})
+                    self.assertEqual(normal.json()["total_count"], 0)
                     denied = export_reports([
                         dict(payload=example("100004", "维修明细").payload, enabled=True, datasource_name="other-source"),
                         dict(payload=sample.payload, enabled=True, datasource_name="other-workspace"),
@@ -126,11 +135,39 @@ class ReportTests(unittest.TestCase):
                     self.assertEqual(client.put("/mes/reports", json=edit).status_code, 200)
                     self.assertEqual(client.get(f"/mes/reports/{row['id']}/enable/true").json(), True)
                     self.assertEqual(client.get(f"/mes/reports/{row['id']}/enable/false").json(), False)
+                    with patch("api_mesbot.report_routes.inspect_report_tables") as inspect:
+                        single = client.post(f"/mes/reports/{row['id']}/checkDependencies")
+                        self.assertEqual(single.json()["status"], "pending")
+                        self.assertEqual(inspect.await_args.args[2][0]["REPORT_ID"], "100003")
                     refreshed = read_reports(client.get("/mes/reports/export").content)
                     saved = next(item for item in refreshed if item["REPORT_ID"] == "100003")
                     self.assertEqual((saved["REPORT_NAME"], saved["MESBOT_ENABLED"]), ("维修报表", "N"))
                     self.assertEqual(client.request("DELETE", "/mes/reports", json=[row["id"], "99999"]).status_code, 404)
                     self.assertEqual(client.request("DELETE", "/mes/reports", json=[row["id"]]).json(), 1)
+                    cases = [
+                        ("120011", "维修明细", False, "other-source"),
+                        ("120012", "维修汇总", False, "other-source"),
+                        ("120013", "维修统计", True, "other-source"),
+                        ("120014", "产出统计", False, "other-source"),
+                        ("120015", "维修事件", False, "生产MES_Oracle_SAJET"),
+                    ]
+                    reports_to_check = [dict(payload=example(key, name, enabled).payload,
+                                             enabled=enabled, datasource_name=source)
+                                        for key, name, enabled, source in cases]
+                    self.assertEqual(submit(export_reports(reports_to_check)).status_code, 200)
+                    params = {"keyword": "维修", "ds_list": 44, "health": "pending", "enabled": "false"}
+                    first = client.get("/mes/reports/page/1/1", params=params).json()
+                    self.assertEqual((first["total_count"], len(first["data"])), (2, 1))
+                    with patch("api_mesbot.report_routes.inspect_report_tables") as inspect:
+                        batch = client.post("/mes/reports/checkDependencies", params=params)
+                        self.assertEqual(batch.json(), {"count": 2})
+                        inspect.assert_awaited_once()
+                        source, payloads = inspect.await_args.args[1:3]
+                        self.assertEqual(source.id, 44)
+                        self.assertEqual({item["REPORT_ID"] for item in payloads}, {"120011", "120012"})
+                        none = client.post("/mes/reports/checkDependencies", params=dict(params, ds_list=43))
+                        self.assertEqual(none.json(), {"count": 0})
+                        inspect.assert_awaited_once()
                     workbook = os.getenv("MES_REPORT_WORKBOOK")
                     if workbook:
                         real = submit(Path(workbook).read_bytes())

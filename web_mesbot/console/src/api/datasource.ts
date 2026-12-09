@@ -1,5 +1,15 @@
 import { request } from '@/utils/request'
 
+export interface HealthStatus {
+  status: 'normal' | 'abnormal' | 'pending'
+  code: string
+}
+
+export interface StructureStatus {
+  checked_at?: string
+  tables: Record<string, HealthStatus & { fields: Record<string, HealthStatus> }>
+}
+
 export interface RemarkTable {
   name: string
   row: number
@@ -7,6 +17,12 @@ export interface RemarkTable {
   fields: Record<string, string>
 }
 export const datasourceApi = {
+  structureStatus: (id: number | string) =>
+    request.get(`/mes/datasource/${id}/structureStatus`) as Promise<StructureStatus>,
+  inspectStructure: (id: number | string, tableId?: number | string, catalogueOnly = false) =>
+    request.post(`/mes/datasource/${id}/structureStatus`, null, {
+      params: { table_id: tableId, catalogue_only: catalogueOnly },
+    }) as Promise<StructureStatus>,
   previewRemarks: (file: File) => request.upload<RemarkTable[]>('/mes/datasource/previewRemarkWorkbook', file),
   check: (data: any) => request.post('/datasource/check', data),
   check_by_id: (id: any) => request.get(`/datasource/check/${id}`),
