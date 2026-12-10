@@ -602,7 +602,7 @@ def test_embedded_and_assistant_tokens_survive_hash_changes(environment, encode)
     assert e.client.get(endpoint, headers=initial).status_code == 401
 
 
-def test_historical_admin_initialization_then_migration(environment, monkeypatch):
+def test_fresh_admin_uses_configured_default_then_migration(environment, monkeypatch):
     e = environment
 
     def migration_file(filename, name):
@@ -618,7 +618,7 @@ def test_historical_admin_initialization_then_migration(environment, monkeypatch
 
     init = migration_file("001_ddl.py", "historical_user_init")
     upgrade = migration_file("075_local_password_hashes.py", "password_upgrade_init")
-    # Only the historical user initialization and this data migration; the full
+    # Only the user initialization and this data migration; the full
     # migration chain is checked separately. No existing application rows exist.
     UserModel.__table__.drop(e.db)
     with e.db.connect() as c:
@@ -629,8 +629,8 @@ def test_historical_admin_initialization_then_migration(environment, monkeypatch
             monkeypatch.setattr(upgrade, "op", Operations(context))
             upgrade.upgrade()
         value = c.scalar(text("SELECT password FROM sys_user WHERE id=1"))
-        assert value.startswith(WRAPPED_MD5)
-        assert verify_password("SQLBot@123456", value)
+        assert value.startswith("$argon2id$")
+        assert verify_password(settings.DEFAULT_PWD, value)
 
 
 def test_migration_interruption_is_resumable(environment, monkeypatch):
@@ -736,8 +736,8 @@ def test_full_fresh_install_and_upgrade_head(environment, monkeypatch):
             c.scalar(text("SELECT version_num FROM alembic_version")) == "d91543ca7b21"
         )
         value = c.scalar(text("SELECT password FROM sys_user WHERE id=1"))
-        assert value.startswith(WRAPPED_MD5)
-        assert verify_password("SQLBot@123456", value)
+        assert value.startswith("$argon2id$")
+        assert verify_password(settings.DEFAULT_PWD, value)
         assert (
             c.scalar(
                 text("SELECT count(*) FROM sys_user WHERE password ~ '^[0-9a-f]{32}$'")

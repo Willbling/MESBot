@@ -14,8 +14,10 @@ const pwdForm = reactive({
 watch(pwdForm, () => {
   submitError.value = ''
 })
-const PWD_REGEX =
-  /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[~!@#$%^&*()_+\-={}|:"<>?`\[\];',./])[A-Za-z\d~!@#$%^&*()_+\-={}|:"<>?`\[\];',./]{8,20}$/
+// Temporarily suspend the password composition rule.
+// const PWD_REGEX =
+//   /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[~!@#$%^&*()_+\-={}|:"<>?`\[\];',./])[A-Za-z\d~!@#$%^&*()_+\-={}|:"<>?`\[\];',./]{8,20}$/
+const PWD_REGEX = /^[\s\S]{6,20}$/u
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore
 const validatePass = (rule: any, value: any, callback: any) => {

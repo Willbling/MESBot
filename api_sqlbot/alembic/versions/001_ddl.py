@@ -19,6 +19,9 @@ import sqlalchemy as sa
 import sqlmodel.sql.sqltypes
 from sqlalchemy.sql import table, column
 from sqlalchemy import String, Integer, BigInteger
+from common.core.security import default_password_hash
+
+
 def upgrade():
     op.create_table(
         'sys_user',
@@ -51,7 +54,7 @@ def upgrade():
                 "id": 1,
                 "account": "admin",
                 "name": "Administrator",
-                "password": "8f32d1e371702c1b1b7346f4b07a701d",
+                "password": default_password_hash(),
                 "email": "fit2cloud.com",
                 "oid": 1,
                 "status": 1,

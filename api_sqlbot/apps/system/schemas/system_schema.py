@@ -11,11 +11,13 @@ EMAIL_REGEX = re.compile(
     r"([a-zA-Z0-9]+(-[a-zA-Z0-9]+)*\.)+"
     r"[a-zA-Z]{2,}$"
 )
-PWD_REGEX = re.compile(
-    r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)"
-    r"(?=.*[~!@#$%^&*()_+\-={}|:\"<>?`\[\];',./])"
-    r"[A-Za-z\d~!@#$%^&*()_+\-={}|:\"<>?`\[\];',./]{8,20}$"
-)
+# Temporarily suspend the password composition rule.
+# PWD_REGEX = re.compile(
+#     r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)"
+#     r"(?=.*[~!@#$%^&*()_+\-={}|:\"<>?`\[\];',./])"
+#     r"[A-Za-z\d~!@#$%^&*()_+\-={}|:\"<>?`\[\];',./]{8,20}$"
+# )
+PWD_REGEX = re.compile(r"[\s\S]{6,20}")
 
 
 class UserStatus(BaseCreatorDTO):

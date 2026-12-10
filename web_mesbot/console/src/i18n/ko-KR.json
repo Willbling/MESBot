@@ -753,7 +753,7 @@
       "new_pwd": "새 비밀번호",
       "confirm_pwd": "비밀번호 확인",
       "two_pwd_not_match": "두 비밀번호가 일치하지 않습니다",
-      "pwd_format_error": "8-20자리이며 대문자, 소문자, 숫자, 특수문자를 각각 최소 1개씩 포함해야 합니다"
+      "pwd_format_error": "6~20자로 입력하세요"
     }
   },
   "workspace": {

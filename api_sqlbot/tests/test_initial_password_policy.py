@@ -132,8 +132,16 @@ def test_enabled_allows_other_password(context):
     session.add.assert_called_once_with(user)
 
 
+@pytest.mark.parametrize("password", ["123456", "中文密码测试", "a" * 20])
+def test_change_password_accepts_length_without_composition(context, password):
+    user, _, _, _, _ = context
+    update(context, new=password)
+    assert verify_password(password, user.password)
+
+
 @pytest.mark.parametrize(
-    "old,new", [("wrong", "InitialPassword42!"), ("OldPassword42!", "bad")]
+    "old,new",
+    [("wrong", "InitialPassword42!"), ("OldPassword42!", "12345"), ("OldPassword42!", "a" * 21)],
 )
 def test_invalid_credentials_or_format_never_write(context, old, new):
     user, session, _, _, _ = context

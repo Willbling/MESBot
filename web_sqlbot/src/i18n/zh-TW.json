@@ -669,7 +669,7 @@
       "new_pwd": "新密碼",
       "confirm_pwd": "確認密碼",
       "two_pwd_not_match": "兩次輸入的密碼不一致",
-      "pwd_format_error": "8-20位且至少一位大寫字母、小寫字母、數字、特殊字元"
+      "pwd_format_error": "請輸入 6 到 20 個字元"
     }
   },
   "workspace": {

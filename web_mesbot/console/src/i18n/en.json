@@ -753,7 +753,7 @@
       "new_pwd": "New password",
       "confirm_pwd": "Confirm password",
       "two_pwd_not_match": "The two passwords do not match",
-      "pwd_format_error": "8-20 characters including uppercase, lowercase, number, and special character"
+      "pwd_format_error": "Enter 6 to 20 characters"
     }
   },
   "workspace": {

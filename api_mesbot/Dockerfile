@@ -8,4 +8,5 @@ COPY api_sqlbot/templates/ ./templates/
 COPY api_sqlbot/locales/ ./locales/
 COPY api_sqlbot/alembic/ ./alembic/
 COPY api_mesbot/*.py ./api_mesbot/
-ENV SQLBOT_EXTENSION_ROUTER=api_mesbot.routes
+ENV SQLBOT_EXTENSION_ROUTER=api_mesbot.routes \
+    DEFAULT_PWD=123456

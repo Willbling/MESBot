@@ -2,7 +2,7 @@
 
 Irreversible data migration: never downgrade credentials back to MD5. Stop old
 writers before upgrading. Each CAS update commits independently so interruption
-is resumable; historical initialization scripts remain unchanged.
+is resumable. Existing Argon2id credentials are left intact.
 """
 
 import sqlalchemy as sa
