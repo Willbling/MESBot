@@ -57,8 +57,6 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
   await page.goto('/')
   await expect(page.locator('#model selectedcontent')).toContainText('默认试验模型')
   await expect(page.locator('#model selectedcontent img')).toHaveAttribute('src',/icon_openai/)
-  await page.locator('#history-toggle').click()
-  await expect(page.locator('#history')).toBeHidden()
   await page.locator('#collapse').click()
   await expect(page.locator('#expand')).toBeVisible()
   await page.locator('#expand').click()
@@ -160,8 +158,17 @@ test('会话菜单重命名、取消删除和确认删除', async ({page}) => {
   await page.goto('/')
   await page.getByRole('button',{name:'原始会话',exact:true}).click()
   await page.getByRole('button',{name:'会话操作：原始会话'}).click()
-  page.once('dialog', dialog => dialog.accept('新名称'))
   await page.getByRole('button',{name:'重命名',exact:true}).click()
+  const editor = page.locator('.history-row').getByRole('textbox')
+  await expect(editor).toBeFocused()
+  await expect(editor).toHaveValue('原始会话')
+  await editor.fill('放弃修改')
+  await editor.press('Escape')
+  await expect(page.locator('#title')).toHaveText('原始会话')
+  await page.getByRole('button',{name:'会话操作：原始会话'}).click()
+  await page.getByRole('button',{name:'重命名',exact:true}).click()
+  await editor.fill('新名称')
+  await editor.press('Enter')
   await expect(page.locator('#title')).toHaveText('新名称')
   for (const confirm of [false,true]) {
     await page.getByRole('button',{name:'会话操作：新名称'}).click()
@@ -172,6 +179,83 @@ test('会话菜单重命名、取消删除和确认删除', async ({page}) => {
   await expect(page.locator('#history .history-row')).toHaveCount(0)
   await expect(page.locator('#title')).toHaveText('生产问数')
   expect(deletes).toBe(1)
+})
+
+test('历史按最近活动分组，置顶在刷新后保留，搜索只查会话标题', async ({page}) => {
+  await page.addInitScript(() => sessionStorage.setItem('mesbot.session', 'fixture-token'))
+  const now = new Date(2026, 11, 15, 12)
+  await page.clock.setFixedTime(now)
+  const daysAgo = days => {
+    const date = new Date(now)
+    date.setDate(date.getDate() - days)
+    return date.toISOString()
+  }
+  const chats = [
+    {id:'1', brief:'产线良率', create_time:daysAgo(40), latest_record_time:daysAgo(0)},
+    {id:'2', brief:'工单进度', create_time:daysAgo(1)},
+    {id:'3', brief:'周维修统计', create_time:daysAgo(7)},
+    {id:'4', brief:'上月维修记录', create_time:daysAgo(30)},
+    {id:'5', brief:'历史产量', create_time:null},
+    {id:'6', brief:'十一月工时', create_time:daysAgo(31)},
+    {id:'7', brief:'十一月产量', create_time:daysAgo(40)},
+    {id:'8', brief:'十月工时', create_time:daysAgo(50)},
+    {id:'9', brief:'近期报表', create_time:daysAgo(8)},
+  ]
+  await page.route('**/api/v1/**', route => {
+    const path = new URL(route.request().url()).pathname.slice(7)
+    const reply = data => route.fulfill({json:{code:0,data}})
+    if (path === '/user/info') return reply({id:'7',oid:'2',account:'tester'})
+    if (path === '/chat/list') return reply(chats)
+    if (path === '/chat/3/with_data') {
+      return reply({...chats[2],records:[{id:'12',question:'仅在消息中的关键字'}]})
+    }
+    return reply([])
+  })
+  await page.goto('/')
+  const nav = page.getByRole('navigation',{name:'会话历史'})
+  await expect(nav.getByRole('heading')).toHaveText(['今天','昨天','7 天内','30 天内','2026-11','2026-10','日期未知'])
+  const groupTitles = name => nav.locator('.history-group').filter({
+    has: page.getByRole('heading',{name,exact:true}),
+  }).locator('.history-title')
+  await expect(groupTitles('30 天内')).toHaveText(['近期报表','上月维修记录'])
+  await expect(groupTitles('2026-11')).toHaveText(['十一月工时','十一月产量'])
+  await nav.getByRole('button',{name:'会话操作：周维修统计'}).click()
+  await page.getByRole('button',{name:'置顶',exact:true}).click()
+  await expect(nav.getByRole('heading').first()).toHaveText('置顶')
+  await page.reload()
+  await expect(nav.locator('.history-group').first()).toContainText('周维修统计')
+  await nav.getByRole('button',{name:'会话操作：周维修统计'}).click()
+  await page.getByRole('button',{name:'取消置顶',exact:true}).click()
+  await expect(nav.getByRole('heading',{name:'7 天内'})).toBeVisible()
+
+  await page.getByRole('button',{name:'收起会话侧栏'}).click()
+  await expect(page.locator('.sidebar-slot')).toHaveCSS('width', '0px')
+  const shortcuts = page.getByRole('group',{name:'会话快捷操作'})
+  await expect(shortcuts.getByRole('button')).toHaveCount(3)
+  await shortcuts.getByRole('button',{name:'搜索会话'}).click()
+  const search = page.getByRole('dialog',{name:'搜索会话'})
+  const query = search.getByRole('searchbox')
+  await expect(query).toBeFocused()
+  await query.fill('维修')
+  await expect(search.locator('#chat-search-results button')).toHaveCount(2)
+  await query.fill('周维修')
+  await query.press('Enter')
+  await expect(search).toBeHidden()
+  await expect(page.locator('#title')).toHaveText('周维修统计')
+  await shortcuts.getByRole('button',{name:'搜索会话'}).click()
+  await query.fill('仅在消息中的关键字')
+  await expect(search.getByText('没有匹配的会话标题。')).toBeVisible()
+  await query.press('Escape')
+  await expect(search).toBeHidden()
+  await shortcuts.getByRole('button',{name:'新建会话'}).click()
+  await expect(page.locator('#title')).toHaveText('生产问数')
+  await expect(page.getByLabel('问题',{exact:true})).toBeFocused()
+  await shortcuts.getByRole('button',{name:'展开会话侧栏'}).click()
+  await expect(nav).toBeVisible()
+  await page.setViewportSize({width:390,height:740})
+  await nav.getByRole('button',{name:'周维修统计',exact:true}).click()
+  await expect(shortcuts).toBeVisible()
+  await expect(page.locator('#title')).toHaveText('周维修统计')
 })
 
 test('知识库切换三个管理页，参数配置使用独立入口', async ({page}) => {

@@ -105,29 +105,53 @@
           </svg>
         </button>
       </nav>
-      <aside id="sidebar">
-        <div class="side-head">
-          <strong>MESBot</strong
-          ><button id="collapse" aria-label="收起会话侧栏" title="收起会话侧栏">
-            ◧
+      <svg class="chat-icon-defs" aria-hidden="true">
+        <symbol id="icon-chat-panel" viewBox="0 0 24 24">
+          <rect x="3.5" y="4.5" width="17" height="15" rx="3" />
+          <path d="M9 5v14" />
+        </symbol>
+        <symbol id="icon-chat-search" viewBox="0 0 24 24">
+          <circle cx="10.75" cy="10.75" r="6.25" />
+          <path d="m15.5 15.5 4.5 4.5" />
+        </symbol>
+        <symbol id="icon-chat-new" viewBox="0 0 24 24">
+          <path d="M4 17l-1 4 4.5-1.5A8.5 8.5 0 1 0 4 17Z M12 8.5v7m-3.5-3.5h7" />
+        </symbol>
+      </svg>
+      <div class="sidebar-slot">
+        <aside id="sidebar" aria-label="会话侧栏">
+          <div class="side-head">
+            <strong>MESBot</strong>
+            <div class="sidebar-tools">
+              <button class="chat-icon-button" id="search-open" aria-label="搜索会话" title="搜索会话" aria-haspopup="dialog">
+                <svg aria-hidden="true"><use href="#icon-chat-search" /></svg>
+              </button>
+              <button class="chat-icon-button" id="collapse" aria-label="收起会话侧栏" title="收起会话侧栏" aria-controls="sidebar" aria-expanded="true">
+                <svg aria-hidden="true"><use href="#icon-chat-panel" /></svg>
+              </button>
+            </div>
+          </div>
+          <button id="new">
+            <svg aria-hidden="true"><use href="#icon-chat-new" /></svg>
+            新建会话
           </button>
-        </div>
-        <button id="new">＋　新建会话</button
-        ><button
-          id="history-toggle"
-          aria-expanded="true"
-          aria-controls="history"
-        >
-          会话历史　⌄
-        </button>
-        <nav id="history" aria-label="最近会话"></nav>
-      </aside>
+          <nav id="history" aria-label="会话历史"></nav>
+        </aside>
+      </div>
       <main class="desk">
         <header>
-          <div>
-            <button id="expand" aria-label="展开会话侧栏" title="展开会话侧栏">
-              ◧
-            </button>
+          <div class="desk-heading">
+            <div id="chat-shortcuts" role="group" aria-label="会话快捷操作">
+              <button class="chat-icon-button" id="expand" aria-label="展开会话侧栏" title="展开会话侧栏" aria-controls="sidebar" aria-expanded="false">
+                <svg aria-hidden="true"><use href="#icon-chat-panel" /></svg>
+              </button>
+              <button class="chat-icon-button" id="search-compact" aria-label="搜索会话" title="搜索会话" aria-haspopup="dialog">
+                <svg aria-hidden="true"><use href="#icon-chat-search" /></svg>
+              </button>
+              <button class="chat-icon-button" id="new-compact" aria-label="新建会话" title="新建会话">
+                <svg aria-hidden="true"><use href="#icon-chat-new" /></svg>
+              </button>
+            </div>
             <h2 id="title">生产问数</h2>
           </div>
           <button id="reload">刷新工作区</button>
@@ -157,6 +181,14 @@
           </form>
         </div>
       </main>
+      <dialog id="chat-search" aria-label="搜索会话">
+        <div class="chat-search-field">
+          <svg aria-hidden="true"><use href="#icon-chat-search" /></svg>
+          <input id="chat-search-input" type="search" aria-label="搜索会话标题" placeholder="搜索会话标题…" autocomplete="off" autofocus />
+          <button class="chat-icon-button" id="search-close" aria-label="关闭搜索" title="关闭搜索">×</button>
+        </div>
+        <div id="chat-search-results" aria-live="polite" hidden></div>
+      </dialog>
       <section id="management" hidden>
         <iframe id="admin-frame" title="管理页面"></iframe>
       </section>

@@ -100,13 +100,13 @@ function appearance() {
   root.style.fontSize = $('font').value + 'px'
   frameAppearance()
 }
-function sidebar(open) {
+export function setChatSidebar(open, {remember = true, focus = true} = {}) {
   $('workspace').classList.toggle('collapsed', !open)
+  $('sidebar').inert = !open
   $('expand').setAttribute('aria-expanded', String(open))
-}
-function historyOpen(open) {
-  $('history').hidden = !open
-  $('history-toggle').setAttribute('aria-expanded', String(open))
+  $('collapse').setAttribute('aria-expanded', String(open))
+  if (remember) localStorage.setItem(prefs('side'), String(open))
+  if (focus) $(open ? 'collapse' : 'expand').focus()
 }
 export function showPage(page) {
   const chat = page === 'chat'
@@ -155,23 +155,14 @@ export function initLayout() {
   appearance()
   systemDark.addEventListener('change', appearance)
   $('admin-frame').onload = frameAppearance
-  const setSidebar = (open) => {
-    sidebar(open)
-    localStorage.setItem(prefs('side'), String(open))
-  }
-  sidebar(
+  setChatSidebar(
     localStorage.getItem(prefs('side')) === null
-      ? innerWidth > 720
+      ? !matchMedia('(max-width: 720px)').matches
       : localStorage.getItem(prefs('side')) === 'true',
+    {remember: false, focus: false},
   )
-  $('expand').onclick = () => setSidebar(true)
-  $('collapse').onclick = () => setSidebar(false)
-  historyOpen(localStorage.getItem(prefs('history')) !== 'false')
-  $('history-toggle').onclick = () => {
-    const open = $('history').hidden
-    historyOpen(open)
-    localStorage.setItem(prefs('history'), String(open))
-  }
+  $('expand').onclick = () => setChatSidebar(true)
+  $('collapse').onclick = () => setChatSidebar(false)
   $('knowledge-tab').onclick = () => showPage($('knowledge-nav').hidden ? 'reports' : 'chat')
   $('parameters-tab').onclick = () => showPage('parameters')
   for (const el of $('knowledge-nav').querySelectorAll('button')) el.onclick = () => showPage(el.dataset.page)

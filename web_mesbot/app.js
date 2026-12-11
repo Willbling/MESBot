@@ -1,4 +1,4 @@
-import { initLayout, fillPicker, profile, resetView, showPage } from './workspace.js'
+import { initLayout, fillPicker, profile, resetView, setChatSidebar, showPage } from './workspace.js'
 initLayout()
 const $ = (id) => document.getElementById(id)
 const base = '/api/v1'
@@ -6,6 +6,8 @@ const storageKey = 'mesbot.session'
 let token = sessionStorage.getItem(storageKey)
 let current = null
 let history = []
+let pinnedChats = new Set()
+let pinStorageKey
 let sources = []
 let models = []
 let controller = null
@@ -57,12 +59,16 @@ function status(message = '') {
   $('notice').textContent = message
 }
 function logout() {
+  $('chat-search').close()
+  closeHistoryMenu()
   resetView()
   sessionStorage.removeItem(storageKey)
   sessionStorage.removeItem('mesbot.models')
   token = null
   current = null
   history = []
+  pinnedChats = new Set()
+  pinStorageKey = undefined
   models = []
   sources = []
   $('thread').replaceChildren()
@@ -154,12 +160,13 @@ $('credentials').onsubmit = async (e) => {
 }
 function lock(value) {
   busy = value
-  for (const id of ['new', 'reload', 'logout', 'model', 'send'])
+  for (const id of ['new', 'new-compact', 'reload', 'logout', 'model', 'send'])
     $(id).disabled = value
   $('datasource').disabled = value || Boolean(current)
   $('stop').hidden = !controller
   $('send').hidden = Boolean(controller)
-  for (const button of $('history').querySelectorAll('button')) button.disabled = value
+  for (const button of document.querySelectorAll('#history button, #chat-search-results button'))
+    button.disabled = value
 }
 let historyMenu
 function closeHistoryMenu() {
@@ -180,27 +187,106 @@ document.addEventListener('keydown', e => {
 })
 window.addEventListener('resize', closeHistoryMenu)
 $('history').addEventListener('scroll', closeHistoryMenu)
-function openHistoryMenu(trigger, chat) {
-  const same = historyMenu?.trigger === trigger
-  closeHistoryMenu()
-  if (same || busy) return
-  const menu = element('div', null, 'history-menu')
-  const rename = element('button', '重命名')
-  const remove = element('button', '删除')
-  rename.onclick = () => {
-    closeHistoryMenu()
-    const brief = window.prompt('重命名会话（最多 20 个字）', chat.brief || '')?.trim()
-    if (!brief || brief === chat.brief) return
-    if (Array.from(brief).length > 20) return status('会话名称最多 20 个字。')
-    void guarded(async () => {
+function loadPins(user) {
+  const key = 'mesbot.ui.pins.' + JSON.stringify([user.id ?? user.account, user.oid ?? null])
+  if (key === pinStorageKey) return
+  pinStorageKey = key
+  pinnedChats = new Set()
+  try {
+    const ids = JSON.parse(localStorage.getItem(key) || '[]')
+    if (Array.isArray(ids)) pinnedChats = new Set(ids.map(String))
+  } catch {
+    // An invalid or unavailable browser preference does not hide history.
+  }
+}
+function savePins() {
+  if (!pinStorageKey) return
+  try {
+    localStorage.setItem(pinStorageKey, JSON.stringify([...pinnedChats]))
+  } catch {
+    status('浏览器无法保存置顶设置。')
+  }
+}
+function chatTitle(chat) {
+  return chat.brief || '新会话'
+}
+function closeMobileSidebar() {
+  if (!$('sidebar').inert && matchMedia('(max-width: 720px)').matches)
+    setChatSidebar(false, {remember: false})
+}
+function editHistoryTitle(trigger, chat) {
+  const row = trigger.closest('.history-row')
+  const title = row.querySelector('.history-title')
+  const input = element('input', null, 'history-edit')
+  input.setAttribute('aria-label', '会话标题（最多 20 个字）')
+  input.value = chat.brief || ''
+  title.replaceWith(input)
+  trigger.hidden = true
+  input.focus()
+  input.select()
+
+  function finish(focus) {
+    input.onblur = null
+    input.replaceWith(title)
+    trigger.hidden = false
+    if (focus) trigger.focus()
+  }
+  async function save(focus) {
+    if (busy || !input.isConnected) return
+    const brief = input.value.trim()
+    if (brief === (chat.brief || '')) return finish(focus)
+    if (!brief || Array.from(brief).length > 20) {
+      status('请输入 1 到 20 个字作为会话标题。')
+      if (focus) input.focus()
+      return
+    }
+    input.readOnly = true
+    await guarded(async () => {
       const saved = await request('/chat/rename', post({id: chat.id, brief}))
       chat.brief = saved
       if (String(current?.id) === String(chat.id)) {
         current.brief = saved
         $('title').textContent = saved
       }
-      renderHistory()
+      finish(false)
+      title.textContent = saved
+      title.title = saved
+      trigger.setAttribute('aria-label', '会话操作：' + saved)
     })
+    input.readOnly = false
+    if (focus && input.isConnected) input.focus()
+    else if (focus) trigger.focus()
+  }
+  input.onkeydown = (event) => {
+    if (event.isComposing || input.readOnly) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      finish(true)
+      status()
+    } else if (event.key === 'Enter') {
+      event.preventDefault()
+      void save(true)
+    }
+  }
+  input.onblur = () => { void save(false) }
+}
+function openHistoryMenu(trigger, chat) {
+  const same = historyMenu?.trigger === trigger
+  closeHistoryMenu()
+  if (same || busy) return
+  const menu = element('div', null, 'history-menu')
+  const rename = element('button', '重命名')
+  const id = String(chat.id)
+  const pin = element('button', pinnedChats.has(id) ? '取消置顶' : '置顶')
+  const remove = element('button', '删除')
+  rename.onclick = () => {
+    closeHistoryMenu()
+    editHistoryTitle(trigger, chat)
+  }
+  pin.onclick = () => {
+    if (!pinnedChats.delete(id)) pinnedChats.add(id)
+    savePins()
+    renderHistory(id)
   }
   remove.onclick = () => {
     closeHistoryMenu()
@@ -208,6 +294,7 @@ function openHistoryMenu(trigger, chat) {
     void guarded(async () => {
       await request('/chat/' + encodeURIComponent(chat.id), post({id: chat.id, brief: chat.brief || ''}, {method: 'DELETE'}))
       history = history.filter(item => String(item.id) !== String(chat.id))
+      if (pinnedChats.delete(id)) savePins()
       const memory = modelMemory()
       delete memory[chat.id]
       sessionStorage.setItem('mesbot.models', JSON.stringify(memory))
@@ -215,36 +302,125 @@ function openHistoryMenu(trigger, chat) {
       else renderHistory()
     })
   }
-  menu.append(rename, remove)
+  menu.append(pin, rename, remove)
   document.body.append(menu)
   const rect = trigger.getBoundingClientRect()
   menu.style.left = Math.max(4, Math.min(rect.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 4)) + 'px'
   menu.style.top = (rect.bottom + menu.offsetHeight > innerHeight ? rect.top - menu.offsetHeight : rect.bottom) + 'px'
   historyMenu = {menu, trigger}
   trigger.setAttribute('aria-expanded', 'true')
-  rename.focus()
+  pin.focus()
 }
-function renderHistory() {
+function activity(chat) {
+  return new Date(chat.latest_record_time || chat.create_time || NaN)
+}
+function calendarDay(date) {
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000
+}
+function historyGroup(date, today) {
+  const days = today - calendarDay(date)
+  if (Number.isNaN(days)) return '日期未知'
+  if (days <= 0) return '今天'
+  if (days === 1) return '昨天'
+  if (days <= 7) return '7 天内'
+  if (days <= 30) return '30 天内'
+  return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0')
+}
+function renderHistory(focusChatId) {
   closeHistoryMenu()
-  $('history').replaceChildren()
-  for (const chat of history) {
+  const nav = $('history')
+  const scrollTop = nav.scrollTop
+  const groups = new Map()
+  const today = calendarDay(new Date())
+  const sorted = history.map(chat => ({chat, date: activity(chat)}))
+  const timestamp = date => Number.isNaN(date.getTime()) ? -Infinity : date.getTime()
+  sorted.sort((a, b) => timestamp(b.date) - timestamp(a.date))
+  nav.replaceChildren()
+  let focusTarget
+  for (const {chat, date} of sorted) {
+    const id = String(chat.id)
+    const label = pinnedChats.has(id) ? '置顶' : historyGroup(date, today)
+    if (!groups.has(label)) {
+      const group = element('section', null, 'history-group')
+      group.append(element('h3', label))
+      groups.set(label, group)
+    }
     const button = element(
       'button',
-      chat.brief || '新会话',
-      String(chat.id) === String(current?.id) ? 'active' : '',
+      chatTitle(chat),
+      'history-title',
     )
+    button.title = chatTitle(chat)
+    if (id === String(current?.id)) button.setAttribute('aria-current', 'true')
     button.disabled = busy
-    button.onclick = () => guarded(() => selectChat(chat.id))
+    button.onclick = () => openHistoryChat(chat.id)
     const row = element('div', null, 'history-row')
     const more = element('button', '···', 'history-more')
     more.title = '会话操作'
-    more.setAttribute('aria-label', '会话操作：' + (chat.brief || '新会话'))
+    more.setAttribute('aria-label', '会话操作：' + chatTitle(chat))
     more.setAttribute('aria-expanded', 'false')
     more.disabled = busy
     more.onclick = () => openHistoryMenu(more, chat)
     row.append(button, more)
-    $('history').append(row)
+    groups.get(label).append(row)
+    if (id === focusChatId) focusTarget = more
   }
+  nav.append(...groups.values())
+  if (groups.has('置顶')) nav.prepend(groups.get('置顶'))
+  if (!history.length) nav.append(element('p', '暂无会话', 'history-empty'))
+  nav.scrollTop = scrollTop
+  focusTarget?.focus()
+  if ($('chat-search').open) renderChatSearch()
+}
+function openHistoryChat(id) {
+  return guarded(async () => {
+    await selectChat(id)
+    closeMobileSidebar()
+  })
+}
+function renderChatSearch() {
+  const query = $('chat-search-input').value.trim().toLocaleLowerCase()
+  const results = $('chat-search-results')
+  results.replaceChildren()
+  results.hidden = !query
+  if (!query) return
+  for (const chat of history) {
+    if (!chatTitle(chat).toLocaleLowerCase().includes(query)) continue
+    const result = element('button', chatTitle(chat))
+    result.title = chatTitle(chat)
+    result.disabled = busy
+    result.onclick = () => {
+      $('chat-search').close()
+      void openHistoryChat(chat.id)
+    }
+    results.append(result)
+  }
+  if (!results.childElementCount) results.append(element('p', '没有匹配的会话标题。'))
+}
+function openChatSearch() {
+  closeHistoryMenu()
+  $('chat-search-input').value = ''
+  renderChatSearch()
+  $('chat-search').showModal()
+}
+$('search-open').onclick = $('search-compact').onclick = openChatSearch
+$('search-close').onclick = () => $('chat-search').close()
+$('chat-search').onclick = (event) => {
+  if (event.target === $('chat-search')) $('chat-search').close()
+}
+$('chat-search-input').oninput = renderChatSearch
+$('chat-search-input').onkeydown = (event) => {
+  if (event.isComposing) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    $('chat-search').close()
+    return
+  }
+  if (event.key !== 'ArrowDown' && event.key !== 'Enter') return
+  event.preventDefault()
+  const first = $('chat-search-results').querySelector('button:enabled')
+  if (event.key === 'ArrowDown') first?.focus()
+  else first?.click()
 }
 function modelMemory() {
   return JSON.parse(sessionStorage.getItem('mesbot.models') || '{}')
@@ -302,6 +478,7 @@ async function refresh() {
   sources = ds
   models = ms
   history = chats
+  loadPins(user)
   profile(user)
   fillPicker('datasource', sources, '选择数据源')
   fillPicker(
@@ -711,15 +888,22 @@ async function send() {
           card.identify(recordId)
           card.update(event)
           break
-        case 'id':
+        case 'id': {
           recordId = event.id
           card.identify(recordId)
+          const listed = history.find(chat => String(chat.id) === String(current.id))
+          if (listed) listed.latest_record_time = new Date().toISOString()
+          renderHistory()
           break
-        case 'brief':
+        }
+        case 'brief': {
           current.brief = event.brief
+          const listed = history.find(chat => String(chat.id) === String(current.id))
+          if (listed) listed.brief = event.brief
           $('title').textContent = event.brief
           renderHistory()
           break
+        }
         case 'sql':
           card.box.querySelector('.candidate-sql')?.remove()
           const query = detail('查看 SQL', element('pre', event.content))
@@ -768,7 +952,11 @@ async function send() {
     controller = null
   }
 }
-$('new').onclick = () => guarded(welcome)
+$('new').onclick = $('new-compact').onclick = () => guarded(() => {
+  welcome()
+  closeMobileSidebar()
+  $('question').focus()
+})
 $('reload').onclick = () => guarded(refresh)
 $('logout').onclick = logout
 $('stop').onclick = () => controller?.abort()
