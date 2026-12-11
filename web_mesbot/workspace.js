@@ -56,11 +56,15 @@ export function fillPicker(id, items, defaultText, defaultItem) {
     ['', defaultText, defaultItem],
     ...items.map((o) => [String(o.id), o.name, o]),
   ]) {
-    const option = new Option('', value)
-    const image = new Image()
-    image.src = asset(id, item)
-    image.alt = ''
-    option.append(image, document.createTextNode(label))
+    const option = document.createElement('option')
+    option.value = value
+    if (item) {
+      const image = new Image()
+      image.src = asset(id, item)
+      image.alt = ''
+      option.append(image)
+    }
+    option.append(document.createTextNode(label))
     select.add(option)
   }
 }

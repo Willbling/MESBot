@@ -17,6 +17,9 @@ export interface RemarkTable {
   fields: Record<string, string>
 }
 export const datasourceApi = {
+  defaultDatasource: () => request.get('/mes/datasource/default') as Promise<string | null>,
+  setDefaultDatasource: (id: string) =>
+    request.put(`/mes/datasource/${id}/default`) as Promise<string>,
   structureStatus: (id: number | string) =>
     request.get(`/mes/datasource/${id}/structureStatus`) as Promise<StructureStatus>,
   inspectStructure: (id: number | string, tableId?: number | string, catalogueOnly = false) =>

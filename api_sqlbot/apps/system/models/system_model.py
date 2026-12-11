@@ -56,6 +56,9 @@ class WorkspaceModel(SnowflakeBase, WorkspaceBase, table=True):
     create_time: int = Field(default=0, sa_type=BigInteger())
     enable_custom_model: bool = Field(default=False, nullable=False, sa_column_kwargs={"server_default": false()})
     custom_model: str | None = Field(default=None, max_length=255, nullable=True)
+    default_datasource: int | None = Field(
+        default=None, sa_type=BigInteger(), foreign_key="core_datasource.id", ondelete="SET NULL"
+    )
 
 
 class UserWsBaseModel(SQLModel):

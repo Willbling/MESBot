@@ -701,11 +701,10 @@ def test_page_default_model_follows_workspace_policy(environment):
     assert env.client.get("/chat/default-model").json() is None
 
 
-def test_model_availability_protects_default_and_blocks_questions(environment):
+def test_model_availability_applies_to_system_default_and_manual_choices(environment):
     client = environment.client
     assert client.patch("/system/aimodel/20/enabled", json={"enabled": False},
                         headers={"test-role": "workspace-admin"}).status_code == 400
-    assert client.patch("/system/aimodel/10/enabled", json={"enabled": False}).status_code == 409
     response = client.patch("/system/aimodel/20/enabled", json={"enabled": False})
     assert response.status_code == 200 and response.json() is False
     assert client.put("/system/aimodel/default/20").status_code == 409
@@ -716,7 +715,16 @@ def test_model_availability_protects_default_and_blocks_questions(environment):
     assert environment.calls == []
     assert client.patch("/system/aimodel/20/enabled", json={"enabled": True}).json() is True
     assert client.put("/system/aimodel/default/20").status_code == 200
-    assert client.patch("/system/aimodel/20/enabled", json={"enabled": False}).status_code == 409
+    assert client.patch("/system/aimodel/20/enabled", json={"enabled": False}).json() is False
+    assert client.get("/chat/default-model").json() is None
+    model = next(row for row in client.get("/system/aimodel").json() if str(row["id"]) == "20")
+    assert model["default_model"] is True and model["enabled"] is False
+    assert "model is disabled" in client.post("/chat/question", json=payload).text.lower()
+    payload["custom_model"] = "30"
+    assert '"model_id": 30' in client.post("/chat/question", json=payload).text
+    assert environment.calls == ["base-30"]
+    assert client.patch("/system/aimodel/20/enabled", json={"enabled": True}).json() is True
+    assert client.get("/chat/default-model").json()["id"] == "20"
 
 
 def test_datasource_availability_is_scoped_and_blocks_new_chats(environment):
@@ -735,3 +743,20 @@ def test_datasource_availability_is_scoped_and_blocks_new_chats(environment):
     assert response.status_code == 400 and "disabled" in response.json()["detail"]
     assert client.patch("/datasource/11/enabled", json={"enabled": True}, headers=headers).json() is True
     assert len(client.get("/datasource/list?active_only=true").json()) == 1
+
+
+def test_mes_default_datasource_respects_workspace_and_availability(environment, monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2]))
+    from api_mesbot.routes import router
+
+    client = environment.client
+    client.app.include_router(router)
+    assert client.get("/mes/datasource/default").json() is None
+    assert client.put("/mes/datasource/11/default", headers={"test-role": "member"}).status_code == 400
+    headers = {"test-role": "workspace-admin"}
+    assert client.put("/mes/datasource/22/default", headers=headers).status_code == 400
+    assert client.put("/mes/datasource/11/default", headers=headers).json() == "11"
+    assert client.get("/mes/datasource/default").json() == "11"
+    assert client.patch("/datasource/11/enabled", json={"enabled": False}, headers=headers).json() is False
+    assert client.get("/mes/datasource/default").json() is None
+    assert client.put("/mes/datasource/11/default", headers=headers).status_code == 409

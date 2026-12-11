@@ -1,4 +1,6 @@
 {
+  "mes_default_datasource": "Default datasource",
+  "mes_set_default_datasource": "Set as default datasource",
   "schema_health": {
     "check_report": "Check this report",
     "dependency": "Dependency check",

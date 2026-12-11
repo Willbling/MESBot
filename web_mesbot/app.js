@@ -9,7 +9,9 @@ let history = []
 let pinnedChats = new Set()
 let pinStorageKey
 let sources = []
+let defaultDatasource = ''
 let models = []
+let hasDefaultModel = false
 let controller = null
 let busy = false
 let sdkReady
@@ -70,7 +72,9 @@ function logout() {
   pinnedChats = new Set()
   pinStorageKey = undefined
   models = []
+  hasDefaultModel = false
   sources = []
+  defaultDatasource = ''
   $('thread').replaceChildren()
   $('history').replaceChildren()
   $('question').value = ''
@@ -158,10 +162,20 @@ $('credentials').onsubmit = async (e) => {
     $('sign-in').disabled = false
   }
 }
+function updateSendButton() {
+  $('send').disabled = busy || !$('question').value.trim()
+}
+function setQuestion(value) {
+  $('question').value = value
+  updateSendButton()
+}
+$('question').addEventListener('input', updateSendButton)
+
 function lock(value) {
   busy = value
-  for (const id of ['new', 'new-compact', 'reload', 'logout', 'model', 'send'])
+  for (const id of ['new', 'new-compact', 'reload', 'logout', 'model'])
     $(id).disabled = value
+  updateSendButton()
   $('datasource').disabled = value || Boolean(current)
   $('stop').hidden = !controller
   $('send').hidden = Boolean(controller)
@@ -436,8 +450,8 @@ $('model').onchange = rememberModel
 function welcome() {
   current = null
   $('title').textContent = '生产问数'
-  $('question').value = ''
-  $('datasource').value = ''
+  setQuestion('')
+  $('datasource').value = defaultDatasource
   $('model').value = ''
   const box = element('div', null, 'welcome')
   box.append(
@@ -453,7 +467,7 @@ function welcome() {
   ]) {
     const b = element('button', q)
     b.onclick = () => {
-      $('question').value = q
+      setQuestion(q)
       $('question').focus()
     }
     examples.append(b)
@@ -468,28 +482,40 @@ function welcome() {
   renderHistory()
 }
 async function refreshChoices() {
-  const [ds, ms, effective] = await Promise.all([
+  const [ds, ms, effective, defaultSource] = await Promise.all([
     request('/datasource/list?active_only=true'),
     request('/chat/model-options'),
     request('/chat/default-model'),
+    request('/mes/datasource/default'),
   ])
   sources = ds
   models = ms
+  hasDefaultModel = Boolean(effective?.id)
   const dsChoice = $('datasource').value
   const modelChoice = $('model').value
-  fillPicker('datasource', sources, '选择数据源')
+  const oldDefault = defaultDatasource
+  defaultDatasource = sources.some(source => String(source.id) === String(defaultSource))
+    ? String(defaultSource)
+    : ''
+  fillPicker('datasource', sources, '请选择数据源')
   fillPicker(
     'model',
     models,
-    effective ? '默认 · ' + effective.name : '无可用默认模型',
-    effective,
+    hasDefaultModel ? '默认 · ' + effective.name : '请选择模型',
+    hasDefaultModel ? effective : undefined,
   )
   if (!models.length) {
     const hint = new Option('此工作空间尚未授权其他模型', '')
     hint.disabled = true
     $('model').add(hint)
   }
-  if (sources.some(source => String(source.id) === dsChoice)) $('datasource').value = dsChoice
+  if (current) {
+    if (sources.some(source => String(source.id) === dsChoice)) $('datasource').value = dsChoice
+  } else {
+    $('datasource').value = dsChoice !== oldDefault && sources.some(source => String(source.id) === dsChoice)
+      ? dsChoice
+      : defaultDatasource
+  }
   if (models.some(model => String(model.id) === modelChoice)) $('model').value = modelChoice
 }
 async function refresh() {
@@ -574,8 +600,12 @@ function stepName(step) {
     const headers = step.message.match(/^# Table: .+/gm)
     if (headers) count = headers.length
   }
-  return (operations[step.operate] || step.operate) +
-    (count != null ? ' · ' + count + ' 张表' : '')
+  const name = operations[step.operate] || step.operate
+  if (count != null) return name + ' · ' + count + ' 张表'
+  const unit = { MATCH_REPORT: '份报表', FILTER_TERMS: '个术语', FILTER_SQL_EXAMPLE: '条示例' }[step.operate]
+  const matches = step.match_count ??
+    (step.local_operation && Array.isArray(step.message) ? step.message.length : null)
+  return unit && matches != null ? name + ' · ' + matches + ' ' + unit : name
 }
 function traceField(container, label, value) {
   if (value == null || value === '') return
@@ -623,11 +653,13 @@ function turn(question, model) {
   if (model) box.append(element('small', model, 'meta'))
   const list = element('ol')
   const steps = detail('执行过程', list)
+  steps.className = 'execution-steps'
   steps.open = true
   box.append(steps)
   $('thread').append(box)
   const labels = new Set()
   const trace = new Map()
+  const pendingTraceScroll = new Set()
   const inspect = element('button', '执行详情')
   inspect.hidden = true
   box.append(inspect)
@@ -658,7 +690,15 @@ function turn(question, model) {
           if (text) {
             node.hidden = false
             node.append(document.createTextNode(text))
-            node.scrollTop = node.scrollHeight
+            if (!pendingTraceScroll.size) {
+              requestAnimationFrame(() => {
+                for (const pane of pendingTraceScroll) {
+                  if (pane.getClientRects().length) pane.scrollTop = pane.scrollHeight
+                }
+                pendingTraceScroll.clear()
+              })
+            }
+            pendingTraceScroll.add(node)
           }
         }
         return
@@ -859,6 +899,10 @@ async function send() {
     return
   }
   const choice = $('model').value
+  if (!choice && !hasDefaultModel) {
+    status('请选择模型。')
+    return
+  }
   if (!current) {
     current = await request(
       '/chat/start',

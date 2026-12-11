@@ -1,4 +1,6 @@
 {
+  "mes_default_datasource": "แหล่งข้อมูลเริ่มต้น",
+  "mes_set_default_datasource": "ตั้งเป็นแหล่งข้อมูลเริ่มต้น",
   "schema_health": {
     "check_report": "ตรวจสอบรายงานนี้",
     "dependency": "ตรวจสอบการอ้างอิง",

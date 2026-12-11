@@ -1,4 +1,6 @@
 {
+  "mes_default_datasource": "預設資料來源",
+  "mes_set_default_datasource": "設定預設資料來源",
   "schema_health": {
     "check_report": "檢測此報表",
     "dependency": "相依性檢測",

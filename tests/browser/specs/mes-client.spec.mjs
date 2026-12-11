@@ -1,9 +1,10 @@
 import { test, expect } from '@playwright/test'
 
-test('管理卡片可停用及启用数据源和模型，系统默认模型不显示开关', async ({page}) => {
+test('管理卡片可启停数据源和模型，默认停用后聊天提示选择模型', async ({page}) => {
   const source = {id:'42', name:'测试产线', type:'oracle', type_name:'Oracle', num:'1/1', enabled:true}
   const model = {id:'20', name:'可选模型', supplier:15, model_type:0, base_model:'test', enabled:true}
   const systemModel = {...model, id:'10', name:'系统模型', default_model:true}
+  let defaultSource = null
   await page.addInitScript(() => sessionStorage.setItem('mesbot.session', 'fixture-token'))
   await page.route('**/xpack_static/license-generator.umd.js*', route => route.fulfill({
     contentType:'application/javascript',
@@ -16,11 +17,17 @@ test('管理卡片可停用及启用数据源和模型，系统默认模型不�
     if (path === '/user/info') return reply({id:'1', oid:'1', account:'admin', name:'Admin', weight:1, language:'zh-CN', isAdmin:true})
     if (path === '/datasource/list') return reply(source.enabled || !url.searchParams.has('active_only') ? [source] : [])
     if (path === '/chat/model-options') return reply(model.enabled ? [model] : [])
-    if (path === '/chat/default-model') return reply(systemModel)
+    if (path === '/chat/default-model') return reply(systemModel.enabled ? systemModel : null)
     if (path === '/system/aimodel') return reply([systemModel,model])
-    if (path === '/datasource/42/enabled' || path === '/system/aimodel/20/enabled') {
+    if (path === '/mes/datasource/default') return reply(source.enabled ? defaultSource : null)
+    if (path === '/mes/datasource/42/default') {
+      expect(route.request().method()).toBe('PUT')
+      defaultSource = source.id
+      return reply(defaultSource)
+    }
+    if (['/datasource/42/enabled','/system/aimodel/20/enabled','/system/aimodel/10/enabled'].includes(path)) {
       expect(route.request().method()).toBe('PATCH')
-      const item = path.startsWith('/datasource') ? source : model
+      const item = path.startsWith('/datasource') ? source : path.includes('/10/') ? systemModel : model
       item.enabled = route.request().postDataJSON().enabled
       return reply(item.enabled)
     }
@@ -41,11 +48,19 @@ test('管理卡片可停用及启用数据源和模型，系统默认模型不�
   await expect(sourceSwitch).not.toBeChecked()
   await sourceSwitch.press('Space')
   await expect(sourceSwitch).toBeChecked()
+  const sourceCard = frame.locator('.card').filter({hasText:'测试产线'})
+  await sourceCard.hover()
+  await sourceCard.locator('.more').click()
+  await frame.getByRole('button',{name:'设置默认数据源',exact:true}).click()
+  await expect(sourceCard.getByText('默认数据源',{exact:true})).toBeVisible()
 
   await rail.getByRole('button',{name:'AI 模型配置',exact:true}).click()
   const systemCard = frame.locator('.card').filter({hasText:'系统模型'})
   await expect(systemCard).toContainText('默认模型')
-  await expect(systemCard.getByRole('switch')).toHaveCount(0)
+  const defaultSwitch = systemCard.getByRole('switch')
+  await expect(defaultSwitch).toBeChecked()
+  await defaultSwitch.press('Space')
+  await expect(defaultSwitch).not.toBeChecked()
   const modelCard = frame.locator('.card').filter({hasText:'可选模型'})
   const modelSwitch = modelCard.getByRole('switch')
   await expect(modelSwitch).toBeChecked()
@@ -53,7 +68,17 @@ test('管理卡片可停用及启用数据源和模型，系统默认模型不�
   await expect(modelSwitch).not.toBeChecked()
   await expect(modelCard.getByRole('button',{name:'设为默认模型'})).toBeDisabled()
   await rail.getByRole('button',{name:'智能问数',exact:true}).click()
+  await expect(page.locator('#datasource')).toHaveValue('42')
   await expect(page.locator('#model option[value="20"]')).toHaveCount(0)
+  await expect(page.locator('#model selectedcontent')).toHaveText('请选择模型')
+  await page.getByRole('textbox',{name:'问题',exact:true}).fill('查询生产数据')
+  await page.getByRole('button',{name:'发送',exact:true}).click()
+  await expect(page.locator('#notice')).toHaveText('请选择模型。')
+  await rail.getByRole('button',{name:'AI 模型配置',exact:true}).click()
+  await expect(defaultSwitch).not.toBeChecked()
+  await defaultSwitch.press('Space')
+  await expect(defaultSwitch).toBeChecked()
+  await rail.getByRole('button',{name:'智能问数',exact:true}).click()
   await expect(page.locator('#model selectedcontent')).toContainText('系统模型')
 })
 
@@ -87,6 +112,7 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
     const path = new URL(route.request().url()).pathname.slice('/api/v1'.length)
     const reply = data => route.fulfill({json:{code:0,data}})
     if (path === '/chat/default-model') return reply({id:'40',name:'默认试验模型',supplier:7})
+    if (path === '/mes/datasource/default') return reply(null)
     if (path === '/user/info') return reply({account:'admin',name:'Administrator'})
     if (path === '/chat/list') return reply([])
     if (path === '/datasource/list') return reply([{id:'7',name:'测试产线',type:'mysql'}])
@@ -97,6 +123,8 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
       const events = payloads.length === 1
         ? [{type:'id',id:'902'},{type:'execution-step',id:'1',record_id:'902',operate:'CHOOSE_TABLE',phase:'start'},
           {type:'execution-step',id:'1',record_id:'902',operate:'CHOOSE_TABLE',phase:'done',table_count:2},
+          ...[['MATCH_REPORT',3],['FILTER_TERMS',0],['FILTER_SQL_EXAMPLE',2]].map(([operate,match_count]) =>
+            ({type:'execution-step',id:operate,record_id:'902',operate,phase:'done',match_count})),
           {type:'execution-step',id:'2',record_id:'902',operate:'GENERATE_SQL',phase:'delta',reasoning:'核对工单字段'},
           {type:'execution-step',id:'2',record_id:'902',operate:'GENERATE_SQL',phase:'done'},{type:'sql',content:'SELECT 7 AS qty'},
           {type:'sql-data'},{type:'chart',content:JSON.stringify({axis:{x:{value:'line'},y:{value:'qty'}}})},{type:'finish'}]
@@ -106,6 +134,7 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
     }
     if (path === '/chat/record/902/log') return reply({steps:[{operate:'GENERATE_SQL', finish_time:'now',
       message:[{type:'system',content:'仅查询工单'}], reasoning_content:'核对工单字段'},
+      {operate:'FILTER_TERMS',finish_time:'now',local_operation:true,message:[]},
       {operate:'CHOOSE_TABLE',finish_time:'now',local_operation:true,summary:'补查加入：维修处理记录',
        message:{'首次候选':['工单主表'],'补查新增':['维修处理记录']}}]})
     if (path === '/chat/record/902/data') return reply({fields:['line','qty'],data:[{line:'A',qty:7}]})
@@ -114,6 +143,7 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
   await page.goto('/')
   await expect(page.locator('#model selectedcontent')).toContainText('默认试验模型')
   await expect(page.locator('#model selectedcontent img')).toHaveAttribute('src',/icon_openai/)
+  await expect(page.locator('#datasource selectedcontent')).toHaveText('请选择数据源')
   await page.locator('#collapse').click()
   await expect(page.locator('#expand')).toBeVisible()
   await page.locator('#expand').click()
@@ -127,13 +157,20 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
   await page.getByRole('combobox',{name:'数据源',exact:true}).selectOption('7')
   await expect(page.locator('#datasource selectedcontent img')).toHaveAttribute('src',/icon_mysql/)
   await page.getByLabel('本轮模型').selectOption('30')
+  const send = page.getByRole('button',{name:'发送',exact:true})
+  await expect(send).toBeDisabled()
   await page.getByLabel('问题',{exact:true}).fill('查询测试产线')
-  await page.getByRole('button',{name:'发送 ↑'}).click()
+  await expect(send).toBeEnabled()
+  await send.click()
   await expect(page.getByRole('cell',{name:'7',exact:true})).toBeVisible()
   await expect(page.locator('.user-bubble')).toHaveText('查询测试产线')
   await expect(page.getByText('匹配数据表 · 2 张表 · 完成')).toBeVisible()
+  await expect(page.getByText('匹配报表 · 3 份报表 · 完成')).toHaveCSS('font-weight','400')
+  await expect(page.getByText('匹配术语 · 0 个术语 · 完成')).toBeVisible()
+  await expect(page.getByText('匹配 SQL 示例 · 2 条示例 · 完成')).toBeVisible()
   await page.getByRole('button',{name:'执行详情'}).click()
   const dialog = page.getByRole('dialog',{name:'执行详情'})
+  await expect(dialog.getByText('匹配术语 · 0 个术语 · 完成')).toBeVisible()
   await dialog.locator('summary').first().click()
   await expect(dialog.getByText('仅查询工单')).toBeVisible()
   await expect(dialog.getByText('核对工单字段')).toBeVisible()
@@ -157,7 +194,7 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
   ])
 })
 
-test('长回答滚到底时末行位于输入框上方，滚动区域延伸到视口底部', async ({page}) => {
+test('右侧滚动条延伸到窗口底部，长回答末行停在输入框上方', async ({page}) => {
   await page.addInitScript(() => sessionStorage.setItem('mesbot.session', 'fixture-token'))
   await page.route('**/api/v1/**', route => {
     const path = new URL(route.request().url()).pathname.slice('/api/v1'.length)
@@ -182,12 +219,14 @@ test('长回答滚到底时末行位于输入框上方，滚动区域延伸到�
       return {
         hasOverflow: scroll.scrollTop > 0,
         trackGap: innerHeight - scroll.getBoundingClientRect().bottom,
-        contentGap: rect('#composer').top - rect('.turn').bottom,
+        contentGap: rect('.composer-footer').top - rect('.turn').bottom,
+        bottomGap: scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop,
         composerGap: innerHeight - rect('#composer').bottom,
       }
     })
     expect(geometry.hasOverflow).toBe(true)
     expect(Math.abs(geometry.trackGap)).toBeLessThanOrEqual(1)
+    expect(Math.abs(geometry.bottomGap)).toBeLessThanOrEqual(1)
     expect(geometry.contentGap).toBeGreaterThan(0)
     expect(geometry.composerGap).toBeGreaterThanOrEqual(0)
   }

@@ -44,10 +44,28 @@ const addDrawerRef = ref()
 const searchLoading = ref(false)
 
 const datasourceList = shallowRef([] as Datasource[])
+const defaultDatasource = ref<string | null>(null)
+const refreshDefault = async () => {
+  defaultDatasource.value = await datasourceApi.defaultDatasource()
+}
+const savingDefault = ref(false)
+const setDefault = async (item: Datasource) => {
+  if (!item.id || item.enabled === false || savingDefault.value) return
+  savingDefault.value = true
+  try {
+    defaultDatasource.value = await datasourceApi.setDefaultDatasource(item.id)
+    ElMessage.success(t('common.save_success'))
+  } catch {
+    // The request client displays the server response.
+  } finally {
+    savingDefault.value = false
+  }
+}
 const setEnabled = (id: string | undefined, enabled: boolean) => {
   datasourceList.value = datasourceList.value.map((item) =>
     item.id === id ? { ...item, enabled } : item
   )
+  void refreshDefault().catch(() => {})
 }
 const defaultDatasourceList = shallowRef(dsTypeWithImg as (Datasource & { img: string })[])
 
@@ -189,6 +207,7 @@ const deleteHandler = (item: any) => {
 }
 
 const search = () => {
+  void refreshDefault().catch(() => {})
   searchLoading.value = true
   datasourceApi
     .list()
@@ -321,6 +340,9 @@ useEmitt({
             :num="ele.num"
             :description="ele.description"
             :enabled="ele.enabled"
+            :is-default="defaultDatasource !== null && String(ele.id) === defaultDatasource"
+            :saving-default="savingDefault"
+            @set-default="setDefault(ele)"
             @enabled-changed="setEnabled(ele.id, $event)"
             @start-checking="startLoading"
             @end-checking="endLoading"

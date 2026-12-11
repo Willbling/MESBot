@@ -4,6 +4,7 @@ import asyncio
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from sqlalchemy import select
 from apps.datasource.models.datasource import CoreDatasource
+from apps.system.models.system_model import WorkspaceModel
 
 from apps.chat.api.chat import question_answer_inner
 from apps.chat.models.chat_model import ChatQuestion, PageQuestion
@@ -18,6 +19,34 @@ router = APIRouter(tags=["MESBot"])
 router.include_router(report_router)
 
 manage_structure = SqlbotPermission(role=["ws_admin"], type="ds", keyExpression="ds_id")
+
+
+@router.get("/mes/datasource/default")
+async def default_datasource(session: SessionDep, current_user: CurrentUser) -> str | None:
+    datasource_id = session.scalar(
+        select(CoreDatasource.id)
+        .join(WorkspaceModel, WorkspaceModel.default_datasource == CoreDatasource.id)
+        .where(WorkspaceModel.id == current_user.oid, CoreDatasource.oid == current_user.oid,
+               CoreDatasource.enabled.is_(True))
+    )
+    return str(datasource_id) if datasource_id is not None else None
+
+
+@router.put("/mes/datasource/{ds_id}/default")
+@require_permissions(permission=manage_structure)
+async def set_default_datasource(session: SessionDep, current_user: CurrentUser, trans: Trans, ds_id: int) -> str:
+    source = session.scalar(
+        select(CoreDatasource).where(CoreDatasource.id == ds_id, CoreDatasource.oid == current_user.oid)
+        .with_for_update()
+    )
+    workspace = session.get(WorkspaceModel, current_user.oid)
+    if source is None or workspace is None:
+        raise HTTPException(404, trans("i18n_ds_invalid"))
+    if not source.enabled:
+        raise HTTPException(409, trans("i18n_ds_disabled"))
+    workspace.default_datasource = ds_id
+    session.commit()
+    return str(ds_id)
 
 
 @router.get("/mes/datasource/{ds_id}/structureStatus")

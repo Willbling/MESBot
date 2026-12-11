@@ -1490,14 +1490,15 @@ class LLMService:
         if self.trace_steps:
             usage = log.token_usage
             count = usage.get("table_count") if isinstance(usage, dict) else None
+            match_count = len(log.messages) if log.local_operation and isinstance(log.messages, list) else None
             summary = usage.get("summary") if isinstance(usage, dict) else None
             if count is not None and not summary:
                 summary = f"匹配到 {count} 张表"
-            elif not summary and log.local_operation and isinstance(log.messages, list):
-                summary = f"命中 {len(log.messages)} 条"
+            elif not summary and match_count is not None:
+                summary = f"命中 {match_count} 条"
             elif log.operate == OperationEnum.EXECUTE_SQL and isinstance(log.messages, dict):
                 summary = f"查询返回 {log.messages.get('count', 0)} 行"
-            self._emit_step(log, "done", table_count=count, result=summary)
+            self._emit_step(log, "done", table_count=count, match_count=match_count, result=summary)
             self.active_trace_log = None
             self.trace_reasoning.clear()
             self.trace_output.clear()

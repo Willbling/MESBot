@@ -3,7 +3,7 @@ from typing import List, Union
 
 from fastapi import APIRouter, HTTPException, Path, Query, Body, Request
 from fastapi.responses import StreamingResponse
-from sqlmodel import func, or_, select, update, delete
+from sqlmodel import func, select, update, delete
 
 from apps.ai_model.model_factory import LLMConfig, LLMFactory
 from apps.swagger.i18n import PLACEHOLDER_PREFIX
@@ -111,8 +111,6 @@ async def set_model_enabled(
     ).first()
     if model is None:
         raise HTTPException(404, trans("i18n_llm.model_unavailable"))
-    if model.default_model and not enabled:
-        raise HTTPException(409, trans("i18n_llm.default_always_enabled"))
     model.status = int(enabled)
     session.commit()
     return enabled
@@ -144,7 +142,7 @@ async def query(
             AiModelDetail.protocol,
             AiModelDetail.default_model,
             func.coalesce(count_sub.c.ws_mapping_count, 0).label("ws_mapping_count"),
-            or_(AiModelDetail.default_model.is_(True), AiModelDetail.status == 1).label("enabled"),
+            (AiModelDetail.status == 1).label("enabled"),
         )
         .outerjoin(count_sub, AiModelDetail.id == count_sub.c.ai_model_id)
     )

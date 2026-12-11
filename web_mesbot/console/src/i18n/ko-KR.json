@@ -1,4 +1,6 @@
 {
+  "mes_default_datasource": "기본 데이터 소스",
+  "mes_set_default_datasource": "기본 데이터 소스로 설정",
   "schema_health": {
     "check_report": "이 보고서 검사",
     "dependency": "종속성 검사",

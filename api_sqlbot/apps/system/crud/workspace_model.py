@@ -109,7 +109,7 @@ def require_authorized_model(
     ).first()
     if model is None:
         raise SingleMessageError(trans("i18n_llm.model_unavailable"))
-    if model.status != 1 and not model.default_model:
+    if model.status != 1:
         raise SingleMessageError(trans("i18n_llm.model_disabled"))
     return value
 
@@ -139,7 +139,7 @@ def resolve_model_id(
             session, workspace_id, workspace.custom_model, trans
         )
     model = session.exec(
-        select(AiModelDetail).where(AiModelDetail.default_model.is_(True))
+        select(AiModelDetail).where(AiModelDetail.default_model.is_(True), AiModelDetail.status == 1)
     ).first()
     if model is None:
         raise SingleMessageError(trans("i18n_llm.miss_default"))

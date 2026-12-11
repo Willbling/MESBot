@@ -1,4 +1,6 @@
 {
+  "mes_default_datasource": "默认数据源",
+  "mes_set_default_datasource": "设置默认数据源",
   "schema_health": {
     "check_report": "检测此报表",
     "dependency": "依赖检测",

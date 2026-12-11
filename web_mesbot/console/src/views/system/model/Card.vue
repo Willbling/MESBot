@@ -49,7 +49,7 @@ const showErrorMask = (msg?: string) => {
 const emits = defineEmits(['edit', 'del', 'default', 'authorizedSpace', 'editWorkspaceList', 'enabledChanged'])
 const changingEnabled = ref(false)
 const changeEnabled = async (enabled: boolean) => {
-  if (props.isDefault || changingEnabled.value) return
+  if (changingEnabled.value) return
   changingEnabled.value = true
   try {
     await modelApi.setEnabled(props.id, enabled)
@@ -98,15 +98,15 @@ defineExpose({ showErrorMask })
     <div class="name-icon">
       <img :src="current_supplier?.icon" width="32px" height="32px" />
       <span :title="name" class="name ellipsis">{{ name }}</span>
-      <span v-if="isDefault" class="default">{{ $t('model.default_model') }}</span>
-      <el-switch
-        v-else
-        class="enabled-switch"
-        :model-value="enabled"
-        :loading="changingEnabled"
-        :aria-label="`${name} · ${$t('mes_reports.enabled')}`"
-        @change="changeEnabled($event === true)"
-      />
+      <div class="enabled-switch">
+        <span v-if="isDefault" class="default">{{ $t('model.default_model') }}</span>
+        <el-switch
+          :model-value="enabled"
+          :loading="changingEnabled"
+          :aria-label="`${name} · ${$t('mes_reports.enabled')}`"
+          @change="changeEnabled($event === true)"
+        />
+      </div>
     </div>
     <div class="type-value">
       <span class="type">{{ $t('model.model_type') }}</span>
@@ -225,14 +225,18 @@ defineExpose({ showErrorMask })
       font-weight: 500;
       font-size: 16px;
       line-height: 24px;
-      max-width: calc(100% - 115px);
+      min-width: 0;
     }
     .enabled-switch {
+      display: flex;
+      align-items: center;
+      gap: 8px;
       margin-left: auto;
+      padding-left: 12px;
       flex: none;
     }
     .default {
-      margin-left: auto;
+      white-space: nowrap;
       background: var(--ed-color-primary-33, #1cba9033);
       padding: 0 4px;
       border-radius: 6px;

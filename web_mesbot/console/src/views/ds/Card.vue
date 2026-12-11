@@ -3,6 +3,7 @@ import delIcon from '@/assets/svg/icon_delete.svg'
 import icon_more_outlined from '@/assets/svg/icon_more_outlined.svg'
 import icon_form_outlined from '@/assets/svg/icon_form_outlined.svg'
 import icon_chat_outlined from '@/assets/svg/icon_new-chat_outlined.svg'
+import icon_admin_outlined from '@/assets/svg/icon_admin_outlined.svg'
 import { computed, ref, unref } from 'vue'
 import { ClickOutside as vClickOutside } from 'element-plus-secondary'
 import { dsTypeWithImg } from './js/ds-type'
@@ -19,6 +20,8 @@ const props = withDefaults(
     description?: string
     id?: string
     enabled?: boolean
+    isDefault?: boolean
+    savingDefault?: boolean
   }>(),
   {
     name: '-',
@@ -40,6 +43,7 @@ const emits = defineEmits([
   'startChecking',
   'endChecking',
   'enabledChanged',
+  'setDefault',
 ])
 const changingEnabled = ref(false)
 const changeEnabled = async (enabled: boolean) => {
@@ -115,6 +119,7 @@ const onClickOutside = () => {
         <div class="type">{{ typeName }}</div>
       </div>
       <div class="enabled-switch" @click.stop>
+        <span v-if="isDefault" class="default-datasource">{{ $t('mes_default_datasource') }}</span>
         <el-switch
           :model-value="enabled"
           :loading="changingEnabled"
@@ -162,6 +167,15 @@ const onClickOutside = () => {
           placement="bottom-end"
         >
           <div class="content">
+            <button
+              type="button"
+              class="item set-default"
+              :disabled="isDefault || !enabled || savingDefault"
+              @click.stop="emits('setDefault')"
+            >
+              <el-icon size="16"><icon_admin_outlined /></el-icon>
+              {{ $t('mes_set_default_datasource') }}
+            </button>
             <div class="item" @click.stop="handleEdit">
               <el-icon size="16">
                 <edit></edit>
@@ -223,9 +237,21 @@ const onClickOutside = () => {
       }
     }
     .enabled-switch {
+      display: flex;
+      align-items: center;
+      gap: 8px;
       flex: none;
       margin-left: auto;
       padding-left: 12px;
+    }
+    .default-datasource {
+      background: var(--ed-color-primary-33, #1cba9033);
+      color: var(--ed-color-primary-dark-2);
+      padding: 0 4px;
+      border-radius: 6px;
+      font-size: 12px;
+      line-height: 20px;
+      white-space: nowrap;
     }
   }
 
@@ -324,7 +350,7 @@ const onClickOutside = () => {
     &::after {
       position: absolute;
       content: '';
-      top: 80px !important;
+      top: 120px !important;
       left: 0;
       width: 100%;
       height: 1px;
@@ -338,6 +364,23 @@ const onClickOutside = () => {
       display: flex;
       align-items: center;
       cursor: pointer;
+
+      &.set-default {
+        width: 100%;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        white-space: nowrap;
+      }
+
+      &:disabled {
+        opacity: 0.5;
+        cursor: default;
+        &::after {
+          display: none;
+        }
+      }
 
       .ed-icon {
         margin-right: 8px;
