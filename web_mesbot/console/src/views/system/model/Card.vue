@@ -6,6 +6,7 @@ import icon_admin_outlined from '@/assets/svg/icon_admin_outlined.svg'
 import icon_describe_outlined from '@/assets/svg/icon_describe_outlined.svg'
 import edit from '@/assets/svg/icon_edit_outlined.svg'
 import { get_supplier } from '@/entity/supplier'
+import { modelApi } from '@/api/system'
 import { computed, ref, unref } from 'vue'
 const props = withDefaults(
   defineProps<{
@@ -16,6 +17,7 @@ const props = withDefaults(
     isDefault?: boolean
     supplier?: number
     num?: number
+    enabled?: boolean
   }>(),
   {
     name: '-',
@@ -25,6 +27,7 @@ const props = withDefaults(
     isDefault: false,
     supplier: 0,
     num: 0,
+    enabled: true,
   }
 )
 const errorMsg = ref('')
@@ -43,7 +46,20 @@ const showErrorMask = (msg?: string) => {
     errorMsg.value = ''
   }, 3000)
 }
-const emits = defineEmits(['edit', 'del', 'default', 'authorizedSpace', 'editWorkspaceList'])
+const emits = defineEmits(['edit', 'del', 'default', 'authorizedSpace', 'editWorkspaceList', 'enabledChanged'])
+const changingEnabled = ref(false)
+const changeEnabled = async (enabled: boolean) => {
+  if (props.isDefault || changingEnabled.value) return
+  changingEnabled.value = true
+  try {
+    await modelApi.setEnabled(props.id, enabled)
+    emits('enabledChanged', enabled)
+  } catch {
+    // The request client displays the server error. Keep the saved state.
+  } finally {
+    changingEnabled.value = false
+  }
+}
 
 const handleDefault = () => {
   emits('default')
@@ -83,6 +99,14 @@ defineExpose({ showErrorMask })
       <img :src="current_supplier?.icon" width="32px" height="32px" />
       <span :title="name" class="name ellipsis">{{ name }}</span>
       <span v-if="isDefault" class="default">{{ $t('model.default_model') }}</span>
+      <el-switch
+        v-else
+        class="enabled-switch"
+        :model-value="enabled"
+        :loading="changingEnabled"
+        :aria-label="`${name} · ${$t('mes_reports.enabled')}`"
+        @change="changeEnabled($event === true)"
+      />
     </div>
     <div class="type-value">
       <span class="type">{{ $t('model.model_type') }}</span>
@@ -130,7 +154,7 @@ defineExpose({ showErrorMask })
         </el-button>
       </el-tooltip>
 
-      <el-button v-else secondary @click="handleDefault">
+      <el-button v-else secondary :disabled="!enabled || changingEnabled" @click="handleDefault">
         <el-icon style="margin-right: 4px" size="16">
           <icon_admin_outlined></icon_admin_outlined>
         </el-icon>
@@ -202,6 +226,10 @@ defineExpose({ showErrorMask })
       font-size: 16px;
       line-height: 24px;
       max-width: calc(100% - 115px);
+    }
+    .enabled-switch {
+      margin-left: auto;
+      flex: none;
     }
     .default {
       margin-left: auto;

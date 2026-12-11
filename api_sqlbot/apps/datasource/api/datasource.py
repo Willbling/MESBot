@@ -13,10 +13,10 @@ from typing import List
 from urllib.parse import quote
 
 import pandas as pd
-from fastapi import APIRouter, File, UploadFile, HTTPException, Path
+from fastapi import APIRouter, Body, File, UploadFile, HTTPException, Path
 from fastapi.responses import StreamingResponse
 from psycopg2 import sql
-from sqlalchemy import and_
+from sqlalchemy import and_, update as sql_update
 
 from apps.db.db import get_schema
 from apps.db.engine import get_engine_conn
@@ -90,8 +90,26 @@ async def query_by_oid(session: SessionDep, user: CurrentUser, oid: int):
 
 @router.get("/list", response_model=List[CoreDatasource], response_model_exclude={"__all__": {"configuration"}}, summary=f"{PLACEHOLDER_PREFIX}ds_list",
             description=f"{PLACEHOLDER_PREFIX}ds_list_description")
-async def datasource_list(session: SessionDep, user: CurrentUser):
-    return [_safe_datasource(ds) for ds in get_datasource_list(session=session, user=user)]
+async def datasource_list(session: SessionDep, user: CurrentUser, active_only: bool = False):
+    return [_safe_datasource(ds) for ds in get_datasource_list(session=session, user=user, active_only=active_only)]
+
+
+@router.patch("/{ds_id}/enabled", include_in_schema=False)
+@require_permissions(permission=SqlbotPermission(role=["ws_admin"], type="ds", keyExpression="ds_id"))
+@system_log(LogConfig(operation_type=OperationType.UPDATE, module=OperationModules.DATASOURCE, resource_id_expr="ds_id"))
+async def set_datasource_enabled(
+    session: SessionDep, user: CurrentUser, trans: Trans, ds_id: int, enabled: bool = Body(embed=True),
+) -> bool:
+    changed = session.execute(
+        sql_update(CoreDatasource)
+        .where(CoreDatasource.id == ds_id, CoreDatasource.oid == user.oid)
+        .values(enabled=enabled)
+        .returning(CoreDatasource.enabled)
+    ).scalar_one_or_none()
+    if changed is None:
+        raise HTTPException(404, trans("i18n_ds_invalid"))
+    session.commit()
+    return changed
 
 
 @router.post("/get/{id}", response_model=CoreDatasource, summary=f"{PLACEHOLDER_PREFIX}ds_get")

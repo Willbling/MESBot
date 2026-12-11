@@ -52,7 +52,7 @@ def get_ai_model_list_by_workspace(session: Session, workspace_id: int, with_def
             AiModelDetail.default_model,
             AiModelDetail.supplier,
         )
-        .where(where_condition)
+        .where(where_condition, or_(AiModelDetail.status == 1, AiModelDetail.default_model.is_(True)))
         .order_by(AiModelDetail.default_model.desc())
     )
     rows = session.exec(stmt).all()

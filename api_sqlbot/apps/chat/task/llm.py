@@ -180,6 +180,8 @@ class LLMService:
                 if _ds.oid != self.oid:
                     raise SingleMessageError(
                         f"Datasource with id {chat_question.datasource_id} does not belong to current workspace")
+                if not _ds.enabled:
+                    raise SingleMessageError(self.trans("i18n_ds_disabled"))
                 chat.datasource = _ds.id
                 chat.engine_type = _ds.type_name
                 # save chat
@@ -200,6 +202,8 @@ class LLMService:
                 ds = session.get(CoreDatasource, chat.datasource)
                 if not ds:
                     raise SingleMessageError("No available datasource configuration found")
+                if not ds.enabled:
+                    raise SingleMessageError(self.trans("i18n_ds_disabled"))
                 chat_question.engine = (ds.type_name if ds.type != 'excel' else 'PostgreSQL') + get_version(ds)
 
         self.generate_sql_logs = list_generate_sql_logs(session=session, chart_id=chat_id)
@@ -894,7 +898,7 @@ class LLMService:
             _ds_list = get_assistant_ds(session=_session, llm_service=self)
         else:
             stmt = select(CoreDatasource.id, CoreDatasource.name, CoreDatasource.description).where(
-                and_(CoreDatasource.oid == self.oid))
+                and_(CoreDatasource.oid == self.oid, CoreDatasource.enabled.is_(True)))
             _ds_list = [
                 {
                     "id": ds.id,
@@ -997,10 +1001,12 @@ class LLMService:
                     _engine_type = self.chat_question.engine
                     _chat.engine_type = _ds.type
                 else:
-                    _ds = _session.get(CoreDatasource, _datasource)
+                    _ds = _session.get(CoreDatasource, _datasource, populate_existing=True)
                     if not _ds:
                         _datasource = None
                         raise SingleMessageError(f"Datasource configuration with id {_datasource} not found")
+                    if not _ds.enabled:
+                        raise SingleMessageError(self.trans("i18n_ds_disabled"))
                     self.ds = CoreDatasource(**_ds.model_dump())
                     self.chat_question.engine = (_ds.type_name if _ds.type != 'excel' else 'PostgreSQL') + get_version(
                         self.ds)

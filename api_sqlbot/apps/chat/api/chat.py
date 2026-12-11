@@ -179,6 +179,8 @@ async def delete(session: SessionDep, current_user: CurrentUser, chart_id: int, 
 async def start_chat(session: SessionDep, current_user: CurrentUser, create_chat_obj: CreateChat):
     try:
         return create_chat(session, current_user, create_chat_obj)
+    except SingleMessageError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         raise HTTPException(
             status_code=500,
@@ -202,6 +204,8 @@ async def start_chat(session: SessionDep, current_user: CurrentUser, current_ass
                                current_assistant)
 
         return await asyncio.to_thread(inner)
+    except SingleMessageError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         raise HTTPException(
             status_code=500,

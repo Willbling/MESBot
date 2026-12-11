@@ -1,5 +1,62 @@
 import { test, expect } from '@playwright/test'
 
+test('管理卡片可停用及启用数据源和模型，系统默认模型不显示开关', async ({page}) => {
+  const source = {id:'42', name:'测试产线', type:'oracle', type_name:'Oracle', num:'1/1', enabled:true}
+  const model = {id:'20', name:'可选模型', supplier:15, model_type:0, base_model:'test', enabled:true}
+  const systemModel = {...model, id:'10', name:'系统模型', default_model:true}
+  await page.addInitScript(() => sessionStorage.setItem('mesbot.session', 'fixture-token'))
+  await page.route('**/xpack_static/license-generator.umd.js*', route => route.fulfill({
+    contentType:'application/javascript',
+    body:'window.LicenseGenerator={init:async()=>{},generateRouters:()=>{},getLicense:()=>({}),generate:()=>""}'
+  }))
+  await page.route('**/api/v1/**', route => {
+    const url = new URL(route.request().url())
+    const path = url.pathname.split('/api/v1')[1]
+    const reply = data => route.fulfill({json:{code:0,data}})
+    if (path === '/user/info') return reply({id:'1', oid:'1', account:'admin', name:'Admin', weight:1, language:'zh-CN', isAdmin:true})
+    if (path === '/datasource/list') return reply(source.enabled || !url.searchParams.has('active_only') ? [source] : [])
+    if (path === '/chat/model-options') return reply(model.enabled ? [model] : [])
+    if (path === '/chat/default-model') return reply(systemModel)
+    if (path === '/system/aimodel') return reply([systemModel,model])
+    if (path === '/datasource/42/enabled' || path === '/system/aimodel/20/enabled') {
+      expect(route.request().method()).toBe('PATCH')
+      const item = path.startsWith('/datasource') ? source : model
+      item.enabled = route.request().postDataJSON().enabled
+      return reply(item.enabled)
+    }
+    return reply([])
+  })
+  await page.goto('/')
+  const frame = page.frameLocator('#admin-frame')
+  const rail = page.getByRole('navigation',{name:'工作台导航'})
+  await expect(page.locator('#datasource option[value="42"]')).toHaveCount(1)
+  await rail.getByRole('button',{name:'数据源',exact:true}).click()
+  const sourceSwitch = frame.locator('.card').filter({hasText:'测试产线'}).getByRole('switch')
+  await expect(sourceSwitch).toBeChecked()
+  await sourceSwitch.press('Space')
+  await expect(sourceSwitch).not.toBeChecked()
+  await rail.getByRole('button',{name:'智能问数',exact:true}).click()
+  await expect(page.locator('#datasource option[value="42"]')).toHaveCount(0)
+  await rail.getByRole('button',{name:'数据源',exact:true}).click()
+  await expect(sourceSwitch).not.toBeChecked()
+  await sourceSwitch.press('Space')
+  await expect(sourceSwitch).toBeChecked()
+
+  await rail.getByRole('button',{name:'AI 模型配置',exact:true}).click()
+  const systemCard = frame.locator('.card').filter({hasText:'系统模型'})
+  await expect(systemCard).toContainText('默认模型')
+  await expect(systemCard.getByRole('switch')).toHaveCount(0)
+  const modelCard = frame.locator('.card').filter({hasText:'可选模型'})
+  const modelSwitch = modelCard.getByRole('switch')
+  await expect(modelSwitch).toBeChecked()
+  await modelSwitch.press('Space')
+  await expect(modelSwitch).not.toBeChecked()
+  await expect(modelCard.getByRole('button',{name:'设为默认模型'})).toBeDisabled()
+  await rail.getByRole('button',{name:'智能问数',exact:true}).click()
+  await expect(page.locator('#model option[value="20"]')).toHaveCount(0)
+  await expect(page.locator('#model selectedcontent')).toContainText('系统模型')
+})
+
 test('管理页左侧导航底部保留设置入口且不显示 Logo', async ({page}) => {
   await page.addInitScript(() => sessionStorage.setItem('mesbot.session', 'fixture-token'))
   await page.route('**/api/v1/**', route => {

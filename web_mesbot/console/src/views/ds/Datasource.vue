@@ -32,6 +32,7 @@ export interface Datasource {
   img: string
   description: string
   id?: string
+  enabled?: boolean
   recommended_config?: string
 }
 
@@ -43,6 +44,11 @@ const addDrawerRef = ref()
 const searchLoading = ref(false)
 
 const datasourceList = shallowRef([] as Datasource[])
+const setEnabled = (id: string | undefined, enabled: boolean) => {
+  datasourceList.value = datasourceList.value.map((item) =>
+    item.id === id ? { ...item, enabled } : item
+  )
+}
 const defaultDatasourceList = shallowRef(dsTypeWithImg as (Datasource & { img: string })[])
 
 const currentDefaultDatasource = ref('')
@@ -314,6 +320,8 @@ useEmitt({
             :type-name="ele.type_name"
             :num="ele.num"
             :description="ele.description"
+            :enabled="ele.enabled"
+            @enabled-changed="setEnabled(ele.id, $event)"
             @start-checking="startLoading"
             @end-checking="endLoading"
             @question="handleQuestion"

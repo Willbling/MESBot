@@ -27,6 +27,7 @@ interface Model {
   base_model: string
   id?: string
   default_model: boolean
+  enabled?: boolean
   supplier: number
 }
 
@@ -55,6 +56,11 @@ reactive({
   selectedIds: [],
 })
 const modelList = shallowRef([] as Model[])
+const setEnabled = (id: string | undefined, enabled: boolean) => {
+  modelList.value = modelList.value.map((item) =>
+    item.id === id ? { ...item, enabled } : item
+  )
+}
 
 const modelListWithSearch = computed(() => {
   if (!keywords.value) return modelList.value
@@ -66,7 +72,7 @@ const beforeClose = () => {
   modelConfigvVisible.value = false
 }
 const defaultModelListWithSearch = computed(() => {
-  let tempModelList = modelList.value
+  let tempModelList = modelList.value.filter((item) => item.enabled !== false)
   if (defaultModelKeywords.value) {
     tempModelList = tempModelList.filter((ele) =>
       ele.name.toLowerCase().includes(defaultModelKeywords.value.toLowerCase())
@@ -409,6 +415,8 @@ const submit = (item: any) => {
             :model-type="getModelTypeName(ele['model_type'])"
             :base-model="ele['base_model']"
             :is-default="ele['default_model']"
+            :enabled="ele.enabled"
+            @enabled-changed="setEnabled(ele.id, $event)"
             @edit="handleEditModel(ele)"
             @del="deleteHandler"
             @default="handleDefault(ele)"

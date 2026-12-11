@@ -15,6 +15,7 @@ class AiModelItem(BaseModel):
 
 class AiModelGridItem(AiModelItem, BaseCreatorDTO):
     ws_mapping_count: int = Field(default=0, description="workspace mapping count")
+    enabled: bool = True
 
 class AiModelConfigItem(BaseModel):
     key: str = Field(description=f"{PLACEHOLDER_PREFIX}arg_name")

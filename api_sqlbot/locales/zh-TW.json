@@ -57,6 +57,8 @@
   },
   "i18n_llm": {
     "model_unavailable": "模型不存在或未授權給目前工作空間，請聯絡管理員重新設定",
+    "model_disabled": "模型已停用，請先啟用該模型。",
+    "default_always_enabled": "系統預設模型必須保持啟用。",
     "workspace_unavailable": "目前工作空間無法使用",
     "workspace_disabled": "目前工作空間已禁止模型呼叫，請聯絡管理員",
     "impact_confirmation_required": "受影響的工作空間已變更，請重新確認替代模型或暫停預設呼叫",
@@ -66,6 +68,7 @@
   },
   "i18n_ds_storage_unavailable": "資料來源設定儲存無法使用，請檢查儲存金鑰與設定。",
   "i18n_ds_invalid": "數據源連接無效",
+  "i18n_ds_disabled": "資料來源已停用，請聯絡管理員啟用。",
   "i18n_ds_unsupported_file_format": "檔案格式不支援，請上傳 XLS、XLSX 或 CSV 格式的檔案。",
   "i18n_ds_upload_error": "上傳文件失敗",
   "i18n_ds_invalid_file_path": "檔案路徑無效",

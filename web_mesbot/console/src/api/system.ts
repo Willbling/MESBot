@@ -36,6 +36,8 @@ export const modelApi = {
     request.delete(`/system/aimodel/${id}`, { data: resolutions }),
   query: (id: number) => request.get(`/system/aimodel/${id}`),
   setDefault: (id: number) => request.put(`/system/aimodel/default/${id}`),
+  setEnabled: (id: string, enabled: boolean) =>
+    request.patch(`/system/aimodel/${id}/enabled`, { enabled }),
   check: (data: any) => request.fetchStream('/system/aimodel/status', data),
   platform: (id: number, lazy?: number, pid?: string) =>
     request.post(`/system/platform/org/${id}`, { lazy, pid }),

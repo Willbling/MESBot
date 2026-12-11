@@ -61,10 +61,10 @@ function status(message = '') {
 function logout() {
   $('chat-search').close()
   closeHistoryMenu()
-  resetView()
   sessionStorage.removeItem(storageKey)
   sessionStorage.removeItem('mesbot.models')
   token = null
+  resetView()
   current = null
   history = []
   pinnedChats = new Set()
@@ -467,19 +467,16 @@ function welcome() {
   )
   renderHistory()
 }
-async function refresh() {
-  const [ds, ms, chats, effective, user] = await Promise.all([
-    request('/datasource/list'),
+async function refreshChoices() {
+  const [ds, ms, effective] = await Promise.all([
+    request('/datasource/list?active_only=true'),
     request('/chat/model-options'),
-    request('/chat/list'),
     request('/chat/default-model'),
-    request('/user/info'),
   ])
   sources = ds
   models = ms
-  history = chats
-  loadPins(user)
-  profile(user)
+  const dsChoice = $('datasource').value
+  const modelChoice = $('model').value
   fillPicker('datasource', sources, '选择数据源')
   fillPicker(
     'model',
@@ -492,9 +489,24 @@ async function refresh() {
     hint.disabled = true
     $('model').add(hint)
   }
+  if (sources.some(source => String(source.id) === dsChoice)) $('datasource').value = dsChoice
+  if (models.some(model => String(model.id) === modelChoice)) $('model').value = modelChoice
+}
+async function refresh() {
+  const [chats, user] = await Promise.all([
+    request('/chat/list'),
+    request('/user/info'),
+    refreshChoices(),
+  ])
+  history = chats
+  loadPins(user)
+  profile(user)
   if (current && chats.some(chat => String(chat.id) === String(current.id))) await selectChat(current.id)
   else welcome()
 }
+document.addEventListener('mesbot:chat-open', () => {
+  if (token) void guarded(refreshChoices)
+})
 async function guarded(fn) {
   if (busy) return
   lock(true)

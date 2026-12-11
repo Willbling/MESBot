@@ -154,6 +154,8 @@ async def get_default_config(custom_model_id: Optional[int] = None, *, trans=Non
             db_model = session.get(AiModelDetail, custom_model_id)
             if db_model is None:
                 raise SingleMessageError((trans or I18n()())('i18n_llm.model_unavailable'))
+            if db_model.status != 1 and not db_model.default_model:
+                raise SingleMessageError((trans or I18n()())('i18n_llm.model_disabled'))
         else:
             db_model = session.exec(
                 select(AiModelDetail).where(AiModelDetail.default_model == True)

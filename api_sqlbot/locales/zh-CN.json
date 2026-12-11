@@ -57,6 +57,8 @@
   },
   "i18n_llm": {
     "model_unavailable": "模型不存在或未授权给当前工作空间，请联系管理员重新配置",
+    "model_disabled": "模型已停用，请先启用该模型。",
+    "default_always_enabled": "系统默认模型必须保持启用。",
     "workspace_unavailable": "当前工作空间不可用",
     "workspace_disabled": "当前工作空间已禁止模型调用，请联系管理员",
     "impact_confirmation_required": "受影响的工作空间已变化，请重新确认替代模型或暂停默认调用",
@@ -66,6 +68,7 @@
   },
   "i18n_ds_storage_unavailable": "数据源配置存储不可用，请检查存储密钥和配置。",
   "i18n_ds_invalid": "数据源连接无效",
+  "i18n_ds_disabled": "数据源已停用，请联系管理员启用。",
   "i18n_ds_unsupported_file_format": "文件格式不支持，请上传 XLS、XLSX 或 CSV 格式的文件。",
   "i18n_ds_upload_error": "上传文件失败",
   "i18n_ds_invalid_file_path": "文件路径无效",

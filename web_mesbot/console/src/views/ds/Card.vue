@@ -18,6 +18,7 @@ const props = withDefaults(
     num: string
     description?: string
     id?: string
+    enabled?: boolean
   }>(),
   {
     name: '-',
@@ -25,6 +26,7 @@ const props = withDefaults(
     description: '-',
     id: '-',
     typeName: '-',
+    enabled: true,
   }
 )
 
@@ -37,7 +39,21 @@ const emits = defineEmits([
   'recommendation',
   'startChecking',
   'endChecking',
+  'enabledChanged',
 ])
+const changingEnabled = ref(false)
+const changeEnabled = async (enabled: boolean) => {
+  if (changingEnabled.value) return
+  changingEnabled.value = true
+  try {
+    await datasourceApi.setEnabled(props.id, enabled)
+    emits('enabledChanged', enabled)
+  } catch {
+    // The request client displays the server error. Keep the saved state.
+  } finally {
+    changingEnabled.value = false
+  }
+}
 const icon = computed(() => {
   return (dsTypeWithImg.find((ele) => props.type === ele.type) || {}).img
 })
@@ -98,6 +114,14 @@ const onClickOutside = () => {
         <div :title="name" class="name ellipsis">{{ name }}</div>
         <div class="type">{{ typeName }}</div>
       </div>
+      <div class="enabled-switch" @click.stop>
+        <el-switch
+          :model-value="enabled"
+          :loading="changingEnabled"
+          :aria-label="`${name} · ${$t('mes_reports.enabled')}`"
+          @change="changeEnabled($event === true)"
+        />
+      </div>
     </div>
     <div :title="description" class="type-value">
       {{ description }}
@@ -112,7 +136,7 @@ const onClickOutside = () => {
       </div>
       <div click.stop class="methods">
         <el-button v-if="false" @click="runSQL">test</el-button>
-        <el-button type="primary" style="margin-right: 8px" @click.stop="handleQuestion">
+        <el-button type="primary" :disabled="!enabled" style="margin-right: 8px" @click.stop="handleQuestion">
           <el-icon style="margin-right: 4px" size="16">
             <icon_chat_outlined></icon_chat_outlined>
           </el-icon>
@@ -182,7 +206,7 @@ const onClickOutside = () => {
 
     .info {
       margin-left: 12px;
-      max-width: calc(100% - 50px);
+      min-width: 0;
 
       .name {
         font-weight: 500;
@@ -197,6 +221,11 @@ const onClickOutside = () => {
         line-height: 20px;
         color: #646a73;
       }
+    }
+    .enabled-switch {
+      flex: none;
+      margin-left: auto;
+      padding-left: 12px;
     }
   }
 

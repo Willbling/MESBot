@@ -47,7 +47,7 @@ const emits = defineEmits(['onChatCreated'])
 
 function listDs() {
   searchLoading.value = true
-  ;(selectAssistantDs.value ? request.get('/system/assistant/ds') : datasourceApi.list())
+  ;(selectAssistantDs.value ? request.get('/system/assistant/ds') : datasourceApi.list(true))
     .then((res) => {
       datasourceList.value = res
     })

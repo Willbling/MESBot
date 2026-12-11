@@ -110,6 +110,7 @@ export function setChatSidebar(open, {remember = true, focus = true} = {}) {
 }
 export function showPage(page) {
   const chat = page === 'chat'
+  const wasManaging = $('workspace').classList.contains('managing')
   const knowledge = ['reports','terms','examples'].includes(page)
   $('knowledge-nav').hidden = !knowledge
   $('workspace').classList.toggle('knowledge-open', knowledge)
@@ -132,6 +133,8 @@ export function showPage(page) {
     $('admin-frame').title = title
     const entry = page === 'reports' ? '/console/?view=report-examples' : '/console/'
     $('admin-frame').src = entry + '#/' + path
+  } else if (wasManaging) {
+    document.dispatchEvent(new Event('mesbot:chat-open'))
   }
 }
 export function resetView() {

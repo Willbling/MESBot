@@ -20,7 +20,7 @@ from alembic.operations import Operations
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
-from sqlalchemy import MetaData, inspect, text
+from sqlalchemy import JSON, MetaData, inspect, text
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine, select
 
@@ -28,6 +28,8 @@ from apps.ai_model.model_factory import LLMFactory, get_default_config
 from apps.chat.api import chat as chat_api
 from apps.chat.models.chat_model import Chat, ChatQuestion, ChatRecord
 from apps.chat.task import llm
+from apps.datasource.api import datasource as datasource_api
+from apps.datasource.models.datasource import CoreDatasource
 from apps.mcp import mcp
 from apps.system.api import aimodel, workspace
 from apps.system.crud.workspace_model import resolve_model_id
@@ -99,6 +101,9 @@ def environment(monkeypatch):
         ChatRecord,
     ):
         model.__table__.create(database)
+    datasource_table = CoreDatasource.__table__.to_metadata(MetaData())
+    datasource_table.c.table_relation.type = JSON()
+    datasource_table.create(database)
     # Migration 055 allows nullable audit fields; its SQLModel annotations are
     # stricter. Match the production migration without changing global metadata.
     metadata = MetaData()
@@ -112,6 +117,12 @@ def environment(monkeypatch):
         session.add_all(
             [WorkspaceModel(id=1, name="A"), WorkspaceModel(id=2, name="B")]
         )
+        session.add_all([
+            CoreDatasource(id=11, name="Source A", type="pg", type_name="PostgreSQL",
+                           configuration="", create_by=1, oid=1, recommended_config=1),
+            CoreDatasource(id=22, name="Source B", type="pg", type_name="PostgreSQL",
+                           configuration="", create_by=1, oid=2, recommended_config=1),
+        ])
         for model_id in (10, 20, 30):
             session.add(
                 AiModelDetail(
@@ -189,8 +200,20 @@ def environment(monkeypatch):
     app = FastAPI()
     app.include_router(workspace.router)
     app.include_router(aimodel.router)
+    app.include_router(datasource_api.router)
     app.include_router(chat_api.router)
     app.include_router(mcp.router)
+    from apps.system.schemas import permission
+
+    original_resources = permission.get_ws_resource
+
+    async def workspace_resources(oid, kind):
+        if kind == "ds":
+            with Session(database) as session:
+                return session.exec(select(CoreDatasource.id).where(CoreDatasource.oid == oid)).all()
+        return await original_resources(oid, kind)
+
+    monkeypatch.setattr(permission, "get_ws_resource", workspace_resources)
     app.add_middleware(RequestContextMiddleware)
     app.add_middleware(RequestContextMiddlewareCommon)
 
@@ -676,3 +699,39 @@ def test_page_default_model_follows_workspace_policy(environment):
     assert data == {"id": "20", "name": "model-20", "supplier": 15, "default_model": True}
     assert save(env, True, None).status_code == 200
     assert env.client.get("/chat/default-model").json() is None
+
+
+def test_model_availability_protects_default_and_blocks_questions(environment):
+    client = environment.client
+    assert client.patch("/system/aimodel/20/enabled", json={"enabled": False},
+                        headers={"test-role": "workspace-admin"}).status_code == 400
+    assert client.patch("/system/aimodel/10/enabled", json={"enabled": False}).status_code == 409
+    response = client.patch("/system/aimodel/20/enabled", json={"enabled": False})
+    assert response.status_code == 200 and response.json() is False
+    assert client.put("/system/aimodel/default/20").status_code == 409
+    assert client.get("/chat/default-model").json()["id"] == "10"
+    assert {item["id"] for item in client.get("/chat/model-options").json()} == {"30"}
+    payload = {"chat_id": 101, "question": "hello", "custom_model": "20"}
+    assert "model is disabled" in client.post("/chat/question", json=payload).text.lower()
+    assert environment.calls == []
+    assert client.patch("/system/aimodel/20/enabled", json={"enabled": True}).json() is True
+    assert client.put("/system/aimodel/default/20").status_code == 200
+    assert client.patch("/system/aimodel/20/enabled", json={"enabled": False}).status_code == 409
+
+
+def test_datasource_availability_is_scoped_and_blocks_new_chats(environment):
+    client = environment.client
+    body = {"enabled": False}
+    assert client.patch("/datasource/11/enabled", json=body, headers={"test-role": "member"}).status_code == 400
+    headers = {"test-role": "workspace-admin"}
+    assert client.patch("/datasource/22/enabled", json=body, headers=headers).status_code == 400
+    response = client.patch("/datasource/11/enabled", json=body, headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json() is False
+    all_sources = client.get("/datasource/list").json()
+    assert [(item["id"], item["enabled"]) for item in all_sources] == [(11, False)]
+    assert client.get("/datasource/list?active_only=true").json() == []
+    response = client.post("/chat/start", json={"datasource": 11, "question": "hello"})
+    assert response.status_code == 400 and "disabled" in response.json()["detail"]
+    assert client.patch("/datasource/11/enabled", json={"enabled": True}, headers=headers).json() is True
+    assert len(client.get("/datasource/list?active_only=true").json()) == 1

@@ -305,6 +305,10 @@ def get_chart_data_ds(session: SessionDep, ds_id, sql, trans: Trans):
             json_result['status'] = 'failed'
             json_result['message'] = trans('i18n_chat.datasource_not_found')
             return json_result
+        if not datasource.enabled:
+            json_result['status'] = 'failed'
+            json_result['message'] = trans('i18n_ds_disabled')
+            return json_result
         else:
             result = exec_sql(ds=datasource, sql=sql, origin_column=False)
             _data = DataFormat.convert_large_numbers_in_object_array(result.get('data'))
@@ -780,8 +784,10 @@ def create_chat(session: SessionDep, current_user: CurrentUser, create_chat_obj:
             ds.type_name = DB.get_db(ds.type)
         else:
             ds = session.get(CoreDatasource, create_chat_obj.datasource)
-            if ds.oid != current_user.oid:
+            if ds and ds.oid != chat.oid:
                 raise Exception(f"Datasource with id {create_chat_obj.datasource} does not belong to current workspace")
+            if ds and not ds.enabled:
+                raise SingleMessageError(i18n(lang=current_user.language)("i18n_ds_disabled"))
 
         if not ds:
             raise Exception(f"Datasource with id {create_chat_obj.datasource} not found")

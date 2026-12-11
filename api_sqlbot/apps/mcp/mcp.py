@@ -148,7 +148,7 @@ async def datasource_list(session: SessionDep, trans: Trans, mcp_ds: McpDs):
             raise HTTPException(status_code=400, detail="The current user is not in the selected workspace")
 
         session_user.oid = int(mcp_ds.oid)
-    ds_list = get_datasource_list(session=session, user=session_user)
+    ds_list = get_datasource_list(session=session, user=session_user, active_only=True)
     result = []
     for item in ds_list:
         dic = item.__dict__

@@ -109,6 +109,8 @@ def require_authorized_model(
     ).first()
     if model is None:
         raise SingleMessageError(trans("i18n_llm.model_unavailable"))
+    if model.status != 1 and not model.default_model:
+        raise SingleMessageError(trans("i18n_llm.model_disabled"))
     return value
 
 

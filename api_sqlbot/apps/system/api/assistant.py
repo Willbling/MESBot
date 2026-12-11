@@ -268,7 +268,7 @@ async def ds(session: SessionDep, current_assistant: CurrentAssistant):
         config: dict[any] = json.loads(configuration)
         oid: int = int(config['oid'])
         stmt = select(CoreDatasource.id, CoreDatasource.name, CoreDatasource.description, CoreDatasource.type, CoreDatasource.type_name, CoreDatasource.num).where(
-            CoreDatasource.oid == oid)
+            CoreDatasource.oid == oid, CoreDatasource.enabled.is_(True))
         if not online:
             public_list: list[int] = config.get('public_list') or None
             if public_list:

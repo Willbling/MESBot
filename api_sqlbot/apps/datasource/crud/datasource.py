@@ -32,12 +32,16 @@ from ..models.datasource import CoreDatasource, CreateDatasource, CoreTable, Cor
 from apps.db.db import pool_manager, driver_pool_manager
 
 
-def get_datasource_list(session: SessionDep, user: CurrentUser, oid: Optional[int] = None) -> List[CoreDatasource]:
+def get_datasource_list(
+    session: SessionDep, user: CurrentUser, oid: Optional[int] = None, *, active_only: bool = False,
+) -> List[CoreDatasource]:
     current_oid = user.oid if user.oid is not None else 1
     if user.isAdmin and oid:
         current_oid = oid
-    return session.exec(
-        select(CoreDatasource).where(CoreDatasource.oid == int(current_oid)).order_by(CoreDatasource.name)).all()
+    statement = select(CoreDatasource).where(CoreDatasource.oid == int(current_oid))
+    if active_only:
+        statement = statement.where(CoreDatasource.enabled.is_(True))
+    return session.exec(statement.order_by(CoreDatasource.name)).all()
 
 
 def get_ds(session: SessionDep, id: int):
@@ -176,7 +180,7 @@ def update_ds(session: SessionDep, trans: Trans, user: CurrentUser, ds: CoreData
     elif "type" in ds.model_fields_set and ds.type != record.type:
         raise DatasourceConfigurationError("Changing datasource type requires a new configuration")
     invalidate_metadata(session, record.id)
-    update_data = ds.model_dump(exclude_unset=True, exclude={"embedding", "id", "oid"})
+    update_data = ds.model_dump(exclude_unset=True, exclude={"embedding", "id", "oid", "enabled"})
     for field, value in update_data.items():
         setattr(record, field, value)
     session.add(record)

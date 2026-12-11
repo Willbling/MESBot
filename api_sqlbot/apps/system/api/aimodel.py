@@ -1,9 +1,9 @@
 import json
 from typing import List, Union
 
-from fastapi import APIRouter, Path, Query, Body, Request
+from fastapi import APIRouter, HTTPException, Path, Query, Body, Request
 from fastapi.responses import StreamingResponse
-from sqlmodel import func, select, update, delete
+from sqlmodel import func, or_, select, update, delete
 
 from apps.ai_model.model_factory import LLMConfig, LLMFactory
 from apps.swagger.i18n import PLACEHOLDER_PREFIX
@@ -72,23 +72,50 @@ async def check_default(session: SessionDep, trans: Trans, current_user: Current
             description=f"{PLACEHOLDER_PREFIX}system_model_default")
 @require_permissions(permission=SqlbotPermission(role=['admin']))
 @system_log(LogConfig(operation_type=OperationType.UPDATE, module=OperationModules.AI_MODEL, resource_id_expr="id"))
-async def set_default(session: SessionDep, id: int = Path(description="ID")):
+async def set_default(session: SessionDep, trans: Trans, id: int = Path(description="ID")):
     db_model = session.get(AiModelDetail, id)
     if not db_model:
         raise ValueError(f"AiModelDetail with id {id} not found")
     if db_model.default_model:
         return
+    if db_model.status != 1:
+        raise HTTPException(409, trans("i18n_llm.model_disabled"))
 
     try:
         session.exec(
             update(AiModelDetail).values(default_model=False)
         )
-        db_model.default_model = True
-        session.add(db_model)
+        promoted = session.execute(
+            update(AiModelDetail)
+            .where(AiModelDetail.id == id, AiModelDetail.status == 1)
+            .values(default_model=True)
+            .returning(AiModelDetail.id)
+        ).scalar_one_or_none()
+        if promoted is None:
+            raise HTTPException(409, trans("i18n_llm.model_disabled"))
         session.commit()
     except Exception as e:
         session.rollback()
         raise e
+
+
+@router.patch("/{id}/enabled", include_in_schema=False)
+@require_permissions(permission=SqlbotPermission(role=["admin"]))
+@system_log(LogConfig(operation_type=OperationType.UPDATE, module=OperationModules.AI_MODEL, resource_id_expr="id"))
+async def set_model_enabled(
+    session: SessionDep, trans: Trans, id: int, enabled: bool = Body(embed=True),
+) -> bool:
+    model = session.exec(
+        select(AiModelDetail).where(AiModelDetail.id == id)
+        .with_for_update().execution_options(populate_existing=True)
+    ).first()
+    if model is None:
+        raise HTTPException(404, trans("i18n_llm.model_unavailable"))
+    if model.default_model and not enabled:
+        raise HTTPException(409, trans("i18n_llm.default_always_enabled"))
+    model.status = int(enabled)
+    session.commit()
+    return enabled
 
 
 @router.get("", response_model=list[AiModelGridItem], summary=f"{PLACEHOLDER_PREFIX}system_model_grid",
@@ -117,6 +144,7 @@ async def query(
             AiModelDetail.protocol,
             AiModelDetail.default_model,
             func.coalesce(count_sub.c.ws_mapping_count, 0).label("ws_mapping_count"),
+            or_(AiModelDetail.default_model.is_(True), AiModelDetail.status == 1).label("enabled"),
         )
         .outerjoin(count_sub, AiModelDetail.id == count_sub.c.ai_model_id)
     )
@@ -172,8 +200,7 @@ async def add_model(
     detail = AiModelDetail.model_validate(data)
     detail.create_time = get_timestamp()
     count = session.exec(select(func.count(AiModelDetail.id))).one()
-    if count == 0:
-        detail.default_model = True
+    detail.default_model = count == 0
     session.add(detail)
     session.commit()
     return detail
@@ -189,7 +216,7 @@ async def update_model(
         editor: AiModelEditor
 ):
     id = int(editor.id)
-    data = editor.model_dump(exclude_unset=True)
+    data = editor.model_dump(exclude_unset=True, exclude={"default_model"})
     data["config"] = json.dumps([item.model_dump(exclude_unset=True) for item in editor.config_list])
     data.pop("config_list", None)
     db_model = session.get(AiModelDetail, id)
