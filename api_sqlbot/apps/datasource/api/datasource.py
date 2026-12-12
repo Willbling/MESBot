@@ -317,8 +317,8 @@ async def field_list(session: SessionDep, field: FieldObj,
 
 @router.post("/editTable", response_model=None, summary=f"{PLACEHOLDER_PREFIX}ds_edit_table")
 @require_permissions(permission=SqlbotPermission(role=['ws_admin'], type='ds', keyExpression="table.ds_id"))
-async def edit_table(session: SessionDep, table: CoreTable):
-    updateTable(session, table)
+async def edit_table(session: SessionDep, trans: Trans, table: CoreTable):
+    updateTable(session, table, trans)
 
 
 @router.post("/editField", response_model=None, summary=f"{PLACEHOLDER_PREFIX}ds_edit_field")

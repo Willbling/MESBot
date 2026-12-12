@@ -41,6 +41,7 @@ const emit = defineEmits(['refresh', 'changeActiveStep', 'close'])
 const isCreate = ref(true)
 const isEditTable = ref(false)
 const checkList = ref<any>([])
+const configuredTableNames = ref<string[]>([])
 const tableList = ref<any>([])
 const excelUploadSuccess = ref(false)
 const tableListLoading = ref(false)
@@ -176,6 +177,7 @@ const headers = ref<any>({ 'X-SQLBOT-TOKEN': `Bearer ${token}` })
 
 const initForm = (item: any, editTable: boolean = false) => {
   isEditTable.value = false
+  configuredTableNames.value = []
   resetWorkbook()
   checkTableList.value = []
   keywords.value = ''
@@ -235,9 +237,9 @@ const initForm = (item: any, editTable: boolean = false) => {
       datasourceApi
         .tableList(item.id)
         .then((res: any) => {
-          checkList.value = res.map((ele: any) => {
-            return ele.table_name
-          })
+          configuredTableNames.value = res.map((ele: any) => ele.table_name)
+          checkTableList.value = [...configuredTableNames.value]
+          checkList.value = [...configuredTableNames.value]
           if (item.type === 'excel') {
             tableList.value = form.value.sheets
             nextTick(() => {
@@ -309,9 +311,9 @@ const initForm = (item: any, editTable: boolean = false) => {
 }
 
 const save = async (formEl: FormInstance | undefined) => {
-  if (!formEl || saveLoading.value || reading.value) return
+  if (!formEl || saveLoading.value || reading.value || tableListLoading.value || tableListLoadingV1.value) return
   if (workbookName.value && !checkTableList.value.some(name => notes.value.has(name))) {
-    ElMessage.warning(t('remarks.select'))
+    ElMessage.warning(t('remarks.select_import'))
     return
   }
   await formEl.validate(async (valid) => {
@@ -323,8 +325,14 @@ const save = async (formEl: FormInstance | undefined) => {
         .map((ele: any) => {
           const entry = notes.value.get(ele.tableName)
           return { table_name: ele.tableName, table_comment: ele.tableComment,
-            ...(entry && { notes: {comment: entry.comment, fields: entry.fields} }) }
+            ...(entry && { allow_unavailable: true, notes: {comment: entry.comment, fields: entry.fields} }) }
         })
+      for (const { name } of unavailableTables.value) {
+        if (!checkTableList.value.includes(name)) continue
+        const entry = notes.value.get(name)
+        list.push({ table_name: name, table_comment: '', allow_unavailable: true,
+          ...(entry && { notes: {comment: entry.comment, fields: entry.fields} }) })
+      }
 
       if (checkTableList.value.length > 30) {
         const excessive = await ElMessageBox.confirm(t('common.excessive_tables_selected'), {
@@ -585,6 +593,9 @@ const reading = ref(false)
 let generation = 0
 function resetWorkbook() {
   generation++
+  const configured = new Set(configuredTableNames.value)
+  const live = new Set(tableList.value.map((item: any) => item.tableName))
+  checkTableList.value = checkTableList.value.filter(name => configured.has(name) || live.has(name))
   workbook.value = []
   workbookName.value = ''
   reading.value = false
@@ -609,9 +620,21 @@ async function readWorkbook(event: Event) {
   }
 }
 const notes = computed(() => new Map(workbook.value.map(row => [row.name, row])))
-const missing = computed(() => {
-  const names = new Set(tableList.value.map((item: any) => item.tableName))
-  return workbook.value.filter(row => !names.has(row.name))
+const liveTableNames = computed(() => new Set<string>(tableList.value.map((item: any) => item.tableName)))
+const missing = computed(() => workbook.value.filter(row => !liveTableNames.value.has(row.name)))
+const unavailableTables = computed(() => {
+  const names = new Set([...missing.value.map(row => row.name), ...configuredTableNames.value])
+  return [...names].filter(name => !liveTableNames.value.has(name))
+    .map(name => ({ name, row: notes.value.get(name)?.row }))
+})
+const visibleUnavailableTables = computed(() => unavailableTables.value.filter(row =>
+  row.name.toLowerCase().includes(keywords.value.toLowerCase())))
+const checkedUnavailable = computed({
+  get: () => visibleUnavailableTables.value.filter(row => checkTableList.value.includes(row.name)).map(row => row.name),
+  set: (selected: string[]) => {
+    const visible = new Set(visibleUnavailableTables.value.map(row => row.name))
+    checkTableList.value = [...checkTableList.value.filter(name => !visible.has(name)), ...selected]
+  },
 })
 async function report(response: any) {
   const summary = response?.import_result
@@ -660,7 +683,7 @@ const tableListHeight = computed(() => Math.min(tableListWithSearch.value.length
 
 const checkAll = ref(false)
 const isIndeterminate = ref(false)
-const checkTableList = ref([] as any[])
+const checkTableList = ref<string[]>([])
 
 const handleCheckAllChange = (val: any) => {
   checkList.value = val
@@ -1044,7 +1067,7 @@ defineExpose({
         class="select-data_table"
       >
         <div class="title">
-          {{ $t('ds.form.choose_tables') }} ({{ checkTableList.length }}/ {{ tableList.length }})
+          {{ $t('ds.form.choose_tables') }} ({{ checkTableList.length }}/ {{ tableList.length + unavailableTables.length }})
         </div>
         <div v-if="form.type !== 'excel'" class="workbook-tools">
           <label>{{ t('remarks.upload') }} <input type="file" accept=".xlsx" :disabled="reading || saveLoading" @change="readWorkbook" /></label>
@@ -1065,7 +1088,7 @@ defineExpose({
             </el-icon>
           </template>
         </el-input>
-        <div class="container">
+        <div v-if="tableListWithSearch.length" class="container">
           <div class="select-all">
             <el-checkbox
               v-model="checkAll"
@@ -1075,14 +1098,7 @@ defineExpose({
               {{ t('datasource.select_all') }}
             </el-checkbox>
           </div>
-          <EmptyBackground
-            v-if="!!keywords && !tableListWithSearch.length"
-            :description="$t('datasource.relevant_content_found')"
-            img-type="tree"
-            style="width: 100%"
-          />
           <el-checkbox-group
-            v-else-if="tableListWithSearch.length"
             v-model="checkList"
             style="position: relative"
             @change="handleCheckedTablesChange"
@@ -1110,15 +1126,43 @@ defineExpose({
             </FixedSizeList>
           </el-checkbox-group>
         </div>
-        <details v-if="missing.length" open class="workbook-missing">
-          <summary>{{ t('remarks.missing') }} ({{ missing.length }})</summary>
-          <div v-for="row in missing" :key="row.name">{{ t('remarks.row', {row:row.row}) }} · {{ row.name }}</div>
-        </details>
+        <EmptyBackground
+          v-if="keywords && !tableListWithSearch.length && !visibleUnavailableTables.length"
+          :description="$t('datasource.relevant_content_found')"
+          img-type="tree"
+          style="width: 100%"
+        />
+        <div v-if="visibleUnavailableTables.length" class="container unavailable-tables">
+          <div class="select-all">{{ t('remarks.missing') }} ({{ visibleUnavailableTables.length }}) · {{ t('remarks.import_disabled') }}</div>
+          <el-checkbox-group v-model="checkedUnavailable" :aria-label="t('remarks.missing')">
+            <FixedSizeList
+              :item-size="tableRowHeight"
+              :data="visibleUnavailableTables"
+              :total="visibleUnavailableTables.length"
+              :width="800"
+              :height="Math.min(visibleUnavailableTables.length * tableRowHeight, 192)"
+              :scrollbar-always-on="true"
+              layout="vertical"
+            >
+              <template #default="{ index, style }">
+                <div class="list-item_primary" :style="style">
+                  <el-checkbox :label="visibleUnavailableTables[index].name">
+                    <el-icon size="16" style="margin-right: 8px"><icon_form_outlined /></el-icon>
+                    {{ visibleUnavailableTables[index].name }}
+                    <span v-if="visibleUnavailableTables[index].row" class="workbook-row">
+                      {{ t('remarks.row', {row: visibleUnavailableTables[index].row}) }}
+                    </span>
+                  </el-checkbox>
+                </div>
+              </template>
+            </FixedSizeList>
+          </el-checkbox-group>
+        </div>
       </div>
     </div>
-    <div class="draw-foot">
+    <div v-if="!isDataTable" class="draw-foot">
       <el-button secondary @click="close">{{ t('common.cancel') }}</el-button>
-      <el-button v-show="form.type !== 'excel' && !isDataTable" secondary @click="check">
+      <el-button v-show="form.type !== 'excel'" secondary @click="check">
         {{ t('ds.check') }}
       </el-button>
       <el-button v-show="activeStep !== 0 && isCreate" secondary @click="preview">
@@ -1137,7 +1181,8 @@ defineExpose({
 
 <style lang="less" scoped>
 .workbook-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 12px 0; }
-.workbook-missing { max-height: 10rem; overflow: auto; margin: 8px 0 0; }
+.unavailable-tables { margin-top: 12px; }
+.workbook-row { margin-left: 8px; color: var(--ed-text-color-secondary); }
 .model-form {
   width: calc(100% - 280px);
   position: absolute;

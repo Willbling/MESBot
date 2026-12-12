@@ -71,6 +71,7 @@ class TableSelection(BaseModel):
     table_name: str
     table_comment: Optional[str] = None
     notes: Optional[WorkbookNotes] = None
+    allow_unavailable: bool = False
 
 
 class ImportSummary(BaseModel):

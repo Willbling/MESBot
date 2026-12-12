@@ -195,13 +195,9 @@ small,
   width: 100%;
 }
 #login-error,
-#notice,
-.error-explanation {
+#notice {
   color: #181818;
   white-space: pre-wrap;
-}
-:root[data-mode='dark'] .error-explanation {
-  color: var(--ink);
 }
 .error {
   color: var(--error);

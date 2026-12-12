@@ -54,8 +54,6 @@ function showQuestionError(card, value) {
   const message = detail?.message || value || '后端执行失败'
   card.add(message.startsWith('需要补充信息：') ? '等待补充信息' : '执行失败')
   card.box.append(element('p', message, 'error'))
-  if (detail?.analysis) card.box.append(element('p', '原因分析　' + detail.analysis, 'error-explanation'))
-  if (detail?.advice) card.box.append(element('p', '处理建议　' + detail.advice, 'error-explanation'))
 }
 function status(message = '') {
   $('notice').textContent = message

@@ -2,6 +2,12 @@
   "mes_default_datasource": "แหล่งข้อมูลเริ่มต้น",
   "mes_set_default_datasource": "ตั้งเป็นแหล่งข้อมูลเริ่มต้น",
   "schema_health": {
+    "all_tables": "ตารางทั้งหมด",
+    "table_name": "ชื่อตาราง",
+    "table_description": "คำอธิบายตาราง",
+    "detection_status": "สถานะการตรวจสอบ",
+    "actions": "การดำเนินการ",
+    "delete_table": "ลบตาราง “{name}” ออกจากการตั้งค่าแหล่งข้อมูลหรือไม่",
     "check_report": "ตรวจสอบรายงานนี้",
     "dependency": "ตรวจสอบการอ้างอิง",
     "all_dependencies": "ทุกสถานะการอ้างอิง",
@@ -70,6 +76,8 @@
     "confirm": "นำเข้าไปยัง {source} หรือไม่ เพิ่ม {created} อัปเดต {updated} ขาดคำสั่งหลัก {missing_sql}"
   },
   "remarks": {
+    "import_disabled": "ปิดใช้งานโดยค่าเริ่มต้นเมื่อนำเข้า",
+    "select_import": "เลือกตารางที่จะนำเข้าอย่างน้อยหนึ่งตาราง",
     "upload": "เลือกตารางจาก Excel หมายเหตุ",
     "match": "พบ {count} จาก {total} ตาราง",
     "missing": "ไม่พบตาราง",

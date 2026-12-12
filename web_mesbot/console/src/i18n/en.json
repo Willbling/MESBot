@@ -2,6 +2,12 @@
   "mes_default_datasource": "Default datasource",
   "mes_set_default_datasource": "Set as default datasource",
   "schema_health": {
+    "all_tables": "All tables",
+    "table_name": "Table name",
+    "table_description": "Table description",
+    "detection_status": "Check status",
+    "actions": "Actions",
+    "delete_table": "Remove table “{name}” from the data source configuration?",
     "check_report": "Check this report",
     "dependency": "Dependency check",
     "all_dependencies": "All dependency statuses",
@@ -70,6 +76,8 @@
     "confirm": "Import into {source}? New {created}, updated {updated}, missing primary SQL {missing_sql}."
   },
   "remarks": {
+    "import_disabled": "Disabled on import",
+    "select_import": "Select at least one table to import",
     "upload": "Select tables from remarks Excel",
     "match": "Matched {count} of {total} tables",
     "missing": "Tables not found",

@@ -2,6 +2,12 @@
   "mes_default_datasource": "默认数据源",
   "mes_set_default_datasource": "设置默认数据源",
   "schema_health": {
+    "all_tables": "所有表",
+    "table_name": "表名",
+    "table_description": "表描述",
+    "detection_status": "检测状态",
+    "actions": "操作",
+    "delete_table": "确定从数据源配置中移除表「{name}」？",
     "check_report": "检测此报表",
     "dependency": "依赖检测",
     "all_dependencies": "全部依赖状态",
@@ -70,6 +76,8 @@
     "confirm": "导入到 {source}？新增 {created} 份，更新 {updated} 份，缺主查询 {missing_sql} 份。"
   },
   "remarks": {
+    "import_disabled": "导入后默认停用",
+    "select_import": "请先勾选要导入的表",
     "upload": "从备注 Excel 选表",
     "match": "匹配 {count} / {total} 张表",
     "missing": "未找到的表",

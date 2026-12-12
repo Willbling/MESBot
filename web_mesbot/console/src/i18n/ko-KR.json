@@ -2,6 +2,12 @@
   "mes_default_datasource": "기본 데이터 소스",
   "mes_set_default_datasource": "기본 데이터 소스로 설정",
   "schema_health": {
+    "all_tables": "모든 테이블",
+    "table_name": "테이블 이름",
+    "table_description": "테이블 설명",
+    "detection_status": "검사 상태",
+    "actions": "작업",
+    "delete_table": "데이터 소스 설정에서 테이블 ‘{name}’을(를) 제거하시겠습니까?",
     "check_report": "이 보고서 검사",
     "dependency": "종속성 검사",
     "all_dependencies": "모든 종속성 상태",
@@ -70,6 +76,8 @@
     "confirm": "{source}에 가져올까요? 신규 {created}, 수정 {updated}, 기본 쿼리 누락 {missing_sql}."
   },
   "remarks": {
+    "import_disabled": "가져올 때 기본적으로 비활성화",
+    "select_import": "가져올 테이블을 하나 이상 선택하세요",
     "upload": "Excel 설명에서 테이블 선택",
     "match": "{total}개 중 {count}개 일치",
     "missing": "찾을 수 없는 테이블",

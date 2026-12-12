@@ -2,6 +2,12 @@
   "mes_default_datasource": "預設資料來源",
   "mes_set_default_datasource": "設定預設資料來源",
   "schema_health": {
+    "all_tables": "所有表",
+    "table_name": "表名",
+    "table_description": "表描述",
+    "detection_status": "檢測狀態",
+    "actions": "操作",
+    "delete_table": "確定從資料來源設定中移除表格「{name}」？",
     "check_report": "檢測此報表",
     "dependency": "相依性檢測",
     "all_dependencies": "所有相依狀態",
@@ -70,6 +76,8 @@
     "confirm": "匯入至 {source}？新增 {created} 份，更新 {updated} 份，缺主查詢 {missing_sql} 份。"
   },
   "remarks": {
+    "import_disabled": "匯入後預設停用",
+    "select_import": "請先勾選要匯入的表格",
     "upload": "從備註 Excel 選表",
     "match": "符合 {count} / {total} 張表",
     "missing": "未找到的表",

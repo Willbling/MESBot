@@ -114,7 +114,13 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
     if (path === '/chat/default-model') return reply({id:'40',name:'默认试验模型',supplier:7})
     if (path === '/mes/datasource/default') return reply(null)
     if (path === '/user/info') return reply({account:'admin',name:'Administrator'})
-    if (path === '/chat/list') return reply([])
+    if (path === '/chat/list') return reply([{id:'900',brief:'待补充的历史会话'}])
+    if (path === '/chat/900/with_data') return reply({id:'900',records:[{
+      id:'899', question:'查询 DG-SMT 产线', error:JSON.stringify({
+        message:'需要补充信息：请提供产线编号。',
+        analysis:'当前步骤未能完成。', advice:'请展开执行详情确认失败步骤。',
+      }),
+    }]})
     if (path === '/datasource/list') return reply([{id:'7',name:'测试产线',type:'mysql'}])
     if (path === '/chat/model-options') return reply([{id:'30',name:'试验模型',supplier:3}])
     if (path === '/chat/start') return reply({id:'901',datasource:'7',brief:'测试会话'})
@@ -132,6 +138,7 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
           analysis:'查询混用了聚合函数和未分组的表达式。',advice:'请按工单号和月份分组。'})}]
       return route.fulfill({contentType:'text/event-stream',body:events.map(e=>'data:'+JSON.stringify(e)+'\n\n').join('')})
     }
+    if (path === '/chat/record/899/log') return reply({steps:[]})
     if (path === '/chat/record/902/log') return reply({steps:[{operate:'GENERATE_SQL', finish_time:'now',
       message:[{type:'system',content:'仅查询工单'}], reasoning_content:'核对工单字段'},
       {operate:'FILTER_TERMS',finish_time:'now',local_operation:true,message:[]},
@@ -186,12 +193,14 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
   await page.getByLabel('问题',{exact:true}).fill('继续查询')
   await page.getByLabel('问题',{exact:true}).press('Control+Enter')
   await expect(page.getByText('ORA-00937: not a single-group group function')).toHaveClass('error')
-  await expect(page.getByText(/原因分析.*查询混用了聚合函数/)).toHaveCSS('color', 'rgb(24, 24, 24)')
-  await expect(page.getByText(/处理建议.*请按工单号和月份分组/)).toBeVisible()
+  await expect(page.getByText(/原因分析|处理建议/)).toHaveCount(0)
   expect(payloads).toEqual([
     {chat_id:'901',trace_steps:true,question:'查询测试产线',custom_model:'30'},
     {chat_id:'901',trace_steps:true,question:'继续查询'},
   ])
+  await page.getByRole('button',{name:'待补充的历史会话',exact:true}).click()
+  await expect(page.getByText('需要补充信息：请提供产线编号。')).toHaveClass('error')
+  await expect(page.getByText(/原因分析|处理建议/)).toHaveCount(0)
 })
 
 test('右侧滚动条延伸到窗口底部，长回答末行停在输入框上方', async ({page}) => {
@@ -505,14 +514,23 @@ test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', 
   await expect(frame.getByText('修改过的名称',{exact:true})).toHaveCount(0)
 })
 
-test('数据源检测按表和字段显示可筛选的结构状态', async ({page}) => {
+test('所有表可筛选、编辑、移除，未找到的表可选中导入', async ({page}) => {
   await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
   await page.route('**/xpack_static/license-generator.umd.js*', route => route.fulfill({
     contentType:'application/javascript',
     body:'window.LicenseGenerator={init:async()=>{},generateRouters:()=>{},getLicense:()=>({}),generate:()=>""}'
   }))
-  const source = {id:'42',name:'检测数据源',type:'oracle',type_name:'Oracle',num:2}
+  const source = {id:'42',name:'检测数据源',type:'oracle',type_name:'Oracle',num:'3/3',
+    configuration:JSON.stringify({host:'fixture',port:1521,username:'fixture',database:'test',
+      dbSchema:'FIXTURE',mode:'service_name'})}
+  let tables = [
+    {id:'100',ds_id:'42',table_name:'REPAIR',custom_comment:'维修记录',checked:true},
+    {id:'101',ds_id:'42',table_name:'PROCESS',checked:true},
+    {id:'102',ds_id:'42',table_name:'DISABLED',checked:false},
+  ]
   let checkedTable
+  let imported
+  const savedStates = []
   await page.route('**/api/v1/**', route => {
     const url = new URL(route.request().url())
     const path = url.pathname.split('/api/v1')[1]
@@ -520,10 +538,27 @@ test('数据源检测按表和字段显示可筛选的结构状态', async ({pag
     if (path === '/user/info') data = {id:1,account:'admin',oid:1,language:'zh-CN',weight:2}
     if (path === '/datasource/list') data = [source]
     if (path === '/datasource/get/42') data = source
-    if (path === '/datasource/tableList/42') data = [
-      {id:'100',ds_id:'42',table_name:'REPAIR',checked:true},
-      {id:'101',ds_id:'42',table_name:'PROCESS',checked:true},
+    if (path === '/datasource/tableList/42') data = tables
+    if (path === '/datasource/editTable') {
+      const {id, checked} = route.request().postDataJSON()
+      savedStates.push({id, checked})
+      tables = tables.map(table => table.id === id ? {...table, checked} : table)
+    }
+    if (path === '/datasource/getTables/42') data = ['REPAIR','PROCESS','DISABLED'].map(tableName => ({tableName}))
+    if (path === '/mes/datasource/previewRemarkWorkbook') data = [
+      {name:'ABSENT',row:2,comment:'历史工单',fields:{WORK_ORDER:'工单编号'}},
+      {name:'SKIPPED',row:3,comment:'',fields:{}},
     ]
+    if (path === '/datasource/chooseTables/42') {
+      imported = route.request().postDataJSON()
+      tables = [...tables,{id:'103',ds_id:'42',table_name:'ABSENT',custom_comment:'历史工单',checked:false}]
+      data = {import_result:{tables:1,fields:0,missing_fields:['ABSENT.WORK_ORDER']}}
+    }
+    if (path === '/mes/datasource/42/tables/101') {
+      expect(route.request().method()).toBe('DELETE')
+      tables = tables.filter(table => table.id !== '101')
+      data = null
+    }
     if (path === '/datasource/fieldList/42/100') data = [
       {id:'200',field_name:'ID',field_type:'NUMBER',checked:true},
       {id:'201',field_name:'REPAIR_TIME',field_type:'DATE',checked:true},
@@ -531,11 +566,13 @@ test('数据源检测按表和字段显示可筛选的结构状态', async ({pag
     if (path === '/datasource/previewData/42') data = {data:[]}
     if (path === '/mes/datasource/42/structureStatus') {
       if (route.request().method() === 'POST') checkedTable = url.searchParams.get('table_id')
-      data = {tables: checkedTable ? {
-        100:{status:'abnormal',code:'field_issue',fields:{
+      data = {tables: {
+        101:{status:'normal',code:'normal',fields:{}},
+        ...(checkedTable && {100:{status:'abnormal',code:'field_issue',fields:{
           200:{status:'normal',code:'normal'},201:{status:'abnormal',code:'missing_field'},
-        }},
-      } : {}}
+        }}}),
+        102:{status:'abnormal',code:'missing_table',fields:{}},
+      }}
     }
     return route.fulfill({json:{code:0,data}})
   })
@@ -543,7 +580,44 @@ test('数据源检测按表和字段显示可筛选的结构状态', async ({pag
   await page.locator('#ds-tab').click()
   const frame = page.frameLocator('#admin-frame')
   await frame.getByText(source.name,{exact:true}).click()
-  await frame.locator('.side-list').getByText('REPAIR',{exact:true}).click()
+  const overview = frame.getByRole('region',{name:'所有表'})
+  const allTables = frame.getByRole('button',{name:'所有表',exact:true})
+  const tableSearch = frame.locator('.side-list').getByPlaceholder('搜索',{exact:true})
+  await expect(overview.getByText('维修记录',{exact:true})).toBeVisible()
+  await expect(allTables).toHaveAttribute('aria-current','page')
+  const overviewEntry = await allTables.boundingBox()
+  const tableSearchBox = await tableSearch.boundingBox()
+  expect(overviewEntry.y + overviewEntry.height).toBeLessThan(tableSearchBox.y)
+  const row = name => overview.getByRole('row').filter({has:frame.getByText(name,{exact:true})})
+  await expect(row('DISABLED').getByText('DISABLED',{exact:true})).toHaveClass(/inactive/)
+  const enabledSwitch = row('PROCESS').getByRole('switch')
+  await expect(enabledSwitch).toBeChecked()
+  await enabledSwitch.press('Space')
+  await expect(enabledSwitch).not.toBeChecked()
+  await enabledSwitch.press('Space')
+  await expect(enabledSwitch).toBeChecked()
+  expect(savedStates).toEqual([{id:'101',checked:false},{id:'101',checked:true}])
+  await expect(row('PROCESS').getByText('PROCESS',{exact:true})).toHaveCSS('color', 'rgb(31, 35, 41)')
+  await expect(row('PROCESS').getByText('正常',{exact:true})).toHaveCSS('color', 'rgb(31, 35, 41)')
+  await expect(row('PROCESS').getByRole('button',{name:'编辑'})).toHaveCSS('color', 'rgb(31, 35, 41)')
+  const selectOption = async (select, label) => {
+    await select.press('ArrowDown')
+    const options = frame.locator('#' + await select.getAttribute('aria-controls'))
+    await options.getByRole('option',{name:label,exact:true}).click()
+  }
+  const filterColumn = async (name, label) => {
+    await overview.getByRole('button',{name,exact:true}).click()
+    await frame.getByRole('menuitem',{name:label,exact:true}).click()
+  }
+  await filterColumn('筛选状态','已关闭')
+  await expect(row('REPAIR')).toHaveCount(0)
+  await filterColumn('筛选状态','全部状态')
+  await filterColumn('检测状态','异常')
+  await expect(row('REPAIR')).toHaveCount(0)
+  await expect(row('DISABLED')).toBeVisible()
+  await filterColumn('检测状态','全部检测状态')
+  await row('REPAIR').getByRole('button',{name:'编辑',exact:true}).click()
+  await expect(allTables).not.toHaveAttribute('aria-current','page')
   const tableName = frame.locator('.side-list').getByText('REPAIR',{exact:true})
   await expect(tableName).toHaveClass(/pending/)
   await frame.getByRole('button',{name:'检测此表',exact:true}).click()
@@ -553,7 +627,8 @@ test('数据源检测按表和字段显示可筛选的结构状态', async ({pag
   expect(checkedTable).toBe('100')
   await expect(frame.locator('.info-table').getByText('正常',{exact:true})).toHaveCSS('color','rgb(8, 123, 97)')
   await frame.locator('.side-list').getByRole('combobox',{name:'结构检测'}).press('ArrowDown')
-  await frame.getByRole('option',{name:'异常',exact:true}).click()
+  const tableFilter = frame.locator('.side-list').getByRole('combobox',{name:'结构检测'})
+  await frame.locator('#' + await tableFilter.getAttribute('aria-controls')).getByRole('option',{name:'异常',exact:true}).click()
   await expect(frame.locator('.side-list').getByText('PROCESS',{exact:true})).toHaveCount(0)
   const fieldFilter = frame.locator('.info-table').getByRole('combobox',{name:'结构检测'})
   await fieldFilter.press('ArrowDown')
@@ -561,4 +636,26 @@ test('数据源检测按表和字段显示可筛选的结构状态', async ({pag
   await fieldOptions.getByRole('option',{name:'异常',exact:true}).click()
   await expect(frame.getByRole('cell',{name:'ID',exact:true})).toHaveCount(0)
   await expect(frame.getByRole('cell',{name:'REPAIR_TIME',exact:true})).toBeVisible()
+  await selectOption(tableFilter,'全部检测状态')
+  await allTables.click()
+  await expect(allTables).toHaveAttribute('aria-current','page')
+  await row('PROCESS').getByRole('button',{name:'删除',exact:true}).click()
+  await frame.getByRole('dialog').getByRole('button',{name:'删除',exact:true}).click()
+  await expect(row('PROCESS')).toHaveCount(0)
+  await frame.getByRole('button',{name:'选择数据表',exact:true}).click()
+  await frame.locator('input[type="file"][accept=".xlsx"]').setInputFiles({
+    name:'remarks.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer:Buffer.from('workbook fixture'),
+  })
+  const absent = frame.getByRole('checkbox',{name:/ABSENT/})
+  await expect(absent).not.toBeChecked()
+  await frame.locator('label').filter({hasText:'ABSENT'}).click()
+  await expect(absent).toBeChecked()
+  await frame.getByRole('button',{name:'保存选表并导入备注',exact:true}).click()
+  await expect(frame.getByText(/已写入 1 条表备注/)).toBeVisible()
+  expect(imported).toContainEqual({table_name:'ABSENT',table_comment:'',allow_unavailable:true,
+    notes:{comment:'历史工单',fields:{WORK_ORDER:'工单编号'}}})
+  expect(imported.some(item => item.table_name === 'SKIPPED')).toBe(false)
+  await frame.getByRole('button',{name:'确定',exact:true}).click()
+  await expect(row('ABSENT').getByText('ABSENT',{exact:true})).toHaveClass(/inactive/)
 })

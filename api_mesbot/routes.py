@@ -2,8 +2,9 @@
 import asyncio
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
-from sqlalchemy import select
-from apps.datasource.models.datasource import CoreDatasource
+from sqlalchemy import delete, func, select
+from apps.datasource.crud.embedding_state import invalidate_metadata
+from apps.datasource.models.datasource import CoreDatasource, CoreField, CoreTable
 from apps.system.models.system_model import WorkspaceModel
 
 from apps.chat.api.chat import question_answer_inner
@@ -11,6 +12,7 @@ from apps.chat.models.chat_model import ChatQuestion, PageQuestion
 from .workflow import MESQuestionService
 from apps.system.schemas.permission import SqlbotPermission, require_permissions
 from common.core.deps import CurrentAssistant, CurrentUser, SessionDep, Trans
+from common.utils.embedding_threads import run_save_ds_embeddings
 
 from .report_routes import router as report_router
 from .schema_health import inspect_schema, structure_status
@@ -57,6 +59,38 @@ async def datasource_structure_status(session: SessionDep, current_user: Current
     if ds is None:
         raise HTTPException(404, trans("i18n_mes_reports.missing"))
     return structure_status(session, ds)
+
+
+@router.delete("/mes/datasource/{ds_id}/tables/{table_id}")
+@require_permissions(permission=manage_structure)
+async def delete_datasource_table(session: SessionDep, current_user: CurrentUser, trans: Trans,
+                                  ds_id: int, table_id: int) -> None:
+    source = session.scalar(select(CoreDatasource).where(
+        CoreDatasource.id == ds_id, CoreDatasource.oid == current_user.oid).with_for_update())
+    table = session.scalar(select(CoreTable).where(CoreTable.id == table_id, CoreTable.ds_id == ds_id))
+    if source is None or table is None:
+        raise HTTPException(404, trans("i18n_table_not_exist"))
+
+    invalidate_metadata(session, ds_id, [table_id])
+    session.execute(delete(CoreField).where(CoreField.ds_id == ds_id, CoreField.table_id == table_id))
+    session.delete(table)
+    if source.table_relation:
+        key = str(table_id)
+        source.table_relation = [
+            cell for cell in source.table_relation
+            if not isinstance(cell, dict) or (
+                str(cell.get("id")) != key
+                and all(not isinstance(endpoint, dict) or str(endpoint.get("cell")) != key
+                        for endpoint in (cell.get("source"), cell.get("target")))
+            )
+        ]
+    session.flush()
+    count = session.scalar(select(func.count()).select_from(CoreTable).where(CoreTable.ds_id == ds_id))
+    _, separator, total = (source.num or "").partition("/")
+    if separator:
+        source.num = f"{count}/{total}"
+    session.commit()
+    run_save_ds_embeddings([ds_id])
 
 
 @router.post("/mes/datasource/{ds_id}/structureStatus")

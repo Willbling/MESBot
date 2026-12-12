@@ -47,6 +47,8 @@ export const datasourceApi = {
     request.post(`/datasource/execSql/${id}`, { sql: sql }),
   chooseTables: (id: number, data: any) => request.post(`/datasource/chooseTables/${id}`, data),
   tableList: (id: number) => request.post(`/datasource/tableList/${id}`),
+  deleteTable: (dsId: string | number, tableId: string | number) =>
+    request.delete(`/mes/datasource/${dsId}/tables/${tableId}`),
   fieldList: (ds_id: number, id: number, data = { fieldName: '' }) =>
     request.post(`/datasource/fieldList/${ds_id}/${id}`, data),
   previewData: (id: number, data: any) => request.post(`/datasource/previewData/${id}`, data),

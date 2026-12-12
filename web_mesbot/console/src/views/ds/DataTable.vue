@@ -1,19 +1,21 @@
 <script lang="ts" setup>
-import { ref, computed, onMounted, reactive } from 'vue'
+import { ref, computed, onMounted, reactive, watch } from 'vue'
 import { datasourceApi, type StructureStatus } from '@/api/datasource'
 import SchemaHealthText from '@/components/SchemaHealthText.vue'
+import ReportColumnFilter from '@/views/system/ReportColumnFilter.vue'
 import icon_right_outlined from '@/assets/svg/icon_right_outlined.svg'
 import icon_form_outlined from '@/assets/svg/icon_form_outlined.svg'
 import icon_import_outlined from '@/assets/svg/icon_import_outlined.svg'
 import icon_searchOutline_outlined from '@/assets/svg/icon_search-outline_outlined.svg'
 import EmptyBackground from '@/views/dashboard/common/EmptyBackground.vue'
 import edit from '@/assets/svg/icon_edit_outlined.svg'
+import deleteIcon from '@/assets/svg/icon_delete.svg'
 import { useI18n } from 'vue-i18n'
 import ParamsForm from './ParamsForm.vue'
 import UploaderRemark from '@/views/system/excel-upload/UploaderRemark.vue'
 import TableRelationship from '@/views/ds/TableRelationship.vue'
 import icon_mindnote_outlined from '@/assets/svg/icon_mindnote_outlined.svg'
-import { Refresh } from '@element-plus/icons-vue'
+import { Grid, Refresh } from '@element-plus/icons-vue'
 import { debounce } from 'lodash-es'
 
 interface Table {
@@ -65,13 +67,38 @@ const activeRelationship = ref(false)
 const keywords = ref('')
 const structure = ref<StructureStatus>({ tables: {} })
 const tableHealthFilter = ref('')
+const tableEnabledFilter = ref('')
+const overviewPage = ref(1)
+const overviewPageSize = 25
+const deletingTable = ref(false)
+const savingTableStatus = reactive(new Set<string | number>())
 const fieldHealthFilter = ref('')
 const checkingStructure = ref(false)
 const healthOptions = ['normal', 'abnormal', 'pending']
+const overviewHealthOptions = computed(() =>
+  healthOptions.map(value => ({ value, label: t('schema_health.' + value) }))
+)
+const overviewEnabledOptions = computed(() => [
+  { value: 'enabled', label: t('mes_reports.enabled') },
+  { value: 'disabled', label: t('mes_reports.disabled') },
+])
 const tableListWithSearch = computed(() => tableList.value.filter((ele) =>
-  ele.table_name.toLowerCase().includes(keywords.value.toLowerCase()) &&
+  [ele.table_name, ele.custom_comment || ele.table_comment || ''].some(value =>
+    value.toLowerCase().includes(keywords.value.trim().toLowerCase())) &&
   (!tableHealthFilter.value || (structure.value.tables[ele.id]?.status || 'pending') === tableHealthFilter.value)
 ))
+const overviewTables = computed(() => tableListWithSearch.value.filter(table =>
+  !tableEnabledFilter.value || table.checked === (tableEnabledFilter.value === 'enabled')
+))
+const overviewRows = computed(() => overviewTables.value.slice(
+  (overviewPage.value - 1) * overviewPageSize, overviewPage.value * overviewPageSize
+))
+watch([keywords, tableHealthFilter, tableEnabledFilter], () => { overviewPage.value = 1 })
+watch(() => overviewTables.value.length, count => {
+  overviewPage.value = Math.min(overviewPage.value, Math.max(1, Math.ceil(count / overviewPageSize)))
+})
+const tableNameClass = (table: any) =>
+  table.checked ? structure.value.tables[table.id]?.status || 'pending' : 'inactive'
 const checkStructure = async (tableId?: string | number) => {
   checkingStructure.value = true
   try {
@@ -83,6 +110,10 @@ const checkStructure = async (tableId?: string | number) => {
 const total = ref(1000)
 const showNum = ref(100)
 const currentTable = ref<any>({})
+const showAllTables = () => {
+  activeRelationship.value = false
+  currentTable.value = {}
+}
 const ds = ref<any>({})
 const btnSelect = ref('d')
 const isDrag = ref(false)
@@ -178,22 +209,22 @@ const clickTable = (table: any) => {
   if (activeRelationship.value) return
   loading.value = true
   currentTable.value = table
+  btnSelect.value = 'd'
+  fieldHealthFilter.value = ''
   fieldList.value = []
   pageInfo.total = 0
   previewData.value = []
   datasourceApi
     .fieldList(table.ds_id, table.id)
     .then((res) => {
+      if (currentTable.value !== table) return
       fieldList.value = res
       pageInfo.total = res.length
       pageInfo.currentPage = 1
       fieldName.value = ''
-      datasourceApi.previewData(props.info.id, buildData()).then((res) => {
-        previewData.value = res
-      })
     })
     .finally(() => {
-      loading.value = false
+      if (currentTable.value === table) loading.value = false
     })
 }
 
@@ -204,14 +235,22 @@ const editTable = () => {
   tableComment.value = currentTable.value.custom_comment
   tableDialog.value = true
 }
-const changeChecked = () => {
-  datasourceApi.saveTable(currentTable.value).then(() => {
+const changeChecked = async (table: { id: string | number; checked: boolean }, checked: boolean) => {
+  if (savingTableStatus.has(table.id)) return
+  savingTableStatus.add(table.id)
+  try {
+    await datasourceApi.saveTable({ ...table, checked })
+    table.checked = checked
     ElMessage({
       message: t('common.save_success'),
       type: 'success',
       showClose: true,
     })
-  })
+  } catch {
+    // The request client displays the server response.
+  } finally {
+    savingTableStatus.delete(table.id)
+  }
 }
 const saveTable = () => {
   currentTable.value.custom_comment = tableComment.value
@@ -233,11 +272,31 @@ const refresh = () => {
   datasourceApi.tableList(props.info.id).then((res) => {
     tableList.value = res
     if (!currentTable.value.table_name) return
-    const nameArr = tableList.value.map((ele: any) => ele.table_name)
-    if (!nameArr.includes(currentTable.value.table_name)) {
-      currentTable.value = {}
-    }
+    const selected = tableList.value.find(table => table.id === currentTable.value.id)
+    if (selected) clickTable(selected)
+    else showAllTables()
   })
+}
+
+const deleteTable = async (table: any) => {
+  if (deletingTable.value) return
+  deletingTable.value = true
+  try {
+    await ElMessageBox.confirm(t('schema_health.delete_table', { name: table.table_name }), {
+      confirmButtonType: 'danger',
+      confirmButtonText: t('dashboard.delete'),
+      cancelButtonText: t('common.cancel'),
+    })
+    await datasourceApi.deleteTable(props.info.id, table.id)
+    tableList.value = tableList.value.filter(item => item.id !== table.id)
+    if (currentTable.value.id === table.id) showAllTables()
+    emits('refresh')
+    ElMessage.success(t('dashboard.delete_success'))
+  } catch {
+    // Cancellation and request errors are handled by the dialog and request client.
+  } finally {
+    deletingTable.value = false
+  }
 }
 
 const saveField = () => {
@@ -403,6 +462,17 @@ const btnSelectClick = (val: any) => {
     </div>
     <div class="content">
       <div class="side-list">
+        <div class="side-overview">
+          <button
+            type="button"
+            class="all-tables-link"
+            :aria-current="!currentTable.id && !activeRelationship ? 'page' : undefined"
+            @click="showAllTables"
+          >
+            <el-icon size="16"><Grid /></el-icon>
+            {{ t('schema_health.all_tables') }}
+          </button>
+        </div>
         <div class="select-table_top">
           {{ $t('ds.tables') }}
 
@@ -412,7 +482,7 @@ const btnSelectClick = (val: any) => {
             :content="$t('ds.form.choose_tables')"
             placement="top"
           >
-            <el-button style="margin-right: -4px" text @click="handleSelectTableList">
+            <el-button style="margin-right: -4px" text :aria-label="t('ds.form.choose_tables')" @click="handleSelectTableList">
               <el-icon size="18">
                 <icon_form_outlined></icon_form_outlined>
               </el-icon>
@@ -463,7 +533,7 @@ const btnSelectClick = (val: any) => {
               <el-icon size="16">
                 <icon_form_outlined></icon_form_outlined>
               </el-icon>
-              <span class="name" :class="structure.tables[ele.id]?.status || 'pending'">{{ ele.table_name }}</span>
+              <span class="name table-label" :class="tableNameClass(ele)">{{ ele.table_name }}</span>
             </div>
           </el-scrollbar>
           <EmptyBackground
@@ -504,14 +574,62 @@ const btnSelectClick = (val: any) => {
         </div>
       </div>
 
+      <section v-else-if="!currentTable.id" v-loading="initLoading" class="info-table table-overview"
+        :aria-label="t('schema_health.all_tables')">
+        <el-table :data="overviewRows" row-key="id" height="100%">
+          <el-table-column :label="t('schema_health.table_name')" min-width="170">
+            <template #default="{ row }">
+              <span class="table-label" :class="tableNameClass(row)">{{ row.table_name }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('schema_health.table_description')" min-width="200" show-overflow-tooltip>
+            <template #default="{ row }">{{ row.custom_comment || row.table_comment || '—' }}</template>
+          </el-table-column>
+          <el-table-column :label="t('datasource.enabled_status')" width="115">
+            <template #header>
+              <ReportColumnFilter v-model="tableEnabledFilter" :label="t('datasource.enabled_status')"
+                :filter-label="t('mes_reports.filter_enabled')" :all-label="t('mes_reports.all_statuses')"
+                :options="overviewEnabledOptions" />
+            </template>
+            <template #default="{ row }">
+              <el-switch :model-value="row.checked" size="small" :aria-label="t('datasource.enabled_status')"
+                :disabled="savingTableStatus.has(row.id)" @change="changeChecked(row, $event === true)" />
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('schema_health.detection_status')" min-width="155">
+            <template #header>
+              <ReportColumnFilter v-model="tableHealthFilter" :label="t('schema_health.detection_status')"
+                :filter-label="t('schema_health.detection_status')" :all-label="t('schema_health.all_structures')"
+                :options="overviewHealthOptions" />
+            </template>
+            <template #default="{ row }">
+              <span class="overview-health">{{ t('schema_health.' + (structure.tables[row.id]?.code || 'pending')) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('schema_health.actions')" width="90" fixed="right">
+            <template #default="{ row }">
+              <div class="overview-actions">
+                <button type="button" :title="t('datasource.edit')" :aria-label="t('datasource.edit')"
+                  @click="clickTable(row)"><el-icon size="16"><edit /></el-icon></button>
+                <button type="button" :title="t('dashboard.delete')" :aria-label="t('dashboard.delete')"
+                  :disabled="deletingTable || savingTableStatus.has(row.id)"
+                  @click="deleteTable(row)"><el-icon size="16"><deleteIcon /></el-icon></button>
+              </div>
+            </template>
+          </el-table-column>
+        </el-table>
+        <el-pagination v-if="overviewTables.length > overviewPageSize" v-model:current-page="overviewPage"
+          :total="overviewTables.length" :page-size="overviewPageSize" layout="total, prev, pager, next" />
+      </section>
+
       <div
-        v-if="currentTable.table_name && !activeRelationship"
+        v-else
         v-loading="loading"
         class="info-table"
       >
         <div class="table-name">
           <div class="name">
-            {{ currentTable.table_name }}
+            <span class="table-label" :class="tableNameClass(currentTable)">{{ currentTable.table_name }}</span>
             <div
               style="
                 display: inline-flex;
@@ -522,10 +640,11 @@ const btnSelectClick = (val: any) => {
               "
             >
               <el-switch
-                v-model="currentTable.checked"
+                :model-value="currentTable.checked"
                 size="small"
                 style="margin-right: 8px"
-                @change="changeChecked"
+                :disabled="savingTableStatus.has(currentTable.id)"
+                @change="changeChecked(currentTable, $event === true)"
               />
 
               {{ currentTable.checked ? t('user.disable') : t('user.enable') }}
@@ -790,6 +909,30 @@ const btnSelectClick = (val: any) => {
       padding: 8px 16px;
       height: 100%;
       border-right: 1px solid #1f232926;
+      display: flex;
+      flex-direction: column;
+      .side-overview {
+        flex: none;
+        padding: 4px 0 12px;
+        margin-bottom: 8px;
+        border-bottom: 1px solid #1f232926;
+      }
+      .all-tables-link {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding: 6px 8px;
+        min-height: 36px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+        &:hover, &[aria-current='page'] { background: var(--ed-color-primary-1a, #1cba901a); }
+        &:focus-visible { outline: 2px solid var(--ed-color-primary); outline-offset: 2px; }
+      }
       .table-relationship {
         height: 56px;
         width: 100%;
@@ -849,7 +992,8 @@ const btnSelectClick = (val: any) => {
       }
 
       .list-content {
-        height: calc(100% - 156px);
+        flex: 1;
+        min-height: 0;
         .no-result {
           margin-top: 72px;
           font-weight: 400;
@@ -886,9 +1030,6 @@ const btnSelectClick = (val: any) => {
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            &.normal { color: #087b61; }
-            &.abnormal { color: #b42318; }
-            &.pending { color: var(--ed-text-color-primary, #181818); }
           }
           &:hover {
             background: #1f23291a;
@@ -912,6 +1053,40 @@ const btnSelectClick = (val: any) => {
           width: 100%;
           color: var(--ed-text-color-secondary);
           font-size: var(--ed-font-size-base);
+        }
+      }
+    }
+    .table-label {
+      &.normal { color: #087b61; }
+      &.abnormal { color: #b42318; }
+      &.pending { color: var(--ed-text-color-primary, #181818); }
+      &.inactive { color: var(--ed-text-color-secondary, #646a73); }
+    }
+    .table-overview {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 16px;
+      .ed-table { flex: 1; min-height: 0; }
+      .ed-pagination { justify-content: flex-end; }
+      .table-label.normal, .overview-health, .overview-actions button {
+        color: var(--ed-text-color-primary, #1f2329);
+      }
+      .overview-actions {
+        display: flex;
+        gap: 4px;
+        button {
+          display: inline-grid;
+          place-items: center;
+          width: 24px;
+          height: 24px;
+          padding: 0;
+          border: 0;
+          border-radius: 4px;
+          background: transparent;
+          cursor: pointer;
+          &:enabled:hover { background: #1f23291a; }
+          &:disabled { opacity: 0.5; cursor: default; }
         }
       }
     }
