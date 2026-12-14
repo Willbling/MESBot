@@ -950,6 +950,45 @@ option:checked {
 .history-menu button { text-align: left; background: transparent; border: 0; padding: .55rem .8rem; }
 .history-menu button:hover, .history-menu button:focus-visible { background: var(--hover); }
 
+#chat-delete {
+  width: min(30rem, calc(100% - 2rem));
+  padding: 1.35rem 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: 0 .75rem 2.5rem #0003;
+}
+#chat-delete::backdrop {
+  background: rgb(22 25 35 / 32%);
+  backdrop-filter: blur(5px);
+}
+#chat-delete-title {
+  font-size: 1.4rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+#chat-delete-description {
+  margin-top: .7rem;
+  color: var(--muted);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+#chat-delete-name { color: var(--ink); }
+#chat-delete footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: .65rem;
+  margin-top: 1.25rem;
+}
+#chat-delete footer button { min-width: 4.25rem; }
+.chat-delete-confirm {
+  color: var(--error);
+  border-color: transparent;
+  background: rgb(190 54 50 / 12%);
+}
+.chat-delete-confirm:hover { background: rgb(190 54 50 / 21%); }
+
 #chat-search {
   align-self: start;
   margin: min(16dvh, 8rem) auto 0;

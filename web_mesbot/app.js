@@ -60,6 +60,7 @@ function status(message = '') {
 }
 function logout() {
   $('chat-search').close()
+  $('chat-delete').close()
   closeHistoryMenu()
   sessionStorage.removeItem(storageKey)
   sessionStorage.removeItem('mesbot.models')
@@ -222,6 +223,13 @@ function savePins() {
 function chatTitle(chat) {
   return chat.brief || '新会话'
 }
+const deleteChatDialog = $('chat-delete')
+deleteChatDialog.onclick = (event) => {
+  if (event.target !== deleteChatDialog) return
+  const {left, right, top, bottom} = deleteChatDialog.getBoundingClientRect()
+  if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom)
+    deleteChatDialog.close('cancel')
+}
 function closeMobileSidebar() {
   if (!$('sidebar').inert && matchMedia('(max-width: 720px)').matches)
     setChatSidebar(false, {remember: false})
@@ -302,17 +310,25 @@ function openHistoryMenu(trigger, chat) {
   }
   remove.onclick = () => {
     closeHistoryMenu()
-    if (!window.confirm('删除“' + (chat.brief || '新会话') + '”？两个页面的这段会话都会删除。')) return
-    void guarded(async () => {
-      await request('/chat/' + encodeURIComponent(chat.id), post({id: chat.id, brief: chat.brief || ''}, {method: 'DELETE'}))
-      history = history.filter(item => String(item.id) !== String(chat.id))
-      if (pinnedChats.delete(id)) savePins()
-      const memory = modelMemory()
-      delete memory[chat.id]
-      sessionStorage.setItem('mesbot.models', JSON.stringify(memory))
-      if (String(current?.id) === String(chat.id)) welcome()
-      else renderHistory()
-    })
+    if (busy) return
+    const dialog = deleteChatDialog
+    $('chat-delete-name').textContent = chatTitle(chat)
+    dialog.returnValue = ''
+    dialog.onclose = () => {
+      if (dialog.returnValue !== 'delete') return
+      void guarded(async () => {
+        await request('/chat/' + encodeURIComponent(chat.id), post({id: chat.id, brief: chat.brief || ''}, {method: 'DELETE'}))
+        history = history.filter(item => String(item.id) !== id)
+        if (pinnedChats.delete(id)) savePins()
+        const memory = modelMemory()
+        delete memory[chat.id]
+        sessionStorage.setItem('mesbot.models', JSON.stringify(memory))
+        if (String(current?.id) === id) welcome()
+        else renderHistory()
+      })
+    }
+    trigger.focus()
+    dialog.showModal()
   }
   menu.append(pin, rename, remove)
   document.body.append(menu)

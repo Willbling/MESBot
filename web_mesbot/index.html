@@ -195,6 +195,16 @@
         </div>
         <div id="chat-search-results" aria-live="polite" hidden></div>
       </dialog>
+      <dialog id="chat-delete" aria-labelledby="chat-delete-title" aria-describedby="chat-delete-description">
+        <form method="dialog">
+          <h2 id="chat-delete-title">删除后，对话将不可恢复</h2>
+          <p id="chat-delete-description">确认删除「<strong id="chat-delete-name"></strong>」。</p>
+          <footer>
+            <button type="submit" value="cancel" autofocus>取消</button>
+            <button type="submit" value="delete" class="chat-delete-confirm">删除</button>
+          </footer>
+        </form>
+      </dialog>
       <section id="management" hidden>
         <iframe id="admin-frame" title="管理页面"></iframe>
       </section>

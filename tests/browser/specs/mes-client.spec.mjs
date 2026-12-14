@@ -275,12 +275,36 @@ test('会话菜单重命名、取消删除和确认删除', async ({page}) => {
   await editor.fill('新名称')
   await editor.press('Enter')
   await expect(page.locator('#title')).toHaveText('新名称')
-  for (const confirm of [false,true]) {
-    await page.getByRole('button',{name:'会话操作：新名称'}).click()
-    page.once('dialog', dialog => confirm ? dialog.accept() : dialog.dismiss())
+  const menu = page.getByRole('button',{name:'会话操作：新名称'})
+  const confirmation = page.getByRole('dialog',{name:'删除后，对话将不可恢复'})
+  const cancel = confirmation.getByRole('button',{name:'取消',exact:true})
+  async function openConfirmation() {
+    await menu.click()
     await page.getByRole('button',{name:'删除',exact:true}).click()
-    if (!confirm) await expect(page.locator('#title')).toHaveText('新名称')
+    await expect(confirmation).toBeVisible()
+    await expect(cancel).toBeFocused()
   }
+  await openConfirmation()
+  await expect(confirmation).toHaveAccessibleDescription('确认删除「新名称」。')
+  await expect(confirmation.locator('strong')).toHaveText('新名称')
+  await expect(confirmation.getByRole('button')).toHaveCount(2)
+  expect(await confirmation.evaluate(el => getComputedStyle(el, '::backdrop').backdropFilter)).toBe('blur(5px)')
+  await cancel.click()
+  await expect(confirmation).toBeHidden()
+  await expect(menu).toBeFocused()
+  await openConfirmation()
+  await cancel.press('Escape')
+  await expect(confirmation).toBeHidden()
+  await openConfirmation()
+  await confirmation.click({position:{x:8,y:8}})
+  await expect(confirmation).toBeVisible()
+  await page.mouse.click(8,8)
+  await expect(confirmation).toBeHidden()
+  await expect(menu).toBeFocused()
+  await expect(page.locator('#title')).toHaveText('新名称')
+  expect(deletes).toBe(0)
+  await openConfirmation()
+  await confirmation.getByRole('button',{name:'删除',exact:true}).click()
   await expect(page.locator('#history .history-row')).toHaveCount(0)
   await expect(page.locator('#title')).toHaveText('生产问数')
   expect(deletes).toBe(1)
@@ -530,6 +554,7 @@ test('所有表可筛选、编辑、移除，未找到的表可选中导入', as
   ]
   let checkedTable
   let imported
+  const missingFields = Array.from({length:16}, (_, index) => 'COL_' + (index + 1))
   const savedStates = []
   await page.route('**/api/v1/**', route => {
     const url = new URL(route.request().url())
@@ -552,7 +577,9 @@ test('所有表可筛选、编辑、移除，未找到的表可选中导入', as
     if (path === '/datasource/chooseTables/42') {
       imported = route.request().postDataJSON()
       tables = [...tables,{id:'103',ds_id:'42',table_name:'ABSENT',custom_comment:'历史工单',checked:false}]
-      data = {import_result:{tables:1,fields:0,missing_fields:['ABSENT.WORK_ORDER']}}
+      data = {import_result:{tables:1,fields:0,missing_fields:[
+        'ABSENT.WORK_ORDER', ...missingFields.map(field => 'SCHEMA.REPAIR.' + field),
+      ]}}
     }
     if (path === '/mes/datasource/42/tables/101') {
       expect(route.request().method()).toBe('DELETE')
@@ -643,16 +670,47 @@ test('所有表可筛选、编辑、移除，未找到的表可选中导入', as
   await frame.getByRole('dialog').getByRole('button',{name:'删除',exact:true}).click()
   await expect(row('PROCESS')).toHaveCount(0)
   await frame.getByRole('button',{name:'选择数据表',exact:true}).click()
-  await frame.locator('input[type="file"][accept=".xlsx"]').setInputFiles({
+  const workbookButton = frame.getByRole('button',{name:'点击选择文件',exact:true})
+  const fileInput = frame.locator('input[type="file"][accept=".xlsx"]')
+  await expect(fileInput).toBeHidden()
+  const chooser = page.waitForEvent('filechooser')
+  await workbookButton.click()
+  const workbookFile = {
     name:'remarks.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     buffer:Buffer.from('workbook fixture'),
-  })
-  const absent = frame.getByRole('checkbox',{name:/ABSENT/})
+  }
+  await (await chooser).setFiles(workbookFile)
+  const filename = frame.getByText('remarks.xlsx',{exact:true})
+  const matched = frame.getByText('匹配 0 / 2 张表',{exact:true})
+  await expect(filename).toBeVisible()
+  await expect(matched).toBeVisible()
+  expect((await filename.boundingBox()).y).toBeLessThan((await matched.boundingBox()).y)
+  await frame.getByRole('button',{name:'清除文件筛选',exact:true}).click()
+  await expect(filename).toHaveCount(0)
+  await fileInput.setInputFiles(workbookFile)
+  const unavailable = frame.getByRole('group',{name:'未找到的表',exact:true})
+  const absent = unavailable.getByRole('checkbox',{name:/ABSENT/})
+  const skipped = unavailable.getByRole('checkbox',{name:/SKIPPED/})
+  const selectAll = unavailable.getByRole('checkbox',{name:'全选',exact:true})
+  const selectAllLabel = unavailable.locator('label').filter({hasText:'全选'})
   await expect(absent).not.toBeChecked()
-  await frame.locator('label').filter({hasText:'ABSENT'}).click()
+  await selectAllLabel.click()
   await expect(absent).toBeChecked()
+  await expect(skipped).toBeChecked()
+  await expect(selectAll).toBeChecked()
+  await selectAllLabel.click()
+  await expect(absent).not.toBeChecked()
+  await expect(skipped).not.toBeChecked()
+  await unavailable.locator('label').filter({hasText:'ABSENT'}).click()
+  await expect(selectAll).toHaveJSProperty('indeterminate', true)
   await frame.getByRole('button',{name:'保存选表并导入备注',exact:true}).click()
   await expect(frame.getByText(/已写入 1 条表备注/)).toBeVisible()
+  const missingFieldBox = frame.getByRole('textbox',{name:'未找到的字段',exact:true})
+  await expect(missingFieldBox).toHaveValue(
+    ['ABSENT：','WORK_ORDER','','SCHEMA.REPAIR：',...missingFields].join('\n')
+  )
+  await expect(missingFieldBox).toHaveJSProperty('readOnly', true)
+  expect(await missingFieldBox.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true)
   expect(imported).toContainEqual({table_name:'ABSENT',table_comment:'',allow_unavailable:true,
     notes:{comment:'历史工单',fields:{WORK_ORDER:'工单编号'}}})
   expect(imported.some(item => item.table_name === 'SKIPPED')).toBe(false)
