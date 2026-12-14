@@ -139,11 +139,25 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
       return route.fulfill({contentType:'text/event-stream',body:events.map(e=>'data:'+JSON.stringify(e)+'\n\n').join('')})
     }
     if (path === '/chat/record/899/log') return reply({steps:[]})
-    if (path === '/chat/record/902/log') return reply({steps:[{operate:'GENERATE_SQL', finish_time:'now',
-      message:[{type:'system',content:'仅查询工单'}], reasoning_content:'核对工单字段'},
-      {operate:'FILTER_TERMS',finish_time:'now',local_operation:true,message:[]},
+    if (path === '/chat/record/902/log') return reply({steps:[
+      {operate:'COMPLETE_QUESTION',finish_time:'now',message:[
+        {type:'system',content:'补全当前问题'},{type:'human',content:'本轮工单问题'},
+        {type:'ai',content:'补全后的问题'},
+      ],reasoning_content:'检查问题上下文'},
+      ...['EXTRACT_KEYWORDS','MATCH_REPORT','FILTER_TERMS','FILTER_SQL_EXAMPLE','CHOOSE_TABLE'].map(operate =>
+        ({operate,finish_time:'now',local_operation:operate !== 'EXTRACT_KEYWORDS',message:[]})),
+      {operate:'GENERATE_SQL',finish_time:'now',error:true,message:[
+        {type:'system',content:'仅查询工单'},
+        {type:'assistant',content:'已理解规则'},
+        {role:'user',content:'表结构与筛选条件\n'.repeat(100) + '输入结束'},
+        {role:'assistant',content:'首次 SQL'},
+      ],reasoning_content:'核对工单字段'},
       {operate:'CHOOSE_TABLE',finish_time:'now',local_operation:true,summary:'补查加入：维修处理记录',
-       message:{'首次候选':['工单主表'],'补查新增':['维修处理记录']}}]})
+        message:{'首次候选':['工单主表'],'补查新增':['维修处理记录']}},
+      {operate:'GENERATE_SQL',finish_time:'now',message:[{type:'ai',content:'重试后的 SQL'}]},
+      {operate:'EXECUTE_SQL',finish_time:'now',local_operation:true,message:{count:1}},
+      {operate:'GENERATE_CHART',finish_time:'now',message:[{type:'ai',content:'图表日志末尾'}]},
+    ]})
     if (path === '/chat/record/902/data') return reply({fields:['line','qty'],data:[{line:'A',qty:7}]})
     throw Error('Unexpected request: '+path)
   })
@@ -178,12 +192,35 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
   await page.getByRole('button',{name:'执行详情'}).click()
   const dialog = page.getByRole('dialog',{name:'执行详情'})
   await expect(dialog.getByText('匹配术语 · 0 个术语 · 完成')).toBeVisible()
-  await dialog.locator('summary').first().click()
-  await expect(dialog.getByText('仅查询工单')).toBeVisible()
-  await expect(dialog.getByText('核对工单字段')).toBeVisible()
-  await dialog.locator('summary').last().click()
+  const logSteps = dialog.locator('section > details')
+  await expect(logSteps.locator('summary')).toHaveText([
+    '问题补全 · 完成','提取关键词 · 完成','匹配报表 · 0 份报表 · 完成',
+    '匹配术语 · 0 个术语 · 完成','匹配 SQL 示例 · 0 条示例 · 完成','匹配数据表 · 完成',
+    '生成 SQL · 失败','匹配数据表 · 完成','生成 SQL · 完成','执行 SQL · 完成','生成图表结构 · 完成',
+  ])
+  const completion = logSteps.filter({hasText:'问题补全'})
+  await completion.locator('summary').click()
+  await expect(completion.locator('small')).toHaveText(['系统提示词','输入','模型推理','模型输出'])
+  const firstSql = logSteps.filter({hasText:'生成 SQL · 失败'})
+  await firstSql.locator('summary').click()
+  await expect(firstSql.locator('small')).toHaveText(['系统提示词','上下文回复','输入','模型推理','模型输出'])
+  await expect(firstSql.getByText('核对工单字段')).toBeVisible()
+  await logSteps.nth(7).locator('summary').click()
   await expect(dialog.getByText('补查加入：维修处理记录')).toBeVisible()
+  await logSteps.last().locator('summary').click()
+  const originalViewport = page.viewportSize()
+  await page.setViewportSize({width:760,height:480})
+  const logBody = dialog.locator('.execution-dialog-body')
+  await logBody.evaluate(el => { el.scrollTop = 0 })
+  const input = firstSql.getByText(/输入结束/)
+  await expect(input).toHaveCSS('overflow-y', 'visible')
+  const scrollArea = await logBody.boundingBox()
+  await page.mouse.move(scrollArea.x + scrollArea.width / 2, scrollArea.y + 40)
+  await page.mouse.wheel(0, 10000)
+  await expect(dialog.getByText('图表日志末尾')).toBeInViewport()
+  await expect(dialog.getByRole('button',{name:'关闭'})).toBeInViewport()
   await dialog.getByText('关闭').click()
+  await page.setViewportSize(originalViewport)
   await page.getByText('查看 SQL',{exact:true}).click()
   await expect(page.getByText('SELECT 7 AS qty',{exact:true})).toBeVisible()
   await page.getByText(/数值对比/).click()

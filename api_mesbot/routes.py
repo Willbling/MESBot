@@ -2,8 +2,9 @@
 import asyncio
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select
 from apps.datasource.crud.embedding_state import invalidate_metadata
+from apps.datasource.crud.table import count_catalogue_tables
 from apps.datasource.models.datasource import CoreDatasource, CoreField, CoreTable
 from apps.system.models.system_model import WorkspaceModel
 
@@ -85,9 +86,9 @@ async def delete_datasource_table(session: SessionDep, current_user: CurrentUser
             )
         ]
     session.flush()
-    count = session.scalar(select(func.count()).select_from(CoreTable).where(CoreTable.ds_id == ds_id))
     _, separator, total = (source.num or "").partition("/")
     if separator:
+        count = count_catalogue_tables(session, [ds_id]).get(ds_id, 0)
         source.num = f"{count}/{total}"
     session.commit()
     run_save_ds_embeddings([ds_id])

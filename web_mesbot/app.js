@@ -626,6 +626,27 @@ function traceField(container, label, value) {
   container.append(element('small', label, 'meta'),
     element('pre', typeof value === 'string' ? value : JSON.stringify(value, null, 2)))
 }
+function executionStepContent(step) {
+  const content = element('div')
+  if (Array.isArray(step.message) && !step.local_operation) {
+    const messages = step.message
+    const final = messages[messages.length - 1]
+    const role = final?.type || final?.role
+    const hasOutput = role === 'ai' || role === 'assistant'
+    const inputs = hasOutput ? messages.slice(0, -1) : messages
+    const labels = {system: '系统提示词', human: '输入', user: '输入', ai: '上下文回复', assistant: '上下文回复'}
+    for (const message of inputs)
+      traceField(content, labels[message?.type || message?.role] || '消息', message?.content ?? message)
+    traceField(content, '模型推理', step.reasoning_content)
+    if (hasOutput) traceField(content, '模型输出', final.content ?? final)
+  } else {
+    traceField(content, '模型推理', step.reasoning_content)
+    traceField(content, '运行结果', step.message)
+  }
+  traceField(content, '步骤说明', step.summary)
+  if (!content.childElementCount) content.textContent = '此步骤没有记录内容。'
+  return content
+}
 async function showExecution(id, question) {
   const dialog = element('dialog', null, 'execution-dialog')
   dialog.setAttribute('aria-label', '执行详情')
@@ -633,7 +654,8 @@ async function showExecution(id, question) {
   const close = element('button', '关闭')
   close.onclick = () => dialog.close()
   header.append(element('strong', '执行详情'), close)
-  const body = element('section', '正在读取日志…')
+  const body = element('section', '正在读取日志…', 'execution-dialog-body')
+  body.tabIndex = 0
   dialog.append(header, body)
   document.body.append(dialog)
   dialog.onclose = () => dialog.remove()
@@ -644,19 +666,9 @@ async function showExecution(id, question) {
       (log.duration != null ? ' · ' + log.duration + ' 秒' : '')))
     traceField(body, '本轮问题', question)
     for (const step of log.steps || []) {
-      const content = element('div')
-      if (Array.isArray(step.message) && !step.local_operation) {
-        for (const msg of step.message) {
-          const roles = {system: '系统提示词', human: '输入', user: '输入', ai: '模型输出', assistant: '模型输出'}
-          traceField(content, roles[msg.type || msg.role] || '消息', msg.content ?? msg)
-        }
-      } else traceField(content, '运行结果', step.message)
-      traceField(content, '步骤说明', step.summary)
-      traceField(content, '模型推理', step.reasoning_content)
-      if (!content.childElementCount) content.textContent = '此步骤没有记录内容。'
       const state = step.error ? '失败' : step.finish_time ? '完成' : '未完成'
       body.append(detail([stepName(step), state, step.duration != null && step.duration + ' 秒',
-        step.total_tokens > 0 && step.total_tokens + ' tokens'].filter(Boolean).join(' · '), content))
+        step.total_tokens > 0 && step.total_tokens + ' tokens'].filter(Boolean).join(' · '), executionStepContent(step)))
     }
     if (!log.steps?.length) body.append(element('p', '暂无步骤日志。'))
   } catch (err) { body.textContent = err.message }

@@ -98,6 +98,14 @@ def inspect_schema(ds_id, oid, table_id=None, catalogue_only=False, *, table_ids
         elif table_id is not None or table_ids is not None or catalogue_only:
             result["fields"] = {name: fields for name, fields in prior.get("fields", {}).items() if name in names}
             result["fields"].update(fields)
+        if "error" not in result:
+            selected = session.scalars(select(CoreTable).where(CoreTable.ds_id == ds_id))
+            selected_names = set()
+            for table in selected:
+                table.catalogue_present = table.table_name in names
+                if table.catalogue_present:
+                    selected_names.add(table.table_name)
+            current.num = f"{len(selected_names)}/{len(names)}"
         stmt = insert(SchemaInspection).values(datasource=ds_id, signature=signature, result=result)
         session.execute(stmt.on_conflict_do_update(index_elements=["datasource"],
                                                   set_={"signature": signature, "result": result}))

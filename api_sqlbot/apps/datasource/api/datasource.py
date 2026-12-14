@@ -31,7 +31,7 @@ from ..crud.datasource import get_datasource_list, check_status, create_ds, upda
     update_table_and_fields, getTablesByDs, chooseTables, preview, updateTable, updateField, get_ds, fieldEnum, \
     check_status_by_id, sync_single_fields, seal_browser_configuration
 from ..crud.field import get_fields_by_table_id
-from ..crud.table import get_tables_by_ds_id
+from ..crud.table import count_catalogue_tables, get_tables_by_ds_id
 from ..models.datasource import CoreDatasource, CreateDatasource, TableObj, CoreTable, CoreField, FieldObj, \
     TableSchemaResponse, ColumnSchemaResponse, PreviewResponse, ImportRequest, TableSelection, ImportSummary, SavedImport
 from ..utils.excel import is_csv_file, parse_excel_preview, read_import_dataframe
@@ -91,7 +91,16 @@ async def query_by_oid(session: SessionDep, user: CurrentUser, oid: int):
 @router.get("/list", response_model=List[CoreDatasource], response_model_exclude={"__all__": {"configuration"}}, summary=f"{PLACEHOLDER_PREFIX}ds_list",
             description=f"{PLACEHOLDER_PREFIX}ds_list_description")
 async def datasource_list(session: SessionDep, user: CurrentUser, active_only: bool = False):
-    return [_safe_datasource(ds) for ds in get_datasource_list(session=session, user=user, active_only=active_only)]
+    sources = get_datasource_list(session=session, user=user, active_only=active_only)
+    counts = count_catalogue_tables(session, [source.id for source in sources])
+    results = []
+    for source in sources:
+        result = _safe_datasource(source)
+        _, separator, total = (source.num or "").partition("/")
+        if separator:
+            result["num"] = f"{counts.get(source.id, 0)}/{total}"
+        results.append(result)
+    return results
 
 
 @router.patch("/{ds_id}/enabled", include_in_schema=False)

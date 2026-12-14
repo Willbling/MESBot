@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from sqlmodel import Session, create_engine, select
 
 import main  # noqa: F401 - initialize the same imports as the API entry point
+from apps.datasource.api.datasource import datasource_list
 from apps.datasource.crud import datasource as crud
 from apps.datasource.models.datasource import (
     CoreDatasource, CoreField, CoreTable, ImportSummary, TableSelection, WorkbookNotes,
@@ -45,7 +46,7 @@ class DatasourceTableTests(unittest.TestCase):
         )
         with Session(self.db) as session, patch.multiple(
             crud, check_status=lambda *_: True,
-            getTablesByDs=lambda *_: [SimpleNamespace(tableName="EXISTS")],
+            getTablesByDs=lambda *_: [SimpleNamespace(tableName="EXISTS"), SimpleNamespace(tableName="UNSELECTED")],
             invalidate_metadata=lambda *_: None, run_save_table_embeddings=lambda *_: None,
             run_save_ds_embeddings=lambda *_: None,
         ), patch.object(crud, "getFieldsByDs", return_value=[
@@ -62,10 +63,36 @@ class DatasourceTableTests(unittest.TestCase):
             self.assertTrue(existing.checked)
             self.assertFalse(imported.checked)
             self.assertEqual(imported.custom_comment, "workbook remark")
+            self.assertTrue(existing.catalogue_present)
+            self.assertFalse(imported.catalogue_present)
+            self.assertEqual(session.get(CoreDatasource, 1).num, "1/2")
             self.assertIsNone(session.scalar(select(CoreField.id).where(CoreField.table_id == imported.id)))
             with self.assertRaises(HTTPException) as failure:
                 crud.updateTable(session, CoreTable(id=imported.id, ds_id=1, checked=True), str)
             self.assertEqual(failure.exception.status_code, 409)
+
+    def test_card_counts_existing_selected_tables_including_disabled(self):
+        with Session(self.db) as session, patch.multiple(
+            routes, invalidate_metadata=lambda *_: None, run_save_ds_embeddings=lambda *_: None,
+        ):
+            session.get(CoreDatasource, 1).num = "5/12"
+            session.add_all([
+                CoreTable(id=11, ds_id=1, table_name="LEGACY_MISSING", checked=False),
+                CoreTable(id=12, ds_id=1, table_name="LEGACY_DISABLED", checked=False),
+                CoreTable(id=13, ds_id=1, table_name="PRESENT", checked=False, catalogue_present=True),
+                CoreTable(id=14, ds_id=1, table_name="REMOVED", catalogue_present=False),
+                CoreField(id=101, ds_id=1, table_id=12, field_name="ID"),
+                CoreField(id=102, ds_id=1, table_id=14, field_name="ID"),
+            ])
+            session.commit()
+            user = SimpleNamespace(oid=1, isAdmin=False)
+            cards = asyncio.run(datasource_list(session, user))
+            self.assertEqual([card["num"] for card in cards], ["3/12"])
+            remove = routes.delete_datasource_table.__wrapped__
+            asyncio.run(remove(session, user, str, 1, 11))
+            self.assertEqual(session.get(CoreDatasource, 1).num, "3/12")
+            asyncio.run(remove(session, user, str, 1, 13))
+            self.assertEqual(session.get(CoreDatasource, 1).num, "2/12")
 
     def test_remove_table_validates_source_and_workspace_and_removes_fields(self):
         remove = routes.delete_datasource_table.__wrapped__

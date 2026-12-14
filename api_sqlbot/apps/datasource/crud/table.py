@@ -1,4 +1,4 @@
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from apps.ai_model.embedding import EmbeddingModelCache
 from apps.datasource.embedding.metadata_chunks import (
@@ -36,6 +36,21 @@ def get_tables_by_ds_id(session: SessionDep, id: int):
         .order_by(CoreTable.table_name.asc())
         .all()
     )
+
+
+def count_catalogue_tables(session: SessionDep, ds_ids: list[int]) -> dict[int, int]:
+    if not ds_ids:
+        return {}
+    has_fields = select(CoreField.id).where(
+        CoreField.ds_id == CoreTable.ds_id, CoreField.table_id == CoreTable.id,
+    ).exists()
+    # Older imports have no catalogue flag. Unmatched tables were created disabled
+    # and without field records. Keep enabled tables and tables with saved fields.
+    present = func.coalesce(CoreTable.catalogue_present, or_(CoreTable.checked.is_(True), has_fields))
+    counts = select(CoreTable.ds_id, func.count(func.distinct(CoreTable.table_name))).where(
+        CoreTable.ds_id.in_(ds_ids), present,
+    ).group_by(CoreTable.ds_id)
+    return {ds_id: count for ds_id, count in session.execute(counts)}
 
 
 def update_table(session: SessionDep, item: CoreTable):

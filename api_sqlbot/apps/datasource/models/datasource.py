@@ -31,6 +31,7 @@ class CoreTable(SQLModel, table=True):
     id: int = Field(sa_column=Column(BigInteger, Identity(always=True), nullable=False, primary_key=True))
     ds_id: int = Field(sa_column=Column(BigInteger()))
     checked: bool = Field(default=True)
+    catalogue_present: bool | None = Field(default=None, nullable=True)
     table_name: str = Field(sa_column=Column(Text))
     table_comment: str = Field(sa_column=Column(Text))
     custom_comment: str = Field(sa_column=Column(Text))

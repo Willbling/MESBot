@@ -285,14 +285,14 @@ def sync_single_fields(session: SessionDep, trans: Trans, ds_id: int, id: int):
 def sync_table(session: SessionDep, ds: CoreDatasource, tables: List[TableSelection],
                summary: ImportSummary | None = None, *, live_tables=None):
     invalidate_metadata(session, ds.id, [t.id for t in get_tables_by_ds_id(session, ds.id)])
-    catalogue = None
-    if any(getattr(item, "allow_unavailable", False) for item in tables):
-        if live_tables is None:
-            live_tables = getTablesByDs(session, ds)
-        catalogue = {table.tableName for table in live_tables}
+    allow_unavailable = any(getattr(item, "allow_unavailable", False) for item in tables)
+    if live_tables is None and allow_unavailable:
+        live_tables = getTablesByDs(session, ds)
+    catalogue = {table.tableName for table in live_tables} if live_tables is not None else None
     id_list = []
     for item in tables:
-        unavailable = catalogue is not None and item.table_name not in catalogue
+        present = item.table_name in catalogue if catalogue is not None else None
+        unavailable = allow_unavailable and present is False
         statement = select(CoreTable).where(and_(CoreTable.ds_id == ds.id, CoreTable.table_name == item.table_name))
         record = session.exec(statement).first()
         if unavailable and (not getattr(item, "allow_unavailable", False) or (record is None and item.notes is None)):
@@ -306,11 +306,15 @@ def sync_table(session: SessionDep, ds: CoreDatasource, tables: List[TableSelect
                 record.table_comment = item.table_comment
             elif item.notes is not None:
                 record.checked = False
+            if catalogue is not None:
+                record.catalogue_present = present
             session.add(record)
             session.flush()
         else:
             # save new table
-            table = CoreTable(ds_id=ds.id, checked=not unavailable, table_name=item.table_name, table_comment=item.table_comment,
+            table = CoreTable(ds_id=ds.id, checked=not unavailable,
+                              catalogue_present=present,
+                              table_name=item.table_name, table_comment=item.table_comment,
                               custom_comment=item.table_comment)
             session.add(table)
             session.flush()
@@ -341,8 +345,9 @@ def sync_table(session: SessionDep, ds: CoreDatasource, tables: List[TableSelect
     else:  # delete all tables and fields in this ds
         session.query(CoreTable).filter(CoreTable.ds_id == ds.id).delete(synchronize_session=False)
         session.query(CoreField).filter(CoreField.ds_id == ds.id).delete(synchronize_session=False)
-    if live_tables is not None:
-        session.get(CoreDatasource, ds.id).num = f'{len(set(id_list))}/{len(live_tables)}'
+    if catalogue is not None:
+        selected = catalogue.intersection(item.table_name for item in tables)
+        ds.num = session.get(CoreDatasource, ds.id).num = f'{len(selected)}/{len(catalogue)}'
     session.commit()
 
     # do table embedding

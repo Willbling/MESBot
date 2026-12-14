@@ -536,9 +536,11 @@ header h2 {
 .trace-content {
   contain: paint;
 }
-.trace-content pre, .execution-dialog pre {
+.trace-content pre {
   max-height: 14rem;
   overflow: auto;
+}
+.trace-content pre, .execution-dialog pre {
   font-size: .85rem;
   line-height: 1.55;
   white-space: pre-wrap;
@@ -555,19 +557,29 @@ header h2 {
   color: var(--ink);
   border: 0;
   border-left: 1px solid var(--line);
-  padding: 0 1.25rem 1.25rem;
+  padding: 0;
+  overflow: hidden;
+}
+.execution-dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
 }
 .execution-dialog::backdrop { background: rgb(0 0 0 / 35%); }
 .execution-dialog header {
-  position: sticky;
-  top: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   background: var(--paper);
   border-bottom: 1px solid var(--line);
-  padding: .8rem 0;
+  padding: .8rem 1.25rem;
 }
+.execution-dialog-body {
+  min-width: 0;
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
+  padding: .65rem 1.25rem 1.25rem;
+}
+.execution-dialog-body:focus-visible { outline-offset: -2px; }
 .execution-dialog details {
   padding: .85rem;
   border: 1px solid var(--line);
