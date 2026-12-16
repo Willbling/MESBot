@@ -16,6 +16,8 @@ cssHasPseudo(document)
 
 isSupportFlexGap()
 
+import './review'
+
 const app = createApp(App)
 const pinia = createPinia()
 

@@ -71,7 +71,7 @@
           </template>
           {{ $t('user.batch_import') }}
         </el-button> -->
-        <el-button type="primary" @click="editHandler(null)">
+        <el-button type="primary" data-mes-write @click="editHandler(null)">
           <template #icon>
             <icon_add_outlined></icon_add_outlined>
           </template>
@@ -117,6 +117,13 @@
             </div>
           </template>
         </el-table-column>
+        <el-table-column prop="mes_role" :label="t('user.mes_role')" width="130">
+          <template #default="{ row }">
+            <el-tag class="mes-role-tag" :type="row.mes_role === 'admin' ? 'primary' : row.mes_role === 'reviewer' ? 'success' : 'info'" effect="light">
+              {{ roleLabel(row.mes_role) }}
+            </el-tag>
+          </template>
+        </el-table-column>
         <el-table-column prop="email" show-overflow-tooltip :label="$t('user.email')" />
         <!-- <el-table-column prop="phone" :label="$t('user.phone_number')" width="280" /> -->
         <el-table-column prop="origin" :label="$t('user.user_source')" width="120">
@@ -124,16 +131,7 @@
             <span>{{ formatUserOrigin(scope.row.origin) }}</span>
           </template>
         </el-table-column>
-        <el-table-column
-          show-overflow-tooltip
-          prop="oid_list"
-          :label="$t('user.workspace')"
-          width="280"
-        >
-          <template #default="scope">
-            <span>{{ formatSpaceName(scope.row.oid_list) }}</span>
-          </template>
-        </el-table-column>
+
 
         <el-table-column prop="create_time" width="180" sortable :label="$t('user.creation_time')">
           <template #default="scope">
@@ -143,7 +141,7 @@
         <el-table-column fixed="right" width="150" :label="$t('ds.actions')">
           <template #default="scope">
             <div class="table-operate">
-              <el-switch
+              <el-switch data-mes-write
                 v-model="scope.row.status"
                 :active-value="1"
                 :inactive-value="0"
@@ -157,7 +155,7 @@
                 :content="$t('datasource.edit')"
                 placement="top"
               >
-                <el-icon class="action-btn" size="16" @click="editHandler(scope.row)">
+                <el-icon class="action-btn" size="16" data-mes-write @click="editHandler(scope.row)">
                   <IconOpeEdit></IconOpeEdit>
                 </el-icon>
               </el-tooltip>
@@ -169,7 +167,7 @@
                 placement="top"
               >
                 <el-icon
-                  :ref="
+                  data-mes-write :ref="
                     (el: any) => {
                       setButtonRef(el, scope.row)
                     }
@@ -226,7 +224,7 @@
                 :content="$t('dashboard.delete')"
                 placement="top"
               >
-                <el-icon class="action-btn" size="16" @click="deleteHandler(scope.row)">
+                <el-icon class="action-btn" size="16" data-mes-write @click="deleteHandler(scope.row)">
                   <IconOpeDelete></IconOpeDelete>
                 </el-icon>
               </el-tooltip>
@@ -264,7 +262,7 @@
         {{ $t('datasource.select_all') }}
       </el-checkbox>
 
-      <button class="danger-button" @click="deleteBatchUser">{{ $t('dashboard.delete') }}</button>
+      <button class="danger-button" data-mes-write @click="deleteBatchUser">{{ $t('dashboard.delete') }}</button>
 
       <span class="selected">{{
         $t('user.selected_2_items', { msg: multipleSelectionAll.length })
@@ -325,6 +323,12 @@
           clearable
         />
       </el-form-item>
+      <el-form-item prop="mes_role" :label="t('user.mes_role')">
+        <el-select v-model="state.form.mes_role" :aria-label="t('user.mes_role')"
+          :disabled="String(state.form.id) === '1' || String(state.form.id) === userStore.getUid">
+          <el-option v-for="(label, value) in roles" :key="value" :label="label" :value="value" />
+        </el-select>
+      </el-form-item>
       <el-form-item prop="email" :label="$t('user.email')">
         <el-input
           v-model="state.form.email"
@@ -343,19 +347,7 @@
         />
       </el-form-item> -->
 
-      <el-form-item :label="$t('user.workspace')">
-        <el-select
-          v-model="state.form.oid_list"
-          multiple
-          :placeholder="$t('datasource.Please_select') + $t('common.empty') + $t('user.workspace')"
-        >
-          <el-option v-for="item in options" :key="item.id" :label="item.name" :value="item.id">
-            <div class="ellipsis" :title="item.name" style="max-width: 500px; padding-right: 30px">
-              {{ item.name }}
-            </div>
-          </el-option>
-        </el-select>
-      </el-form-item>
+
       <el-form-item>
         <template #label>
           <div style="display: flex; align-items: center; height: 22px">
@@ -482,7 +474,7 @@
               :content="$t('dashboard.delete')"
               placement="top"
             >
-              <el-icon class="action-btn" size="16" @click="deleteValues(index as number)">
+              <el-icon class="action-btn" size="16" data-mes-write @click="deleteValues(index as number)">
                 <IconOpeDelete></IconOpeDelete>
               </el-icon>
             </el-tooltip>
@@ -490,13 +482,13 @@
         </div>
       </el-form-item>
       <el-form-item :label="$t('user.user_status')">
-        <el-switch v-model="state.form.status" :active-value="1" :inactive-value="0" />
+        <el-switch data-mes-write v-model="state.form.status" :active-value="1" :inactive-value="0" />
       </el-form-item>
     </el-form>
     <template #footer>
       <div class="dialog-footer">
         <el-button secondary @click="closeForm">{{ $t('common.cancel') }}</el-button>
-        <el-button type="primary" @click="saveHandler">
+        <el-button type="primary" data-mes-write @click="saveHandler">
           {{ state.form.id ? $t('common.save') : $t('model.add') }}
         </el-button>
       </div>
@@ -577,11 +569,11 @@ import logo_lark from '@/assets/img/lark.png'
 import logo_wechat_work from '@/assets/img/wechat.png'
 import icon_add_outlined from '@/assets/svg/icon_add_outlined.svg'
 import { userApi } from '@/api/user'
+import { useUserStore } from '@/stores/user'
 import field_text from '@/assets/svg/field_text.svg'
 import field_time from '@/assets/svg/field_time.svg'
 import field_value from '@/assets/svg/field_value.svg'
 import { request } from '@/utils/request'
-import { workspaceList } from '@/api/workspace'
 import { variablesApi } from '@/api/variables'
 import { formatTimestamp } from '@/utils/date'
 import { formatArg } from '@/utils/utils'
@@ -592,6 +584,13 @@ import { useClipboard } from '@vueuse/core'
 const { copy } = useClipboard({ legacy: true })
 
 const { t } = useI18n()
+const userStore = useUserStore()
+const roles = {
+  member: t('workspace.ordinary_member'),
+  reviewer: t('user.mes_reviewer'),
+  admin: t('workspace.administrator'),
+}
+const roleLabel = (role: keyof typeof roles) => roles[role] || roles.member
 const defaultPwd = ref('123456')
 const keyword = ref('')
 const dialogFormVisible = ref(false)
@@ -639,28 +638,22 @@ const filterOption = ref<any[]>([
     title: t('user.user_source'),
     operate: 'in',
   },
-  {
-    type: 'select',
-    option: [],
-    field: 'oidlist',
-    title: t('user.workspace'),
-    operate: 'in',
-    property: { placeholder: t('common.empty') + t('user.workspace') },
-  },
+
 ])
 
 const defaultForm = {
   id: '',
   name: '',
   account: '',
-  oid: 0,
+  oid: 1,
   email: '',
   status: 1,
   phoneNumber: '',
-  oid_list: [],
+  oid_list: [1],
+  mes_role: 'member',
   system_variables: [],
 }
-const options = ref<any[]>([])
+
 const variables = shallowRef<any[]>([])
 const variableValueMap = shallowRef<any>({})
 
@@ -990,6 +983,7 @@ const editHandler = (row: any) => {
       if (row) {
         state.form = {
           ...row,
+          mes_role: row.mes_role || 'member',
           system_variables: (row.system_variables || []).map((ele: any) => ({
             ...ele,
             variableValue: ele.variableValues?.[0],
@@ -1145,7 +1139,7 @@ const formatVariableValues = () => {
 const addTerm = () => {
   const { account, email, name, oid, status, oid_list } = state.form
   userApi
-    .add({ account, email, name, oid, status, oid_list, system_variables: formatVariableValues() })
+    .add({ account, email, name, oid, status, oid_list, mes_role: state.form.mes_role, system_variables: formatVariableValues() })
     .then(() => {
       onFormClose()
       handleCurrentChange(1)
@@ -1169,6 +1163,7 @@ const editTerm = () => {
       name,
       oid,
       oid_list,
+      mes_role: state.form.mes_role,
       origin,
       status,
       system_variables: formatVariableValues(),
@@ -1275,16 +1270,6 @@ const handleSortChange = ({ prop, order }: any) => {
   state.pageInfo.currentPage = 1
   search()
 }
-const formatSpaceName = (row_oid_list: Array<any>) => {
-  if (!row_oid_list?.length) {
-    return '-'
-  }
-  const wsMap: Record<string, string> = {}
-  options.value.forEach((option: any) => {
-    wsMap[option.id] = option.name
-  })
-  return row_oid_list.map((id: any) => wsMap[id]).join(',')
-}
 const loadDefaultPwd = () => {
   userApi.defaultPwd().then((res) => {
     if (res) {
@@ -1329,19 +1314,17 @@ const showSyncBtn = ref(false)
 onMounted(() => {
   // eslint-disable-next-line no-undef
   const obj = LicenseGenerator.getLicense()
-  if (obj?.status === 'valid') {
+  if (!document.documentElement.dataset.review && obj?.status === 'valid') {
     showSyncBtn.value = true
     loadData()
   } else {
     platformType.value = []
   }
 
-  workspaceList().then((res) => {
-    options.value = res || []
-    filterOption.value[2].option = [...options.value]
-  })
+
   handleCurrentChange(1)
 
+  if (document.documentElement.dataset.review) return
   loadDefaultPwd()
   loadInitPwdHidden()
 })
@@ -1437,6 +1420,12 @@ const showTips = (successCount: any, errorCount: any, dataKey: any) => {
 </script>
 
 <style lang="less" scoped>
+.sqlbot-table_user .mes-role-tag,
+.sqlbot-table_user .mes-role-tag :deep(.ed-tag__content) {
+  font-size: 14px;
+  font-weight: 400;
+}
+
 .sqlbot-table-container {
   width: 100%;
   height: 100%;

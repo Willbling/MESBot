@@ -171,7 +171,7 @@ const submitUpload = () => {
 </script>
 
 <template>
-  <el-button class="up-loader-remark" secondary @click="open">
+  <el-button class="up-loader-remark" secondary data-mes-write @click="open">
     <template #icon>
       <ccmUpload></ccmUpload>
     </template>

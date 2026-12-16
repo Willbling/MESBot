@@ -48,7 +48,7 @@ export const watchRouter = (router: Router) => {
       generateDynamicRouters(router)
       const isFirstDynamicPath = to?.path && ['/ds/index', '/as/index'].includes(to.path)
       if (isFirstDynamicPath) {
-        if (userStore.isSpaceAdmin) {
+        if (userStore.isSpaceAdmin || (userStore.reviewer && to.path === '/ds/index')) {
           next({ ...to, replace: true })
           return
         }
@@ -73,6 +73,10 @@ export const watchRouter = (router: Router) => {
 
 const accessCrossPermission = (to: any) => {
   if (!to?.path) return false
+  if (userStore.reviewer) {
+    return !['/ds/index', '/system/model', '/system/user', '/system/setting/parameter',
+      '/set/reports', '/set/professional', '/set/training', '/chat'].includes(to.path)
+  }
   return (
     (to.path.startsWith('/system') && !userStore.isAdmin) ||
     (to.path.startsWith('/set') && !userStore.isSpaceAdmin) ||

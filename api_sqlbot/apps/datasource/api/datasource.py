@@ -138,6 +138,8 @@ async def get_datasource(session: SessionDep, user: CurrentUser, trans: Trans, i
             "mode", "timeout", "lowVersion", "ssl", "poolSize", "engine", "extraJdbc",
             "kerberosMode", "kerberosPrincipal", "kerberosService", "kerberosHost",
         }
+        if user.mes_reviewer:
+            editable_fields -= {"extraJdbc", "filename", "sheets", "username", "kerberosPrincipal"}
         editable = {field: configuration[field] for field in editable_fields if field in configuration}
         editable["kerberosConfigured"] = bool(configuration.get("kerberosConf") and configuration.get("kerberosKeytab"))
         result["configuration"] = json.dumps(editable)
@@ -340,11 +342,19 @@ async def edit_field(session: SessionDep, field: CoreField):
 @require_permissions(permission=SqlbotPermission(type='ds', keyExpression="id"))
 async def preview_data(session: SessionDep, trans: Trans, current_user: CurrentUser, data: TableObj,
                        id: int = Path(..., description=f"{PLACEHOLDER_PREFIX}ds_id")):
+    if current_user.mes_reviewer:
+        table = session.get(CoreTable, data.table.id)
+        if not table or table.ds_id != id:
+            raise HTTPException(404, trans("i18n_ds_invalid"))
+        data.table = table
+
     def inner():
         try:
             return preview(session, current_user, id, data)
         except Exception as e:
             ds = session.query(CoreDatasource).filter(CoreDatasource.id == id).first()
+            if current_user.mes_reviewer:
+                raise HTTPException(400, trans("i18n_ds_invalid")) from None
             # check ds status
             status = check_status(session, trans, ds, True)
             if status:

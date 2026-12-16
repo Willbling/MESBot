@@ -1,5 +1,5 @@
 import re
-from typing import Optional,List
+from typing import Literal, Optional, List
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -55,6 +55,7 @@ class BaseUserDTO(BaseUser, BaseCreatorDTO):
 
 
 class UserCreator(BaseUser):
+    mes_role: Literal["member", "reviewer", "admin"] = "member"
     name: str = Field(min_length=1, max_length=100, description=f"{PLACEHOLDER_PREFIX}user_name")
     email: str = Field(min_length=1, max_length=100, description=f"{PLACEHOLDER_PREFIX}user_email")
     status: int = Field(default=1, description=f"{PLACEHOLDER_PREFIX}status")
@@ -107,6 +108,7 @@ class UserWsEditor(BaseModel):
 
 
 class UserInfoDTO(UserEditor):
+    mes_reviewer: bool = False
     language: str = "zh-CN"
     weight: int = 0
     isAdmin: bool = False

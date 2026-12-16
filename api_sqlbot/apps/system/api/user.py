@@ -1,3 +1,4 @@
+import os
 from collections import defaultdict
 from typing import Optional
 from starlette.concurrency import run_in_threadpool
@@ -59,6 +60,7 @@ async def default_pwd(session: SessionDep) -> str:
 @require_permissions(permission=SqlbotPermission(role=['admin']))
 async def pager(
     session: SessionDep,
+    current_user: CurrentUser,
     pageNum: int = Path(..., title=f"{PLACEHOLDER_PREFIX}page_num", description=f"{PLACEHOLDER_PREFIX}page_num"),
     pageSize: int = Path(..., title=f"{PLACEHOLDER_PREFIX}page_size", description=f"{PLACEHOLDER_PREFIX}page_size"),
     keyword: Optional[str] = Query(None, description=f"{PLACEHOLDER_PREFIX}keyword"),
@@ -137,6 +139,8 @@ async def pager(
     else:
         origin_stmt = origin_stmt.order_by(sort_clause)
 
+    if current_user.mes_reviewer:
+        oidlist = [current_user.oid]
     if oidlist:
         origin_stmt = origin_stmt.where(UserWsModel.oid.in_(oidlist))
     if origins:
@@ -216,6 +220,11 @@ async def pager(
         {**extra_attrs[user_id], "oid_list": list(filter(None, oid_list))} 
         for user_id, oid_list in merged.items()
     ]
+    if current_user.mes_reviewer:
+        for item in result:
+            item["system_variables"] = []
+            item["oid_list"] = [current_user.oid]
+            item["oid"] = current_user.oid
     user_page.items = result
     return user_page
 
@@ -270,6 +279,8 @@ async def query(session: SessionDep, trans: Trans, id: int = Path(description=f"
     result_id_expr="id"
 ))
 async def user_create(session: SessionDep, creator: UserCreator, trans: Trans):
+    if os.environ.get("SQLBOT_EXTENSION_ROUTER") == "api_mesbot.routes":
+        creator.oid_list = [1]
     return await create(session=session, creator=creator, trans=trans)
     
 async def create(session: SessionDep, creator: UserCreator, trans: Trans):
@@ -310,7 +321,11 @@ async def create(session: SessionDep, creator: UserCreator, trans: Trans):
     module=OperationModules.USER,
     resource_id_expr="editor.id"
 ))
-async def update(session: SessionDep, editor: UserEditor, trans: Trans):
+async def update(session: SessionDep, editor: UserEditor, trans: Trans, current_user: CurrentUser):
+    if editor.id == 1:
+        raise HTTPException(403, trans("i18n_permission.only_admin"))
+    if editor.id == current_user.id and "mes_role" in editor.model_fields_set and editor.mes_role != current_user.mes_role:
+        raise HTTPException(403, trans("i18n_permission.only_admin"))
     user_model: UserModel = get_db_user(session = session, user_id = editor.id)
     if not user_model:
         raise Exception(f"User with id [{editor.id}] not found!")
@@ -360,12 +375,16 @@ async def update(session: SessionDep, editor: UserEditor, trans: Trans):
     resource_id_expr="id"
 ))
 async def delete(session: SessionDep, id: int = Path(description=f"{PLACEHOLDER_PREFIX}uid")):
+    if id == 1:
+        raise HTTPException(403, "Forbidden")
     await single_delete(session, id)
 
 @router.delete("", summary=f"{PLACEHOLDER_PREFIX}user_batchdel_api", description=f"{PLACEHOLDER_PREFIX}user_batchdel_api")
 @require_permissions(permission=SqlbotPermission(role=['admin']))
 @system_log(LogConfig(operation_type=OperationType.DELETE,module=OperationModules.USER,resource_id_expr="id_list"))
 async def batch_del(session: SessionDep, id_list: list[int]):
+    if 1 in id_list:
+        raise HTTPException(403, "Forbidden")
     for id in id_list:
         await single_delete(session, id)
     
@@ -385,7 +404,7 @@ async def langChange(session: SessionDep, current_user: CurrentUser, trans: Tran
 @clear_cache(namespace=CacheNamespace.AUTH_INFO, cacheName=CacheName.USER_INFO, keyExpression="id")
 @system_log(LogConfig(operation_type=OperationType.RESET_PWD,module=OperationModules.USER,resource_id_expr="id"))
 async def pwdReset(session: SessionDep, current_user: CurrentUser, trans: Trans, id: int = Path(description=f"{PLACEHOLDER_PREFIX}uid")):
-    if not current_user.isAdmin:
+    if id == 1 or not current_user.isAdmin:
         raise Exception(trans('i18n_permission.no_permission', url = " patch[/user/pwd/id],", msg = trans('i18n_permission.only_admin')))
     db_user: UserModel = get_db_user(session=session, user_id=id)
     db_user.password = await run_in_threadpool(default_password_hash)
@@ -415,6 +434,8 @@ async def pwdUpdate(session: SessionDep, current_user: CurrentUser, trans: Trans
 async def statusChange(session: SessionDep, current_user: CurrentUser, trans: Trans, statusDto: UserStatus):
     if not current_user.isAdmin:
         raise Exception(trans('i18n_permission.no_permission', url = ", ", msg = trans('i18n_permission.only_admin')))
+    if statusDto.id == 1:
+        raise HTTPException(403, "Forbidden")
     status = statusDto.status
     if status not in [0, 1]:
         return {"message": "status not supported"}

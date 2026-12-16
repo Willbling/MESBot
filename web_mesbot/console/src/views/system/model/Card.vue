@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+const mesReview = document.documentElement.dataset.review === 'true'
 import delIcon from '@/assets/svg/icon_delete.svg'
 import icon_more_outlined from '@/assets/svg/icon_more_outlined.svg'
 import icon_moments_categories_outlined from '@/assets/svg/icon_moments-categories_outlined.svg'
@@ -100,7 +101,7 @@ defineExpose({ showErrorMask })
       <span :title="name" class="name ellipsis">{{ name }}</span>
       <div class="enabled-switch">
         <span v-if="isDefault" class="default">{{ $t('model.default_model') }}</span>
-        <el-switch
+        <el-switch data-mes-write
           :model-value="enabled"
           :loading="changingEnabled"
           :aria-label="`${name} · ${$t('mes_reports.enabled')}`"
@@ -132,7 +133,7 @@ defineExpose({ showErrorMask })
             class="hover-icon_with_bg"
             style="cursor: pointer; margin-left: 8px"
             size="16"
-            @click="handleEditWorkspaceList"
+            data-mes-write @click="handleEditWorkspaceList"
           >
             <icon_describe_outlined></icon_describe_outlined>
           </el-icon>
@@ -154,7 +155,7 @@ defineExpose({ showErrorMask })
         </el-button>
       </el-tooltip>
 
-      <el-button v-else secondary :disabled="!enabled || changingEnabled" @click="handleDefault">
+      <el-button v-else secondary :disabled="!enabled || changingEnabled" data-mes-write @click="handleDefault">
         <el-icon style="margin-right: 4px" size="16">
           <icon_admin_outlined></icon_admin_outlined>
         </el-icon>
@@ -164,7 +165,7 @@ defineExpose({ showErrorMask })
         <el-icon style="margin-right: 4px" size="16">
           <edit></edit>
         </el-icon>
-        {{ $t('dashboard.edit') }}
+        {{ $t(mesReview ? 'ds.preview' : 'dashboard.edit') }}
       </el-button>
 
       <el-icon
@@ -187,13 +188,13 @@ defineExpose({ showErrorMask })
         placement="bottom-start"
       >
         <div class="content">
-          <div class="item" @click.stop="handleAuthorizedSpace">
+          <div class="item" data-mes-write @click.stop="handleAuthorizedSpace">
             <el-icon size="16">
               <icon_moments_categories_outlined></icon_moments_categories_outlined>
             </el-icon>
             {{ $t('authorized_space.authorized_space') }}
           </div>
-          <div class="item" @click.stop="handleDel">
+          <div class="item" data-mes-write @click.stop="handleDel">
             <el-icon size="16">
               <delIcon></delIcon>
             </el-icon>

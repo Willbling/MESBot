@@ -139,12 +139,20 @@
 .fb-list span { overflow: hidden; text-overflow: ellipsis }
 .fb-list img { width: 4rem; height: 3rem; object-fit: contain; background: var(--paper); border-radius: .3rem }
 .fb-list small { color: var(--muted); white-space: nowrap }
-.fb-actions { margin: -.7rem 0 1rem; gap: .15rem }
+.fb-actions { margin: -.7rem 0 1rem; gap: .15rem; flex-wrap: wrap }
+.answer-time {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: .75rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .fb-actions button { position: relative; display: grid; place-items: center; padding: .4rem; color: var(--muted); border-radius: .5rem }
 .fb-actions svg { width: 1.15rem; height: 1.15rem; stroke: currentColor; stroke-width: 1.65; fill: none; stroke-linejoin: round; stroke-linecap: round }
 .fb-actions button[aria-pressed=true] { color: #26895e }
 .fb-actions button:nth-child(2)[aria-pressed=true] { color: var(--error) }
-.fb-actions button:last-child[aria-pressed=true] { color: #5185ec; background: var(--selected) }
+.fb-actions button:last-of-type[aria-pressed=true] { color: #5185ec; background: var(--selected) }
 .fb-preview { border: 0; border-radius: 1rem; background: var(--paper); color: var(--ink) }
 .fb-preview img { display: block; max-width: 80vw; max-height: 75vh; margin-bottom: .7rem }
 .fb-preview::backdrop { background: #0008 }

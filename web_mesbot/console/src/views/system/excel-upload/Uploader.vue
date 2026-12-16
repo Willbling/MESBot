@@ -223,7 +223,7 @@ const submitUpload = () => {
 </script>
 
 <template>
-  <el-button class="no-margin" secondary @click="open">
+  <el-button class="no-margin" secondary data-mes-write @click="open">
     <template #icon>
       <ccmUpload></ccmUpload>
     </template>
@@ -249,7 +249,7 @@ const submitUpload = () => {
         </span>
         <div class="down-template-content">
           <span>{{ t('common.upload_hint_first') }}</span>
-          <el-button type="primary" link class="down-button" @click="downloadTemplate">
+          <el-button type="primary" link class="down-button" data-mes-write @click="downloadTemplate">
             {{ t('common.upload_hint_download_template') }}
           </el-button>
           <span>{{ t('common.upload_hint_end') }}</span>

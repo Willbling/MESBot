@@ -29,6 +29,7 @@ const dynamicCardClass = ref('')
 const loading = ref(false)
 onMounted(() => {
   isAdmin.value = userStore.getUid === '1'
+  if (userStore.reviewer) return
   initVersion()
   getLicenseInfo()
 })

@@ -77,7 +77,7 @@ export function createFeedback({request, status, element, labels}) {
     const flags = [data.rating === 'correct', data.rating === 'incorrect', Boolean(data.revision)]
     flags.forEach((on,i) => bar.children[i].setAttribute('aria-pressed', String(on)))
   }
-  function attach(box, chat, id) {
+  function attach(box, chat, id, timestamp) {
     const bar = element('div', null, 'fb-actions')
     bar.dataset.id = id
     bar.dataset.url = root + encodeURIComponent(chat) + '/' + encodeURIComponent(id)
@@ -99,6 +99,15 @@ export function createFeedback({request, status, element, labels}) {
       button.append(svg)
       button.onclick = () => open(bar, rating)
       bar.append(button)
+    }
+    const date = timestamp && new Date(timestamp)
+    if (date && Number.isFinite(date.getTime())) {
+      const two = n => String(n).padStart(2, '0')
+      const day = [date.getFullYear(), two(date.getMonth() + 1), two(date.getDate())].join('-')
+      const clock = [date.getHours(), date.getMinutes(), date.getSeconds()].map(two).join(':')
+      const time = element('time', day + ' ' + clock, 'answer-time')
+      time.dateTime = date.toISOString()
+      bar.append(time)
     }
     paint(bar)
     box.after(bar)

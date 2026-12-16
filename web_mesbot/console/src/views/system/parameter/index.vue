@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+const mesReview = document.documentElement.dataset.review === 'true'
 import { computed, onMounted, provide, reactive, unref } from 'vue'
 import icon_info_outlined_1 from '@/assets/svg/icon_info_outlined_1.svg'
 import { useI18n } from 'vue-i18n'
@@ -176,7 +177,7 @@ onMounted(() => {
               {{ t('parameter.sqlbot_name') }}
             </div>
             <div class="value">
-              <el-input v-model="state.parameterForm['chat.sqlbot_name']" />
+              <el-input data-mes-write :disabled="mesReview" v-model="state.parameterForm['chat.sqlbot_name']" />
             </div>
           </div>
         </el-row>
@@ -186,7 +187,7 @@ onMounted(() => {
               {{ t('parameter.hide_model_thinking_process') }}
             </div>
             <div class="value">
-              <el-switch v-model="state.parameterForm['chat.hide_thinking_block']" />
+              <el-switch data-mes-write v-model="state.parameterForm['chat.hide_thinking_block']" />
             </div>
           </div>
           <div v-if="!state.parameterForm['chat.hide_thinking_block']" class="card-item">
@@ -200,7 +201,7 @@ onMounted(() => {
               </el-tooltip>
             </div>
             <div class="value">
-              <el-switch v-model="state.parameterForm['chat.expand_thinking_block']" />
+              <el-switch data-mes-write v-model="state.parameterForm['chat.expand_thinking_block']" />
             </div>
           </div>
           <div class="card-item">
@@ -217,7 +218,7 @@ onMounted(() => {
               </el-tooltip>
             </div>
             <div class="value">
-              <el-switch
+              <el-switch data-mes-write
                 v-model="state.parameterForm['chat.limit_rows']"
                 :before-change="beforeChange"
               />
@@ -228,7 +229,7 @@ onMounted(() => {
               {{ t('parameter.show_sql') }}
             </div>
             <div class="value">
-              <el-switch v-model="state.parameterForm['chat.show_sql']" />
+              <el-switch data-mes-write v-model="state.parameterForm['chat.show_sql']" />
             </div>
           </div>
           <div class="card-item">
@@ -236,7 +237,7 @@ onMounted(() => {
               {{ t('parameter.show_log') }}
             </div>
             <div class="value">
-              <el-switch v-model="state.parameterForm['chat.show_log']" />
+              <el-switch data-mes-write v-model="state.parameterForm['chat.show_log']" />
             </div>
           </div>
           <div class="card-item">
@@ -253,7 +254,7 @@ onMounted(() => {
               </el-tooltip>
             </div>
             <div class="value">
-              <el-input-number
+              <el-input-number data-mes-write :disabled="mesReview"
                 v-model.number="state.parameterForm['chat.context_record_count']"
                 min="0"
                 step="1"
@@ -271,7 +272,7 @@ onMounted(() => {
           <div class="embedding-toggle">
             <span>{{ t('parameter.knowledge_enabled') }}</span>
             <el-tooltip :content="t('parameter.embedding_backfill_hint')" placement="top">
-              <el-switch
+              <el-switch data-mes-write
                 v-model="embeddingForm['embedding.enabled']"
                 :aria-label="
                   t('parameter.knowledge_retrieval') + ' ' + t('parameter.knowledge_enabled')
@@ -303,19 +304,19 @@ onMounted(() => {
               <tr v-for="row in knowledgeRows" :key="row.label">
                 <th scope="row">{{ t(`parameter.${row.label}`) }}</th>
                 <td>
-                  <el-input-number
+                  <el-input-number data-mes-write
                     v-model="embeddingForm[row.similarity.key]"
                     :step="0.05"
-                    :disabled="!embeddingForm['embedding.enabled']"
+                    :disabled="mesReview || !embeddingForm['embedding.enabled']"
                     :aria-label="t(`parameter.${row.similarity.label}`)"
                   />
                 </td>
                 <td>
                   <div class="embedding-label">
-                    <el-input-number
+                    <el-input-number data-mes-write
                       v-model="embeddingForm[row.count.key]"
                       :step="1"
-                      :disabled="!embeddingForm['embedding.enabled']"
+                      :disabled="mesReview || !embeddingForm['embedding.enabled']"
                       :aria-label="t(`parameter.${row.count.label}`)"
                     />
                     <el-tooltip :content="t(`parameter.${row.label}_count_hint`)" placement="top">
@@ -329,7 +330,7 @@ onMounted(() => {
             </tbody>
           </table>
           <label>{{ t('parameter.report_reference_count') }}
-            <el-input-number v-model="embeddingForm['embedding.report_reference_count']" :min="1" :step="1" />
+            <el-input-number data-mes-write :disabled="mesReview" v-model="embeddingForm['embedding.report_reference_count']" :min="1" :step="1" />
           </label>
         </div>
       </div>
@@ -339,7 +340,7 @@ onMounted(() => {
           <div class="embedding-toggle">
             <span>{{ t('parameter.table_enabled') }}</span>
             <el-tooltip :content="t('parameter.embedding_backfill_hint')" placement="top">
-              <el-switch
+              <el-switch data-mes-write
                 v-model="embeddingForm['embedding.table_enabled']"
                 :aria-label="t('parameter.table_selection') + ' ' + t('parameter.table_enabled')"
               />
@@ -358,10 +359,10 @@ onMounted(() => {
               </el-tooltip>
             </div>
             <div class="value">
-              <el-input-number
+              <el-input-number data-mes-write
                 v-model="embeddingForm[field.key]"
                 :step="field.integer ? 1 : 0.05"
-                :disabled="!embeddingForm['embedding.table_enabled']"
+                :disabled="mesReview || !embeddingForm['embedding.table_enabled']"
                 :aria-label="t(`parameter.${field.label}`)"
               />
             </div>
@@ -373,7 +374,7 @@ onMounted(() => {
           <div class="card-title">{{ t('parameter.keyword_and_hybrid_matching') }}</div>
           <div class="embedding-toggle">
             <span>{{ t('parameter.keyword_enabled') }}</span>
-            <el-switch
+            <el-switch data-mes-write
               v-model="embeddingForm['embedding.keyword_enabled']"
               :aria-label="t('parameter.keyword_enabled')"
             />
@@ -398,10 +399,10 @@ onMounted(() => {
               </el-tooltip>
             </div>
             <div class="value matching-weight">
-              <el-input-number
+              <el-input-number data-mes-write
                 v-model="embeddingForm[weightField.key]"
                 :step="0.05"
-                :disabled="tableMatchingMode !== 'hybrid'"
+                :disabled="mesReview || tableMatchingMode !== 'hybrid'"
                 :aria-label="t('parameter.table_alpha')"
               />
               <span v-if="tableMatchingMode === 'hybrid'" class="hint">
@@ -411,10 +412,10 @@ onMounted(() => {
           </div>
         </div>
       </div>
-      <platform-param />
+      <platform-param v-if="!mesReview" />
     </div>
     <div class="save">
-      <el-button type="primary" @click="saveHandler">{{ t('common.save') }}</el-button>
+      <el-button type="primary" data-mes-write @click="saveHandler">{{ t('common.save') }}</el-button>
     </div>
   </div>
 </template>

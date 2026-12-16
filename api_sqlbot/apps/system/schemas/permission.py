@@ -82,11 +82,12 @@ def require_permissions(permission: SqlbotPermission):
             keyExpression = permission.keyExpression
             resource_type = permission.type
             
-            if role_list:
+            if role_list and not (getattr(current_user, 'mes_reviewer', False) and
+                                  getattr(request.state, 'mes_read_allowed', False)):
                 if 'admin' in role_list and not current_user.isAdmin:
                     #raise Exception('no permission to execute, only for admin')
                     raise Exception(trans('i18n_permission.only_admin'))
-                if 'ws_admin' in role_list and current_user.weight == 0 and not current_user.isAdmin:
+                if 'ws_admin' in role_list and current_user.weight <= 0 and not current_user.isAdmin:
                     #raise Exception('no permission to execute, only for workspace admin')
                     raise Exception(trans('i18n_permission.only_ws_admin'))
             if not resource_type:

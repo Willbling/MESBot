@@ -708,6 +708,8 @@
     "user_source": "User source",
     "phone_number": "Phone number",
     "email": "Email",
+    "mes_role": "User type",
+    "mes_reviewer": "Test member",
     "user_status": "User status",
     "account": "Account",
     "name": "Name",

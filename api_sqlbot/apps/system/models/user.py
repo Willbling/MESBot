@@ -28,6 +28,7 @@ class BaseUserPO(SQLModel):
 
 class UserModel(SnowflakeBase, BaseUserPO, table=True):
     __tablename__ = "sys_user"
+    mes_role: str = Field(default="member", max_length=12, nullable=False)
 
 
 class UserPlatformBase(SQLModel):

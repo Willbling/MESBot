@@ -1,0 +1,9 @@
+html[data-review] [data-mes-write],
+html[data-review] [data-mes-write] * {
+  cursor: not-allowed !important;
+}
+html[data-review] .x6-edge-tool { display: none !important; }
+html[data-review] [data-mes-write] {
+  opacity: .62;
+  pointer-events: auto !important;
+}

@@ -9,6 +9,8 @@ const feedback = createFeedback({request, status, element, labels: info => [
 const base = '/api/v1'
 const storageKey = 'mesbot.session'
 let token = sessionStorage.getItem(storageKey)
+let activeRole = null
+let checkingRole = false
 let current = null
 let history = []
 let pinnedChats = new Set()
@@ -71,6 +73,7 @@ function logout() {
   sessionStorage.removeItem(storageKey)
   sessionStorage.removeItem('mesbot.models')
   token = null
+  activeRole = null
   resetView()
   current = null
   history = []
@@ -548,13 +551,44 @@ async function refresh() {
   ])
   history = chats
   loadPins(user)
+  activeRole = user.mes_role
   profile(user)
   if (current && chats.some(chat => String(chat.id) === String(current.id))) await selectChat(current.id)
   else welcome()
 }
+window.addEventListener('message', (event) => {
+  if (event.origin !== location.origin || event.source !== $('admin-frame').contentWindow ||
+      event.data?.type !== 'mes:ask' || !token || busy) return
+  const id = String(event.data.id)
+  if (!sources.some(source => String(source.id) === id)) return
+  showPage('chat')
+  welcome()
+  $('datasource').value = id
+  $('question').focus()
+})
 document.addEventListener('mesbot:chat-open', () => {
   if (token) void guarded(refreshChoices)
 })
+async function syncRole() {
+  if (!activeRole || !token || checkingRole || document.hidden) return
+  const session = token
+  checkingRole = true
+  try {
+    const user = await request('/user/info')
+    if (token !== session || !user.mes_role || user.mes_role === activeRole) return
+    activeRole = user.mes_role
+    if (!$('management').hidden) resetView()
+    profile(user)
+  } catch {
+    // The API enforces the current role even while the UI is reconnecting.
+  } finally {
+    checkingRole = false
+  }
+}
+window.addEventListener('focus', syncRole)
+document.addEventListener('visibilitychange', syncRole)
+setInterval(syncRole, 5000)
+
 async function guarded(fn) {
   if (busy) return
   lock(true)
@@ -880,7 +914,7 @@ function savedRecord(record) {
     }
   }
   card.steps.open = Boolean(record.error)
-  if (record.id && (record.error || record.finish)) feedback.attach(card.box, current.id, record.id)
+  if (record.id && (record.error || record.finish)) feedback.attach(card.box, current.id, record.id, record.finish_time || record.create_time)
 }
 async function selectChat(id) {
   if (!feedback.close()) return
@@ -1042,7 +1076,7 @@ async function send() {
         : err.message,
     )
   } finally {
-    if (current && recordId && (failed || ended)) feedback.attach(card.box, current.id, recordId)
+    if (current && recordId && (failed || ended)) feedback.attach(card.box, current.id, recordId, new Date())
     controller = null
   }
 }

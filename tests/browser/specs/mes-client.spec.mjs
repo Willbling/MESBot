@@ -86,7 +86,7 @@ test('管理页左侧导航底部保留设置入口且不显示 Logo', async ({p
   await page.addInitScript(() => sessionStorage.setItem('mesbot.session', 'fixture-token'))
   await page.route('**/api/v1/**', route => {
     const path = new URL(route.request().url()).pathname
-    const data = path === '/api/v1/user/info' ? {account:'admin'} : []
+    const data = path === '/api/v1/user/info' ? {account:'admin',id:'1',isAdmin:true} : []
     return route.fulfill({json:{code:0,data}})
   })
   await page.route('**/console/', route => route.fulfill({contentType:'text/html', body:'<!doctype html>'}))
@@ -186,6 +186,8 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
   await send.click()
   await expect(page.getByRole('cell',{name:'7',exact:true})).toBeVisible()
   await expect(page.locator('.user-bubble')).toHaveText('查询测试产线')
+  await expect(page.locator('.fb-actions time')).toHaveText(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  await expect(page.locator('.fb-actions time')).toHaveCSS('font-size','13.5px')
   await expect(page.getByText('匹配数据表 · 2 张表 · 完成')).toBeVisible()
   await expect(page.getByText('匹配报表 · 3 份报表 · 完成')).toHaveCSS('font-weight','400')
   await expect(page.getByText('匹配术语 · 0 个术语 · 完成')).toBeVisible()
@@ -297,7 +299,7 @@ test('会话菜单重命名、取消删除和确认删除', async ({page}) => {
       deletes++
       return reply('deleted')
     }
-    return reply(path === '/user/info' ? {account:'admin'} : [])
+    return reply(path === '/user/info' ? {account:'admin',id:'1',isAdmin:true} : [])
   })
   await page.goto('/')
   await page.getByRole('button',{name:'原始会话',exact:true}).click()
@@ -429,7 +431,7 @@ test('历史按最近活动分组，置顶在刷新后保留，搜索只查会�
 test('知识库切换三个管理页，参数配置使用独立入口', async ({page}) => {
   await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
   await page.route('**/api/v1/**', route => route.fulfill({json:{code:0,data:
-    route.request().url().endsWith('/user/info') ? {account:'admin'} : []}}))
+    route.request().url().endsWith('/user/info') ? {account:'admin',id:'1',isAdmin:true} : []}}))
   await page.route(url => url.pathname === '/console/', route => route.fulfill({contentType:'text/html',body:'<!doctype html>'}))
   await page.goto('/')
   const knowledge = page.getByRole('button',{name:'知识库',exact:true})

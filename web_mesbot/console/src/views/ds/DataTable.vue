@@ -448,7 +448,7 @@ const btnSelectClick = (val: any) => {
       </el-icon>
       <div class="name">{{ info.name }}</div>
       <div class="export-remark">
-        <el-button style="margin-right: 12px" secondary @click="downloadTemplate">
+        <el-button style="margin-right: 12px" secondary data-mes-write @click="downloadTemplate">
           <template #icon>
             <icon_import_outlined></icon_import_outlined>
           </template>
@@ -482,7 +482,7 @@ const btnSelectClick = (val: any) => {
             :content="$t('ds.form.choose_tables')"
             placement="top"
           >
-            <el-button style="margin-right: -4px" text :aria-label="t('ds.form.choose_tables')" @click="handleSelectTableList">
+            <el-button style="margin-right: -4px" text :aria-label="t('ds.form.choose_tables')" data-mes-write @click="handleSelectTableList">
               <el-icon size="18">
                 <icon_form_outlined></icon_form_outlined>
               </el-icon>
@@ -510,7 +510,7 @@ const btnSelectClick = (val: any) => {
             <el-option :label="t('schema_health.all_structures')" value="" />
             <el-option v-for="code in healthOptions" :key="code" :label="t('schema_health.' + code)" :value="code" />
           </el-select>
-          <el-button secondary :loading="checkingStructure" @click="checkStructure()">
+          <el-button secondary :loading="checkingStructure" data-mes-write @click="checkStructure()">
             {{ t('schema_health.check_all') }}
           </el-button>
         </div>
@@ -547,7 +547,7 @@ const btnSelectClick = (val: any) => {
               <div>
                 {{ $t('datasource.no_table') }}
               </div>
-              <el-button type="primary" link @click="handleSelectTableList">
+              <el-button type="primary" link data-mes-write @click="handleSelectTableList">
                 {{ $t('datasource.go_add') }}
               </el-button>
             </div>
@@ -592,7 +592,7 @@ const btnSelectClick = (val: any) => {
                 :options="overviewEnabledOptions" />
             </template>
             <template #default="{ row }">
-              <el-switch :model-value="row.checked" size="small" :aria-label="t('datasource.enabled_status')"
+              <el-switch data-mes-write :model-value="row.checked" size="small" :aria-label="t('datasource.enabled_status')"
                 :disabled="savingTableStatus.has(row.id)" @change="changeChecked(row, $event === true)" />
             </template>
           </el-table-column>
@@ -613,7 +613,7 @@ const btnSelectClick = (val: any) => {
                   @click="clickTable(row)"><el-icon size="16"><edit /></el-icon></button>
                 <button type="button" :title="t('dashboard.delete')" :aria-label="t('dashboard.delete')"
                   :disabled="deletingTable || savingTableStatus.has(row.id)"
-                  @click="deleteTable(row)"><el-icon size="16"><deleteIcon /></el-icon></button>
+                  data-mes-write @click="deleteTable(row)"><el-icon size="16"><deleteIcon /></el-icon></button>
               </div>
             </template>
           </el-table-column>
@@ -639,7 +639,7 @@ const btnSelectClick = (val: any) => {
                 font-weight: 400;
               "
             >
-              <el-switch
+              <el-switch data-mes-write
                 :model-value="currentTable.checked"
                 size="small"
                 style="margin-right: 8px"
@@ -651,7 +651,7 @@ const btnSelectClick = (val: any) => {
               <span style="margin: 0 8px" :title="structure.checked_at ? new Date(structure.checked_at).toLocaleString() : ''">
                 <SchemaHealthText :result="structure.tables[currentTable.id]" />
               </span>
-              <el-button secondary :disabled="checkingStructure" @click="checkStructure(currentTable.id)">
+              <el-button secondary :disabled="checkingStructure" data-mes-write @click="checkStructure(currentTable.id)">
                 {{ t('schema_health.check_table') }}
               </el-button>
             </div>
@@ -663,7 +663,7 @@ const btnSelectClick = (val: any) => {
             }}</span>
 
             <el-tooltip :offset="14" effect="dark" :content="$t('datasource.edit')" placement="top">
-              <el-icon style="margin-left: 8px; cursor: pointer" size="16" @click="editTable">
+              <el-icon style="margin-left: 8px; cursor: pointer" size="16" data-mes-write @click="editTable">
                 <edit></edit>
               </el-icon>
             </el-tooltip>
@@ -710,7 +710,7 @@ const btnSelectClick = (val: any) => {
               :icon="Refresh"
               secondary
               style="margin-left: 12px"
-              @click="syncFields()"
+              data-mes-write @click="syncFields()"
             >
               {{ t('ds.sync_fields') }}
             </el-button>
@@ -753,7 +753,7 @@ const btnSelectClick = (val: any) => {
                         :content="$t('datasource.edit')"
                         placement="top"
                       >
-                        <el-icon class="action-btn" size="16" @click="editField(scope.row)">
+                        <el-icon class="action-btn" size="16" data-mes-write @click="editField(scope.row)">
                           <edit></edit>
                         </el-icon>
                       </el-tooltip>
@@ -763,7 +763,7 @@ const btnSelectClick = (val: any) => {
                 <el-table-column :label="t('datasource.enabled_status')" width="180">
                   <template #default="scope">
                     <div style="display: flex; align-items: center">
-                      <el-switch
+                      <el-switch data-mes-write
                         v-model="scope.row.checked"
                         size="small"
                         @change="changeStatus(scope.row)"
@@ -830,7 +830,7 @@ const btnSelectClick = (val: any) => {
     />
     <div style="display: flex; justify-content: flex-end; margin-top: 20px">
       <el-button secondary @click="closeTable">{{ t('common.cancel') }}</el-button>
-      <el-button type="primary" @click="saveTable">{{ t('common.save') }}</el-button>
+      <el-button type="primary" data-mes-write @click="saveTable">{{ t('common.save') }}</el-button>
     </div>
   </el-dialog>
 
@@ -852,7 +852,7 @@ const btnSelectClick = (val: any) => {
     />
     <div style="display: flex; justify-content: flex-end; margin-top: 20px">
       <el-button secondary @click="closeField">{{ t('common.cancel') }}</el-button>
-      <el-button type="primary" @click="saveField">{{ t('common.save') }}</el-button>
+      <el-button type="primary" data-mes-write @click="saveField">{{ t('common.save') }}</el-button>
     </div>
   </el-dialog>
   <ParamsForm ref="paramsFormRef" @refresh="refresh"></ParamsForm>

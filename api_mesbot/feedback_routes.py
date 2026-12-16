@@ -130,7 +130,7 @@ def feedback_choices(session, user, chat_id, record_id, ds_id):
         raise HTTPException(404)
     reports = select(ReportExample.report_id, ReportExample.payload).where(
         ReportExample.datasource == ds_id, ReportExample.oid == user.oid)
-    if user.isAdmin or user.weight:
+    if user.isAdmin or user.weight > 0 or getattr(user, 'mes_reviewer', False):
         tables = session.scalars(select(CoreTable).where(CoreTable.ds_id == ds_id).options(
             load_only(CoreTable.id, CoreTable.table_name, CoreTable.table_comment, CoreTable.custom_comment))).all()
     else:

@@ -63,6 +63,7 @@ const init_current_ws = () => {
   )
 }
 onMounted(async () => {
+  if (userStore.reviewer) return
   await init_ws_data()
   init_current_ws()
 })

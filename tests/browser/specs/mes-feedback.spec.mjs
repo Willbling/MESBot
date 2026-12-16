@@ -3,9 +3,9 @@ import {test, expect} from '@playwright/test'
 test('反馈表单、附件、历史状态与失败回答', async ({page}) => {
   await page.setViewportSize({width:1500,height:1000})
   const question = '上周各工序的不良数量是多少？'
-  const records = [{id:'140', question, finish:true, data:{fields:['工序名','不良数量'],
+  const records = [{id:'140', question, create_time:'2026-12-15T10:32:15', finish_time:'2026-12-15T10:32:21', finish:true, data:{fields:['工序名','不良数量'],
     data:[{工序名:'贴片',不良数量:12},{工序名:'外观检查',不良数量:7}]}},
-    {id:'141', question:'按工单查看明细', error:'查询超时'}]
+    {id:'141', create_time:'2026-12-15T10:33:00', question:'按工单查看明细', error:'查询超时'}]
   const data = {
     '/user/info': {account:'admin',id:1,oid:1},
     '/chat/list': [{id:'11',brief:'上周工序不良统计',create_time:'2026-12-15T10:32:15'}],
@@ -51,6 +51,13 @@ test('反馈表单、附件、历史状态与失败回答', async ({page}) => {
   await history.click()
   const actions = page.locator('.fb-actions')
   await expect(actions).toHaveCount(2)
+  await expect(actions.locator('time')).toHaveText(['2026-12-15 10:32:21', '2026-12-15 10:33:00'])
+  const time = actions.first().locator('time')
+  await expect(time).toHaveCSS('font-size','12px')
+  await expect(time).toHaveCSS('color','rgb(114, 116, 123)')
+  const actionBounds = await actions.first().boundingBox()
+  const stamp = await time.boundingBox()
+  expect(Math.abs(actionBounds.x + actionBounds.width - stamp.x - stamp.width)).toBeLessThan(1)
   const btn = (i,name) => actions.nth(i).getByRole('button',{name,exact:true})
   for (const label of ['点赞','点踩','反馈']) {
     const button = btn(0,label)

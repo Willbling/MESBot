@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+const mesReview = document.documentElement.dataset.review === 'true'
 import { computed, nextTick, onMounted, reactive, ref, unref } from 'vue'
 import icon_export_outlined from '@/assets/svg/icon_export_outlined.svg'
 import { trainingApi } from '@/api/training'
@@ -453,7 +454,7 @@ const onRowFormClose = () => {
             </el-icon>
           </template>
         </el-input>
-        <el-button secondary @click="exportExcel">
+        <el-button secondary data-mes-write @click="exportExcel">
           <template #icon>
             <icon_export_outlined />
           </template>
@@ -471,7 +472,7 @@ const onRowFormClose = () => {
           </template>
           {{ $t('user.filter') }}
         </el-button>
-        <el-button class="no-margin" type="primary" @click="editHandler(null)">
+        <el-button class="no-margin" type="primary" data-mes-write @click="editHandler(null)">
           <template #icon>
             <icon_add_outlined></icon_add_outlined>
           </template>
@@ -518,7 +519,7 @@ const onRowFormClose = () => {
           <el-table-column :label="t('ds.status')" width="100">
             <template #default="scope">
               <div style="display: flex; align-items: center" @click.stop>
-                <el-switch
+                <el-switch data-mes-write
                   v-model="scope.row.enabled"
                   size="small"
                   @change="(val: any) => changeStatus(scope.row.id, val)"
@@ -542,7 +543,7 @@ const onRowFormClose = () => {
                 <el-tooltip
                   :offset="14"
                   effect="dark"
-                  :content="$t('datasource.edit')"
+                  :content="$t(mesReview ? 'ds.preview' : 'datasource.edit')"
                   placement="top"
                 >
                   <el-icon class="action-btn" size="16" @click.stop="editHandler(scope.row)">
@@ -555,7 +556,7 @@ const onRowFormClose = () => {
                   :content="$t('dashboard.delete')"
                   placement="top"
                 >
-                  <el-icon class="action-btn" size="16" @click.stop="deleteHandler(scope.row)">
+                  <el-icon class="action-btn" size="16" data-mes-write @click.stop="deleteHandler(scope.row)">
                     <IconOpeDelete></IconOpeDelete>
                   </el-icon>
                 </el-tooltip>
@@ -571,7 +572,7 @@ const onRowFormClose = () => {
               />
 
               <div style="text-align: center; margin-top: -23px">
-                <el-button type="primary" @click="editHandler(null)">
+                <el-button type="primary" data-mes-write @click="editHandler(null)">
                   <template #icon>
                     <icon_add_outlined></icon_add_outlined>
                   </template>
@@ -611,7 +612,7 @@ const onRowFormClose = () => {
         {{ $t('datasource.select_all') }}
       </el-checkbox>
 
-      <button class="danger-button" @click="deleteBatchUser">{{ $t('dashboard.delete') }}</button>
+      <button class="danger-button" data-mes-write @click="deleteBatchUser">{{ $t('dashboard.delete') }}</button>
 
       <span class="selected">{{
         $t('user.selected_2_items', { msg: multipleSelectionAll.length })
@@ -631,7 +632,7 @@ const onRowFormClose = () => {
     :before-close="onFormClose"
     modal-class="training-add_drawer"
   >
-    <el-form
+    <el-form :disabled="mesReview"
       ref="termFormRef"
       :model="pageForm"
       label-width="180px"
@@ -696,7 +697,7 @@ const onRowFormClose = () => {
     <template #footer>
       <div v-loading="updateLoading" class="dialog-footer">
         <el-button secondary @click="onFormClose">{{ $t('common.cancel') }}</el-button>
-        <el-button type="primary" @click="saveHandler">
+        <el-button type="primary" data-mes-write @click="saveHandler">
           {{ $t('common.save') }}
         </el-button>
       </div>
@@ -710,7 +711,7 @@ const onRowFormClose = () => {
     :before-close="onRowFormClose"
     modal-class="training-term_drawer"
   >
-    <el-form label-width="180px" label-position="top" class="form-content_error" @submit.prevent>
+    <el-form :disabled="mesReview" label-width="180px" label-position="top" class="form-content_error" @submit.prevent>
       <el-form-item :label="t('training.problem_description')">
         <div class="content">
           {{ pageForm.question }}

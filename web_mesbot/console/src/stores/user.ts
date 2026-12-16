@@ -37,6 +37,8 @@ export const UserStore = defineStore('user', {
       exp: 0,
       time: 0,
       weight: 0,
+      reviewer: false,
+      administrator: false,
       origin: 0,
       platformInfo: null,
     }
@@ -70,7 +72,7 @@ export const UserStore = defineStore('user', {
       return this.time
     },
     isAdmin(): boolean {
-      return this.uid === '1'
+      return this.uid === '1' || this.administrator
     },
     getWeight(): number {
       return this.weight
@@ -79,7 +81,7 @@ export const UserStore = defineStore('user', {
       return this.origin
     },
     isSpaceAdmin(): boolean {
-      return this.uid === '1' || !!this.weight
+      return this.isAdmin
     },
     getPlatformInfo(): any | null {
       return this.platformInfo
@@ -125,6 +127,10 @@ export const UserStore = defineStore('user', {
     async info() {
       const res: any = await AuthApi.info()
       const res_data = res || {}
+      this.administrator = res_data.isAdmin === true
+      this.reviewer = res_data.mes_role === 'reviewer' || res_data.mes_reviewer === true
+      if (this.reviewer) document.documentElement.dataset.review = 'true'
+      else delete document.documentElement.dataset.review
 
       const keys = [
         'uid',
@@ -215,6 +221,9 @@ export const UserStore = defineStore('user', {
       this.platformInfo = info
     },
     clear() {
+      this.reviewer = false
+      this.administrator = false
+      delete document.documentElement.dataset.review
       const keys: string[] = [
         'token',
         'uid',

@@ -158,6 +158,7 @@ async def query(
 @require_permissions(permission=SqlbotPermission(role=['admin']))
 async def get_model_by_id(
         session: SessionDep,
+        current_user: CurrentUser,
         id: int = Path(description="ID")
 ):
     db_model = session.get(AiModelDetail, id)
@@ -171,6 +172,13 @@ async def get_model_by_id(
             config_list = [AiModelConfigItem(**item) for item in raw]
         except Exception:
             pass
+    if current_user.mes_reviewer:
+        # Never decrypt the credential or expose arbitrary provider headers.
+        data = db_model.model_dump(exclude={"api_key", "api_domain", "config"})
+        params = [item for item in config_list if item.key in {
+            "temperature", "max_tokens", "top_p", "top_k", "frequency_penalty", "presence_penalty"
+        } and isinstance(item.val, (int, float))]
+        return AiModelEditor(**data, api_key="", api_domain="", config_list=params)
     try:
         if db_model.api_key:
             db_model.api_key = await sqlbot_decrypt(db_model.api_key)

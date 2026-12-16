@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+const mesReview = document.documentElement.dataset.review === 'true'
 import { ref, reactive, onMounted, nextTick, computed, watch, onBeforeUnmount } from 'vue'
 import icon_refresh from '@/assets/embedded/icon_refresh_outlined.svg'
 import arrow_down from '@/assets/svg/arrow-down.svg'
@@ -409,7 +410,7 @@ defineExpose({
     <div v-if="!editModel" class="model-name">{{ activeName }}</div>
     <el-scrollbar>
       <div class="form-content">
-        <el-form
+        <el-form :disabled="mesReview"
           ref="modelRef"
           :rules="rules"
           :validate-on-rule-change="false"
@@ -481,7 +482,7 @@ defineExpose({
                 text
                 :loading="discovering"
                 :disabled="discovering || !modelForm.api_domain.trim()"
-                @click="fetchModels"
+                data-mes-write @click="fetchModels"
               >
                 <el-icon v-if="!discovering" size="16"><icon_refresh /></el-icon>
                 {{
@@ -574,7 +575,7 @@ defineExpose({
         </div>
         <div v-if="modelSelected && configExpand" class="model-params">
           {{ t('model.model_parameters') }}
-          <span class="model-action" @click="handleParamsCreate">
+          <span class="model-action" data-mes-write @click="handleParamsCreate">
             <el-icon size="16">
               <icon_add_outlined></icon_add_outlined>
             </el-icon>
@@ -598,12 +599,12 @@ defineExpose({
               :label="$t('ds.actions')"
             >
               <template #default="scope">
-                <el-button text type="primary" @click="handleParamsEdite(scope.row)">
+                <el-button text type="primary" data-mes-write @click="handleParamsEdite(scope.row)">
                   <el-icon size="16">
                     <icon_edit_outlined></icon_edit_outlined>
                   </el-icon>
                 </el-button>
-                <el-button text type="primary" @click="handleParamsDel(scope.row)">
+                <el-button text type="primary" data-mes-write @click="handleParamsDel(scope.row)">
                   <el-icon size="16">
                     <icon_delete></icon_delete>
                   </el-icon>
@@ -638,7 +639,7 @@ defineExpose({
       <ParamsForm ref="paramsFormRef" @submit="submit"></ParamsForm>
       <template #footer>
         <el-button secondary @click="beforeClose"> {{ $t('common.cancel') }} </el-button>
-        <el-button type="primary" @click="addParams">
+        <el-button type="primary" data-mes-write @click="addParams">
           {{ isCreate ? t('model.add') : t('common.save') }}
         </el-button>
       </template>

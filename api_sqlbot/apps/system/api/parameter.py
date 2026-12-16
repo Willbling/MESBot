@@ -3,7 +3,7 @@ from sqlbot_xpack.config.model import SysArgModel
 
 from apps.system.crud.parameter_manage import get_groups, get_parameter_args, save_parameter_args
 from apps.system.schemas.permission import SqlbotPermission, require_permissions
-from common.core.deps import SessionDep
+from common.core.deps import CurrentUser, SessionDep
 
 router = APIRouter(tags=["system/parameter"], prefix="/system/parameter", include_in_schema=False)
 from common.audit.models.log_model import OperationType, OperationModules
@@ -16,8 +16,11 @@ async def get_login_args(session: SessionDep) -> list[SysArgModel]:
 
 @router.get("")
 @require_permissions(permission=SqlbotPermission(role=['admin']))
-async def get_args(session: SessionDep) -> list[SysArgModel]:
-    return await get_parameter_args(session)
+async def get_args(session: SessionDep, current_user: CurrentUser) -> list[SysArgModel]:
+    args = await get_parameter_args(session)
+    if current_user.mes_reviewer:
+        return [arg for arg in args if arg.pkey.startswith(("chat.", "embedding."))]
+    return args
 
 
 @router.post("", )

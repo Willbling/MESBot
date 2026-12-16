@@ -708,6 +708,8 @@
     "user_source": "用户来源",
     "phone_number": "手机号",
     "email": "邮箱",
+    "mes_role": "用户类型",
+    "mes_reviewer": "测试成员",
     "user_status": "用户状态",
     "account": "账号",
     "name": "姓名",

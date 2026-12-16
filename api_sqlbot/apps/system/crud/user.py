@@ -1,3 +1,4 @@
+import os
 from typing import Optional
 
 from sqlalchemy import update
@@ -28,14 +29,31 @@ def get_user_by_account(*, session: Session, account: str) -> BaseUserDTO | None
     return BaseUserDTO.model_validate(db_user.model_dump())
 
 
-@cache(namespace=CacheNamespace.AUTH_INFO, cacheName=CacheName.USER_INFO, keyExpression="user_id")
 async def get_user_info(*, session: Session, user_id: int) -> UserInfoDTO | None:
+    # MES role changes must also apply to tokens issued before the change.
+    if os.environ.get("SQLBOT_EXTENSION_ROUTER") == "api_mesbot.routes":
+        return await _load_user_info(session=session, user_id=user_id)
+    return await _cached_user_info(session=session, user_id=user_id)
+
+
+@cache(namespace=CacheNamespace.AUTH_INFO, cacheName=CacheName.USER_INFO, keyExpression="user_id")
+async def _cached_user_info(*, session: Session, user_id: int) -> UserInfoDTO | None:
+    return await _load_user_info(session=session, user_id=user_id)
+
+
+async def _load_user_info(*, session: Session, user_id: int) -> UserInfoDTO | None:
     db_user: UserModel = get_db_user(session=session, user_id=user_id)
     if not db_user:
         return None
     userInfo = UserInfoDTO.model_validate(db_user.model_dump())
     userInfo.isAdmin = userInfo.id == 1 and userInfo.account == 'admin'
     if userInfo.isAdmin:
+        userInfo.mes_role = "admin"
+        return userInfo
+    if os.environ.get("SQLBOT_EXTENSION_ROUTER") == "api_mesbot.routes":
+        userInfo.isAdmin = userInfo.mes_role == "admin"
+        userInfo.mes_reviewer = userInfo.mes_role == "reviewer"
+        userInfo.weight = 0
         return userInfo
     ws_model: UserWsModel = session.exec(
         select(UserWsModel).where(UserWsModel.uid == userInfo.id, UserWsModel.oid == userInfo.oid)).first()

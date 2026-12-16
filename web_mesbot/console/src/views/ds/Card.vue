@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+const mesReview = document.documentElement.dataset.review === 'true'
 import delIcon from '@/assets/svg/icon_delete.svg'
 import icon_more_outlined from '@/assets/svg/icon_more_outlined.svg'
 import icon_form_outlined from '@/assets/svg/icon_form_outlined.svg'
@@ -74,6 +75,10 @@ const handleDel = () => {
 }
 
 const handleQuestion = () => {
+  if (document.documentElement.dataset.review && window.parent !== window) {
+    window.parent.postMessage({type: 'mes:ask', id: String(props.id)}, location.origin)
+    return
+  }
   //check first
   emits('startChecking')
   datasourceApi
@@ -120,7 +125,7 @@ const onClickOutside = () => {
       </div>
       <div class="enabled-switch" @click.stop>
         <span v-if="isDefault" class="default-datasource">{{ $t('mes_default_datasource') }}</span>
-        <el-switch
+        <el-switch data-mes-write
           :model-value="enabled"
           :loading="changingEnabled"
           :aria-label="`${name} · ${$t('mes_reports.enabled')}`"
@@ -171,7 +176,7 @@ const onClickOutside = () => {
               type="button"
               class="item set-default"
               :disabled="isDefault || !enabled || savingDefault"
-              @click.stop="emits('setDefault')"
+              data-mes-write @click.stop="emits('setDefault')"
             >
               <el-icon size="16"><icon_admin_outlined /></el-icon>
               {{ $t('mes_set_default_datasource') }}
@@ -180,15 +185,15 @@ const onClickOutside = () => {
               <el-icon size="16">
                 <edit></edit>
               </el-icon>
-              {{ $t('datasource.edit') }}
+              {{ $t(mesReview ? 'ds.preview' : 'datasource.edit') }}
             </div>
-            <div class="item" @click.stop="handleRecommendation">
+            <div class="item" data-mes-write @click.stop="handleRecommendation">
               <el-icon size="16">
                 <icon_recommended_problem></icon_recommended_problem>
               </el-icon>
               {{ $t('datasource.recommended_problem_configuration') }}
             </div>
-            <div class="item" @click.stop="handleDel">
+            <div class="item" data-mes-write @click.stop="handleDel">
               <el-icon size="16">
                 <delIcon></delIcon>
               </el-icon>

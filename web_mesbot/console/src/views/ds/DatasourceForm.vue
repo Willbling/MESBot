@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+const mesReview = document.documentElement.dataset.review === 'true'
 import { ref, reactive, onMounted, computed, watch, nextTick, onBeforeUnmount, h } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { datasourceApi, type RemarkTable } from '@/api/datasource'
@@ -781,7 +782,7 @@ defineExpose({
       </span>
     </div>
     <div class="form-content">
-      <el-form
+      <el-form :disabled="mesReview"
         v-show="activeStep === 1"
         ref="dsFormRef"
         :model="form"
@@ -1039,7 +1040,7 @@ defineExpose({
             :label="t('ds.form.ssl')"
             prop="ssl"
           >
-            <el-switch v-model="form.ssl" />
+            <el-switch data-mes-write v-model="form.ssl" />
           </el-form-item>
           <el-form-item
             v-if="form.type !== 'es' && !(form.type === 'impala' && form.kerberosMode)"
@@ -1056,7 +1057,7 @@ defineExpose({
           <el-form-item v-if="haveSchema.includes(form.type)" class="schema-label" prop="dbSchema">
             <template #label>
               <span class="name">Schema<i class="required" /></span>
-              <el-button text size="small" @click="getSchema">
+              <el-button text size="small" data-mes-write @click="getSchema">
                 <template #icon>
                   <Icon name="icon_add_outlined">
                     <Plus class="svg-icon" />
@@ -1115,7 +1116,7 @@ defineExpose({
             <span>{{ t('remarks.upload') }}</span>
             <input ref="workbookInput" type="file" accept=".xlsx" hidden
               :disabled="reading || saveLoading" @change="readWorkbook" />
-            <el-button secondary :loading="reading" :disabled="saveLoading" @click="workbookInput?.click()">
+            <el-button secondary :loading="reading" :disabled="saveLoading" data-mes-write @click="workbookInput?.click()">
               {{ t('common.click_to_select_file') }}
             </el-button>
           </div>
@@ -1123,7 +1124,7 @@ defineExpose({
             <div class="workbook-name">{{ workbookName }}</div>
             <div class="workbook-actions">
               <span>{{ t('remarks.match', {count: workbook.length - missing.length, total: workbook.length}) }}</span>
-              <el-button secondary size="small" :disabled="saveLoading" @click="resetWorkbook">
+              <el-button secondary size="small" :disabled="saveLoading" data-mes-write @click="resetWorkbook">
                 {{ t('remarks.clear') }}
               </el-button>
             </div>
@@ -1226,7 +1227,7 @@ defineExpose({
     </div>
     <div v-if="!isDataTable" class="draw-foot">
       <el-button secondary @click="close">{{ t('common.cancel') }}</el-button>
-      <el-button v-show="form.type !== 'excel'" secondary @click="check">
+      <el-button v-show="form.type !== 'excel'" secondary data-mes-write @click="check">
         {{ t('ds.check') }}
       </el-button>
       <el-button v-show="activeStep !== 0 && isCreate" secondary @click="preview">
@@ -1235,7 +1236,7 @@ defineExpose({
       <el-button v-show="activeStep === 1 && isCreate" type="primary" @click="next(dsFormRef)">
         {{ t('common.next') }}
       </el-button>
-      <el-button v-show="activeStep === 2 || !isCreate" type="primary" @click="save(dsFormRef)">
+      <el-button v-show="activeStep === 2 || !isCreate" type="primary" data-mes-write @click="save(dsFormRef)">
         {{ workbookName ? t('remarks.save') : t('common.save') }}
       </el-button>
     </div>

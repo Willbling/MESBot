@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+const mesReview = document.documentElement.dataset.review === 'true'
 import { nextTick, onMounted, reactive, ref, unref } from 'vue'
 import icon_export_outlined from '@/assets/svg/icon_export_outlined.svg'
 import { professionalApi } from '@/api/professional'
@@ -462,7 +463,7 @@ const changeStatus = (id: any, val: any) => {
             </el-icon>
           </template>
         </el-input>
-        <el-button secondary @click="exportExcel">
+        <el-button secondary data-mes-write @click="exportExcel">
           <template #icon>
             <icon_export_outlined />
           </template>
@@ -480,7 +481,7 @@ const changeStatus = (id: any, val: any) => {
           </template>
           {{ $t('user.filter') }}
         </el-button>
-        <el-button class="no-margin" type="primary" @click="editHandler(null)">
+        <el-button class="no-margin" type="primary" data-mes-write @click="editHandler(null)">
           <template #icon>
             <icon_add_outlined></icon_add_outlined>
           </template>
@@ -545,7 +546,7 @@ const changeStatus = (id: any, val: any) => {
           <el-table-column :label="t('ds.status')" width="180">
             <template #default="scope">
               <div style="display: flex; align-items: center" @click.stop>
-                <el-switch
+                <el-switch data-mes-write
                   v-model="scope.row.enabled"
                   size="small"
                   @change="(val: any) => changeStatus(scope.row.id, val)"
@@ -569,7 +570,7 @@ const changeStatus = (id: any, val: any) => {
                 <el-tooltip
                   :offset="14"
                   effect="dark"
-                  :content="$t('datasource.edit')"
+                  :content="$t(mesReview ? 'ds.preview' : 'datasource.edit')"
                   placement="top"
                 >
                   <el-icon class="action-btn" size="16" @click.stop="editHandler(scope.row)">
@@ -582,7 +583,7 @@ const changeStatus = (id: any, val: any) => {
                   :content="$t('dashboard.delete')"
                   placement="top"
                 >
-                  <el-icon class="action-btn" size="16" @click.stop="deleteHandler(scope.row)">
+                  <el-icon class="action-btn" size="16" data-mes-write @click.stop="deleteHandler(scope.row)">
                     <IconOpeDelete></IconOpeDelete>
                   </el-icon>
                 </el-tooltip>
@@ -627,7 +628,7 @@ const changeStatus = (id: any, val: any) => {
         {{ $t('datasource.select_all') }}
       </el-checkbox>
 
-      <button class="danger-button" @click="deleteBatch">{{ $t('dashboard.delete') }}</button>
+      <button class="danger-button" data-mes-write @click="deleteBatch">{{ $t('dashboard.delete') }}</button>
 
       <span class="selected">{{
         $t('user.selected_2_items', { msg: multipleSelectionAll.length })
@@ -647,7 +648,7 @@ const changeStatus = (id: any, val: any) => {
     :before-close="onFormClose"
     modal-class="professional-add_drawer"
   >
-    <el-form
+    <el-form :disabled="mesReview"
       ref="termFormRef"
       :model="pageForm"
       label-width="180px"
@@ -720,7 +721,7 @@ const changeStatus = (id: any, val: any) => {
         <template #label>
           <div style="display: flex; align-items: center">
             <span>{{ t('professional.synonyms') }}</span>
-            <span class="btn" @click="pageForm.other_words.push('')">
+            <span class="btn" data-mes-write @click="pageForm.other_words.push('')">
               <el-icon style="margin-right: 4px" size="16">
                 <icon_add_outlined></icon_add_outlined>
               </el-icon>
@@ -750,7 +751,7 @@ const changeStatus = (id: any, val: any) => {
                   class="hover-icon_with_bg"
                   size="16"
                   style="color: #646a73"
-                  @click.stop="deleteHandlerItem(index)"
+                  data-mes-write @click.stop="deleteHandlerItem(index)"
                 >
                   <IconOpeDelete></IconOpeDelete>
                 </el-icon>
@@ -763,7 +764,7 @@ const changeStatus = (id: any, val: any) => {
     <template #footer>
       <div v-loading="updateLoading" class="dialog-footer">
         <el-button secondary @click="onFormClose">{{ $t('common.cancel') }}</el-button>
-        <el-button type="primary" @click="saveHandler">
+        <el-button type="primary" data-mes-write @click="saveHandler">
           {{ $t('common.save') }}
         </el-button>
       </div>
@@ -777,7 +778,7 @@ const changeStatus = (id: any, val: any) => {
     :before-close="onRowFormClose"
     modal-class="professional-term_drawer"
   >
-    <el-form label-width="180px" label-position="top" class="form-content_error" @submit.prevent>
+    <el-form :disabled="mesReview" label-width="180px" label-position="top" class="form-content_error" @submit.prevent>
       <el-form-item :label="t('professional.business_term')">
         <div class="content">
           {{ pageForm.word }}

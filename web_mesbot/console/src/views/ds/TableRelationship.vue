@@ -161,6 +161,7 @@ const initGraph = () => {
     true
   )
   graph = new Graph({
+    interacting: !document.documentElement.dataset.review,
     mousewheel: {
       enabled: true,
       modifiers: ['ctrl', 'meta'],
@@ -451,7 +452,7 @@ const save = () => {
     @drop.prevent.stop="drop"
   ></div>
   <div class="save-btn">
-    <el-button type="primary" @click="save">
+    <el-button type="primary" data-mes-write @click="save">
       {{ t('common.save') }}
     </el-button>
   </div>

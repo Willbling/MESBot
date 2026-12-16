@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+const mesReview = document.documentElement.dataset.review === 'true'
 import { ref, computed, shallowRef, reactive, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus-secondary'
 import icon_searchOutline_outlined from '@/assets/svg/icon_search-outline_outlined.svg'
@@ -365,7 +366,7 @@ const submit = (item: any) => {
                 :key="ele.name"
                 class="popover-item"
                 :class="ele.default_model && 'isActive'"
-                @click="handleDefaultModelChange(ele)"
+                data-mes-write @click="handleDefaultModelChange(ele)"
               >
                 <img :src="ele.supplier_item.icon" width="24px" height="24px" />
                 <div class="model-name ellipsis" v-html="formatKeywords(ele.name)"></div>
@@ -380,7 +381,7 @@ const submit = (item: any) => {
           </div>
         </el-popover>
 
-        <el-button type="primary" @click="handleAddModel">
+        <el-button type="primary" data-mes-write @click="handleAddModel">
           <template #icon>
             <icon_add_outlined></icon_add_outlined>
           </template>
@@ -434,7 +435,7 @@ const submit = (item: any) => {
       />
 
       <div style="text-align: center; margin-top: -10px">
-        <el-button type="primary" @click="handleAddModel">
+        <el-button type="primary" data-mes-write @click="handleAddModel">
           <template #icon>
             <icon_add_outlined></icon_add_outlined>
           </template>
@@ -455,7 +456,7 @@ const submit = (item: any) => {
       <template #header="{ close }">
         <span style="white-space: nowrap">{{
           editModel
-            ? $t('dashboard.edit') + $t('common.empty') + $t(activeNameI18nKey)
+            ? $t(mesReview ? 'ds.preview' : 'dashboard.edit') + $t('common.empty') + $t(activeNameI18nKey)
             : t('model.add_model')
         }}</span>
         <div v-if="!editModel" class="flex-center" style="width: 100%">
@@ -492,7 +493,7 @@ const submit = (item: any) => {
         <el-button v-if="!editModel" secondary @click="preStep">
           {{ $t('ds.previous') }}
         </el-button>
-        <el-button type="primary" @click="saveModel"> {{ $t('common.save') }} </el-button>
+        <el-button type="primary" data-mes-write @click="saveModel"> {{ $t('common.save') }} </el-button>
       </template>
     </el-drawer>
   </div>

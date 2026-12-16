@@ -68,7 +68,15 @@ export function fillPicker(id, items, defaultText, defaultItem) {
     select.add(option)
   }
 }
+function managementAccess(user = {}) {
+  const admin = user.isAdmin === true || String(user.id) === '1'
+  const review = user.mes_role === 'reviewer' || user.mes_reviewer === true
+  for (const page of ['ds', 'knowledge', 'model', 'parameters', 'users']) {
+    $(page + '-tab').hidden = !admin && !review
+  }
+}
 export function profile(user) {
+  managementAccess(user)
   const name = user.name || user.account || '当前账号'
   const label =
     user.account && user.account !== name
@@ -113,6 +121,8 @@ export function setChatSidebar(open, {remember = true, focus = true} = {}) {
   if (focus) $(open ? 'collapse' : 'expand').focus()
 }
 export function showPage(page) {
+  const tab = ['reports','terms','examples'].includes(page) ? 'knowledge' : page
+  if ($(tab + '-tab').hidden) page = 'chat'
   const chat = page === 'chat'
   const wasManaging = $('workspace').classList.contains('managing')
   const knowledge = ['reports','terms','examples'].includes(page)
@@ -129,10 +139,11 @@ export function showPage(page) {
     ['ds-tab', 'ds'],
     ['model-tab', 'model'],
     ['parameters-tab', 'parameters'],
+    ['users-tab', 'users'],
   ])
     $(id).setAttribute('aria-pressed', String(key === page))
   if (!chat) {
-    const routes = {ds:['ds/index','数据源管理'],model:['system/model','AI 模型配置'],reports:['set/reports','报表示例'],terms:['set/professional','术语配置'],examples:['set/training','SQL 示例库'],parameters:['system/setting/parameter','参数配置']}
+    const routes = {users:['system/user','用户管理'],ds:['ds/index','数据源管理'],model:['system/model','AI 模型配置'],reports:['set/reports','报表示例'],terms:['set/professional','术语配置'],examples:['set/training','SQL 示例库'],parameters:['system/setting/parameter','参数配置']}
     const [path,title] = routes[page]
     $('admin-frame').title = title
     const entry = page === 'reports' ? '/console/?view=report-examples' : '/console/'
@@ -142,6 +153,7 @@ export function showPage(page) {
   }
 }
 export function resetView() {
+  managementAccess()
   $('admin-frame').removeAttribute('src')
   $('settings').hidePopover()
   showPage('chat')
@@ -171,6 +183,7 @@ export function initLayout() {
   $('expand').onclick = () => setChatSidebar(true)
   $('collapse').onclick = () => setChatSidebar(false)
   $('knowledge-tab').onclick = () => showPage($('knowledge-nav').hidden ? 'reports' : 'chat')
+  $('users-tab').onclick = () => showPage('users')
   $('parameters-tab').onclick = () => showPage('parameters')
   for (const el of $('knowledge-nav').querySelectorAll('button')) el.onclick = () => showPage(el.dataset.page)
   $('chat-tab').onclick = () => showPage('chat')

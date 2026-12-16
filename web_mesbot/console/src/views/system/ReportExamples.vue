@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+const mesReview = document.documentElement.dataset.review === 'true'
 import { computed, nextTick, onMounted, reactive, ref, unref } from 'vue'
 import icon_export_outlined from '@/assets/svg/icon_export_outlined.svg'
 import { reportExamplesApi } from '@/api/report-examples'
@@ -410,11 +411,11 @@ const onRowFormClose = () => {
         <el-button
           secondary :icon="Refresh" :loading="checkingFiltered"
           :disabled="searchLoading || !!checkingReport || !pageInfo.total"
-          @click="checkFilteredDependencies"
+          data-mes-write @click="checkFilteredDependencies"
         >
           {{ t('mes_reports.check_filtered') }}
         </el-button>
-        <el-button secondary @click="exportExcel">
+        <el-button secondary data-mes-write @click="exportExcel">
           <template #icon>
             <icon_export_outlined />
           </template>
@@ -426,7 +427,7 @@ const onRowFormClose = () => {
           :template-name="`${t('mes_reports.title')}.xlsx`"
           @upload-finished="search"
         />
-        <el-button class="no-margin" type="primary" @click="editHandler(null)">
+        <el-button class="no-margin" type="primary" data-mes-write @click="editHandler(null)">
           <template #icon>
             <icon_add_outlined></icon_add_outlined>
           </template>
@@ -485,7 +486,7 @@ const onRowFormClose = () => {
             </template>
             <template #default="scope">
               <div style="display: flex; align-items: center" @click.stop>
-                <el-switch
+                <el-switch data-mes-write
                   v-model="scope.row.enabled"
                   :aria-label="t('ds.status')"
                   size="small"
@@ -513,7 +514,7 @@ const onRowFormClose = () => {
                     :aria-label="t('schema_health.check_report')"
                     :disabled="checkingFiltered || !!checkingReport"
                     :aria-busy="checkingReport === row.id"
-                    @click.stop="checkDependencies(row.id)"
+                    data-mes-write @click.stop="checkDependencies(row.id)"
                   ><el-icon size="16" :class="{ 'is-loading': checkingReport === row.id }"><Refresh /></el-icon></button>
                 </el-tooltip>
                 <el-popover trigger="click" width="360" placement="bottom-start">
@@ -546,10 +547,10 @@ const onRowFormClose = () => {
                 <el-tooltip
                   :offset="14"
                   effect="dark"
-                  :content="$t('datasource.edit')"
+                  :content="$t(mesReview ? 'ds.preview' : 'datasource.edit')"
                   placement="top"
                 >
-                  <el-icon class="action-btn" size="16" role="button" tabindex="0" :aria-label="t('datasource.edit')" @keydown.enter.stop="editHandler(scope.row)" @click.stop="editHandler(scope.row)">
+                  <el-icon class="action-btn" size="16" role="button" tabindex="0" :aria-label="t(mesReview ? 'ds.preview' : 'datasource.edit')" @keydown.enter.stop="editHandler(scope.row)" @click.stop="editHandler(scope.row)">
                     <IconOpeEdit></IconOpeEdit>
                   </el-icon>
                 </el-tooltip>
@@ -559,7 +560,7 @@ const onRowFormClose = () => {
                   :content="$t('dashboard.delete')"
                   placement="top"
                 >
-                  <el-icon class="action-btn" size="16" role="button" tabindex="0" :aria-label="t('dashboard.delete')" @keydown.enter.stop="deleteHandler(scope.row)" @click.stop="deleteHandler(scope.row)">
+                  <el-icon class="action-btn" size="16" role="button" tabindex="0" :aria-label="t('dashboard.delete')" @keydown.enter.stop="deleteHandler(scope.row)" data-mes-write @click.stop="deleteHandler(scope.row)">
                     <IconOpeDelete></IconOpeDelete>
                   </el-icon>
                 </el-tooltip>
@@ -575,7 +576,7 @@ const onRowFormClose = () => {
               />
 
               <div style="text-align: center; margin-top: -23px">
-                <el-button type="primary" @click="editHandler(null)">
+                <el-button type="primary" data-mes-write @click="editHandler(null)">
                   <template #icon>
                     <icon_add_outlined></icon_add_outlined>
                   </template>
@@ -615,7 +616,7 @@ const onRowFormClose = () => {
         {{ $t('datasource.select_all') }}
       </el-checkbox>
 
-      <button class="danger-button" @click="deleteBatchUser">{{ $t('dashboard.delete') }}</button>
+      <button class="danger-button" data-mes-write @click="deleteBatchUser">{{ $t('dashboard.delete') }}</button>
 
       <span class="selected">{{
         $t('user.selected_2_items', { msg: multipleSelectionAll.length })
@@ -635,7 +636,7 @@ const onRowFormClose = () => {
     :before-close="onFormClose"
     modal-class="training-add_drawer"
   >
-    <el-form
+    <el-form :disabled="mesReview"
       ref="termFormRef"
       :model="pageForm"
       label-width="180px"
@@ -678,13 +679,13 @@ const onRowFormClose = () => {
         <el-input v-model="pageForm.MAPPED_TABLES" type="textarea" />
       </el-form-item>
       <el-form-item :label="t('ds.status')">
-        <el-switch v-model="pageForm.enabled" />
+        <el-switch data-mes-write v-model="pageForm.enabled" />
       </el-form-item>
     </el-form>
     <template #footer>
       <div v-loading="updateLoading" class="dialog-footer">
         <el-button secondary @click="onFormClose">{{ $t('common.cancel') }}</el-button>
-        <el-button type="primary" @click="saveHandler">
+        <el-button type="primary" data-mes-write @click="saveHandler">
           {{ $t('common.save') }}
         </el-button>
       </div>
@@ -698,7 +699,7 @@ const onRowFormClose = () => {
     :before-close="onRowFormClose"
     modal-class="training-term_drawer"
   >
-    <el-form label-width="180px" label-position="top" class="form-content_error" @submit.prevent>
+    <el-form :disabled="mesReview" label-width="180px" label-position="top" class="form-content_error" @submit.prevent>
       <el-form-item :label="t('mes_reports.name')">
         <div class="content">
           {{ pageForm.REPORT_NAME }}

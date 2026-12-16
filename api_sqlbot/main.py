@@ -252,6 +252,9 @@ if settings.all_cors_origins:
         allow_headers=["*"],
     )
 
+if os.environ.get("SQLBOT_EXTENSION_ROUTER") == "api_mesbot.routes":
+    from api_mesbot.access import MesAccessMiddleware
+    app.add_middleware(MesAccessMiddleware)
 app.add_middleware(TokenMiddleware)
 app.add_middleware(ResponseMiddleware)
 app.add_middleware(RequestContextMiddleware)

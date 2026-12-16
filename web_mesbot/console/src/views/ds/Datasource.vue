@@ -289,7 +289,7 @@ useEmitt({
                 :key="ele.name"
                 class="popover-item"
                 :class="currentDefaultDatasource === ele.name && 'isActive'"
-                @click="handleDefaultDatasourceChange(ele)"
+                data-mes-write @click="handleDefaultDatasourceChange(ele)"
               >
                 <img :src="ele.img" width="24px" height="24px" />
                 <div class="datasource-name" v-html="formatKeywords(ele.name)"></div>
@@ -304,7 +304,7 @@ useEmitt({
           </div>
         </el-popover>
 
-        <el-button type="primary" @click="handleAddDatasource">
+        <el-button type="primary" data-mes-write @click="handleAddDatasource">
           <template #icon>
             <icon_add_outlined></icon_add_outlined>
           </template>
@@ -363,7 +363,7 @@ useEmitt({
       />
 
       <div style="text-align: center; margin-top: -10px">
-        <el-button type="primary" @click="handleAddDatasource">
+        <el-button type="primary" data-mes-write @click="handleAddDatasource">
           <template #icon>
             <icon_add_outlined></icon_add_outlined>
           </template>

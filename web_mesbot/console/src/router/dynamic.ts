@@ -88,7 +88,7 @@ const reduceRouters = (router: Router, invalid_router_name_list: string[]) => {
 }
 
 export const generateDynamicRouters = (router: Router) => {
-  if (userStore.isAdmin || userStore.isSpaceAdmin) {
+  if (userStore.isAdmin || userStore.isSpaceAdmin || userStore.reviewer) {
     dynamicRouterList.forEach((item: any) => {
       if (!item.parent) {
         router.addRoute(item)
