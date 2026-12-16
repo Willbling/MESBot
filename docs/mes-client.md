@@ -1,5 +1,7 @@
 # MESBot 生产问数前端
 
+问答结束后，可通过回答下方的图标评价结果、填写预期口径并上传参考资料。参见[问答反馈使用说明](mes-feedback.md)和[接口、存储与维护](design/mes-feedback.md)。
+
 在仓库根目录运行：
 
 ```powershell

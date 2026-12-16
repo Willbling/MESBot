@@ -52,6 +52,7 @@ const routerList = computed(() => {
       !route.path.includes('embeddedPage') &&
       !route.path.includes('canvas') &&
       !route.path.includes('member') &&
+      route.name !== 'mesReports' &&
       !route.path.includes('professional') &&
       !route.path.includes('401') &&
       !route.path.includes('training') &&

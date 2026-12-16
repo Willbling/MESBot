@@ -11,4 +11,4 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=console_build /app/src/assets/model/ /usr/share/nginx/html/icons/model/
 COPY --from=console_build /app/src/assets/datasource/ /usr/share/nginx/html/icons/datasource/
 COPY --from=console_build /app/src/assets/svg/menu/ /usr/share/nginx/html/icons/menu/
-COPY index.html app.js workspace.js styles.css /usr/share/nginx/html/
+COPY index.html app.js workspace.js feedback.js feedback-options.js feedback.css styles.css /usr/share/nginx/html/

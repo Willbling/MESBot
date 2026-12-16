@@ -6,6 +6,7 @@
     <meta name="theme-color" content="#ededee" />
     <title>MESBot · 生产问数</title>
     <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/feedback.css" />
   </head>
   <body>
     <section id="login">
@@ -187,6 +188,87 @@
           </div>
         </div>
       </main>
+      <aside id="feedback" hidden aria-label="问答反馈">
+        <div id="fb-resize" role="separator" aria-label="调整反馈宽度" aria-orientation="vertical" tabindex="0"></div>
+        <header><strong>问答反馈</strong><button id="fb-close" aria-label="关闭反馈">×</button></header>
+        <form id="fb-form" autocomplete="off">
+          <section class="fb-context">
+            <h3>当前问题</h3>
+            <p id="fb-question"></p>
+            <div id="fb-meta"></div>
+          </section>
+          <section>
+            <h3>结果评价</h3>
+            <div id="fb-ratings" class="fb-options"></div>
+            <details id="fb-problems" open>
+              <summary><span>存在哪些问题？（多选）</span></summary>
+              <div id="fb-issues" class="fb-options"></div>
+            </details>
+            <label for="fb-description">补充说明</label>
+            <textarea id="fb-description" name="description" rows="2" placeholder="描述差异，或粘贴错误截图…"></textarea>
+          </section>
+          <section>
+            <h3><label for="fb-expected">预期查询结果</label></h3>
+            <textarea name="expected_result" id="fb-expected" rows="5" placeholder="请描述正确结果、查询条件或统计口径，也可以直接粘贴正确的 MES 报表截图。"></textarea>
+          </section>
+          <details class="fb-group" open>
+            <summary><span>技术参考信息</span></summary>
+            <label for="fb-report-name">对应 MES 报表名称 <span id="fb-report-code" aria-hidden="true"></span></label>
+            <input id="fb-report-name" name="report_name" placeholder="搜索报表名称或直接填写" />
+            <label for="fb-report-id">对应 MES 报表编号</label>
+            <input id="fb-report-id" name="report_id" placeholder="搜索编号或直接填写" />
+            <label for="fb-table-search">涉及的数据表</label>
+            <div id="fb-tags"></div>
+            <input id="fb-table-search" placeholder="搜索表名或备注，按回车添加" />
+            <label for="fb-sql">正确的 SQL 语句</label>
+            <textarea id="fb-sql" name="expected_sql" rows="5" spellcheck="false" placeholder="输入 SQL 或添加 .sql 文件"></textarea>
+            <label for="fb-notes">其他补充信息</label>
+            <textarea id="fb-notes" name="notes" rows="2" placeholder="补充业务文档、表结构等参考资料…"></textarea>
+          </details>
+          <details class="fb-group">
+            <summary><span>更多业务信息</span></summary>
+            <label>姓名<input name="user_name" /></label>
+            <label>工号<input name="employee_id" /></label>
+            <label>所属部门<input name="department" /></label>
+            <label>所属厂区<input name="factory" /></label>
+            <label for="fb-category">业务场景</label>
+            <input name="category" id="fb-category" placeholder="选择或输入自定义业务场景" />
+            <label>查询频率<select name="frequency">
+              <option value="">请选择</option><option>每天</option><option>每周</option><option>每月</option><option>偶尔</option><option>其他</option>
+            </select></label>
+            <label>特殊业务规则<textarea name="rules" rows="3"></textarea></label>
+          </details>
+        </form>
+        <template id="fb-upload">
+          <div class="fb-editor">
+            <div class="fb-list"></div>
+            <div class="fb-tools">
+              <input type="file" multiple hidden accept=".png,.jpg,.jpeg,.webp,.xls,.xlsx,.csv,.txt,.md,.sql,.pdf,.docx" />
+              <button type="button" title="整份反馈最多 10 个文件，每个最多 20 MB">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M21 11 12 20a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.8-2.8l8-8"/></svg>
+                添加附件
+              </button>
+              <small>拖入文件或 Ctrl+V 粘贴截图</small>
+            </div>
+          </div>
+        </template>
+        <div id="fb-status" role="status"></div>
+        <footer>
+          <button id="fb-delete">删除反馈</button>
+          <button id="fb-reset">重置</button>
+          <button id="fb-save" class="primary">保存反馈</button>
+        </footer>
+        <dialog id="fb-confirm" aria-labelledby="fb-confirm-title" aria-describedby="fb-confirm-note">
+          <div class="fb-confirm-card">
+            <h3 id="fb-confirm-title">确定删除这条反馈吗？</h3>
+            <p id="fb-confirm-note">反馈、问答快照和所有附件将永久删除。原对话会保留。</p>
+            <div class="fb-confirm-actions">
+              <button id="fb-cancel" autofocus>取消</button>
+              <button id="fb-remove">确认删除</button>
+            </div>
+          </div>
+        </dialog>
+      </aside>
       <dialog id="chat-search" aria-label="搜索会话">
         <div class="chat-search-field">
           <svg aria-hidden="true"><use href="#icon-chat-search" /></svg>
@@ -198,7 +280,7 @@
       <dialog id="chat-delete" aria-labelledby="chat-delete-title" aria-describedby="chat-delete-description">
         <form method="dialog">
           <h2 id="chat-delete-title">删除后，对话将不可恢复</h2>
-          <p id="chat-delete-description">确认删除「<strong id="chat-delete-name"></strong>」。</p>
+          <p id="chat-delete-description">确认删除「<strong id="chat-delete-name"></strong>」。已提交的反馈、问答快照和附件仍会保留，删除后无法在会话中修改。</p>
           <footer>
             <button type="submit" value="cancel" autofocus>取消</button>
             <button type="submit" value="delete" class="chat-delete-confirm">删除</button>

@@ -1,6 +1,11 @@
 import { initLayout, fillPicker, profile, resetView, setChatSidebar, showPage } from './workspace.js'
+import { createFeedback } from './feedback.js'
 initLayout()
 const $ = (id) => document.getElementById(id)
+const feedback = createFeedback({request, status, element, labels: info => [
+  sources.find(s => String(s.id) === info.datasource_id)?.name || info.datasource_id,
+  models.find(m => String(m.id) === info.model_id)?.name || info.model_id,
+]})
 const base = '/api/v1'
 const storageKey = 'mesbot.session'
 let token = sessionStorage.getItem(storageKey)
@@ -59,6 +64,7 @@ function status(message = '') {
   $('notice').textContent = message
 }
 function logout() {
+  feedback.close(true)
   $('chat-search').close()
   $('chat-delete').close()
   closeHistoryMenu()
@@ -103,6 +109,7 @@ async function request(path, options = {}) {
   )
     return res.blob()
   const body = parse(await res.text())
+  if (!res.ok && typeof body === 'string' && body.startsWith('feedback_')) throw Error(body)
   if (!res.ok || body.code !== 0)
     throw Error(body.msg || body.detail || '请求失败（' + res.status + '）')
   if (options.stream) throw Error('服务器没有返回问数事件流。')
@@ -316,6 +323,7 @@ function openHistoryMenu(trigger, chat) {
     dialog.returnValue = ''
     dialog.onclose = () => {
       if (dialog.returnValue !== 'delete') return
+      if (String(current?.id) === id && !feedback.close()) return
       void guarded(async () => {
         await request('/chat/' + encodeURIComponent(chat.id), post({id: chat.id, brief: chat.brief || ''}, {method: 'DELETE'}))
         history = history.filter(item => String(item.id) !== id)
@@ -872,8 +880,10 @@ function savedRecord(record) {
     }
   }
   card.steps.open = Boolean(record.error)
+  if (record.id && (record.error || record.finish)) feedback.attach(card.box, current.id, record.id)
 }
 async function selectChat(id) {
+  if (!feedback.close()) return
   const chat = await request('/chat/' + encodeURIComponent(id) + '/with_data')
   current = chat
   $('title').textContent = chat.brief || '生产问数'
@@ -882,6 +892,7 @@ async function selectChat(id) {
   if ($('model').selectedIndex < 0) $('model').value = ''
   $('thread').replaceChildren()
   for (const r of chat.records || []) if (!r.first_chat) savedRecord(r)
+  feedback.restore(chat.id)
   if (!$('thread').childElementCount)
     $('thread').append(element('p', '会话已就绪，可以发送第一个问题。', 'meta'))
   $('question').value = ''
@@ -1031,16 +1042,18 @@ async function send() {
         : err.message,
     )
   } finally {
+    if (current && recordId && (failed || ended)) feedback.attach(card.box, current.id, recordId)
     controller = null
   }
 }
 $('new').onclick = $('new-compact').onclick = () => guarded(() => {
+  if (!feedback.close()) return
   welcome()
   closeMobileSidebar()
   $('question').focus()
 })
 $('reload').onclick = () => guarded(refresh)
-$('logout').onclick = logout
+$('logout').onclick = () => { if (feedback.close()) logout() }
 $('stop').onclick = () => controller?.abort()
 $('composer').onsubmit = (e) => {
   e.preventDefault()

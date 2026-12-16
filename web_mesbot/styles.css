@@ -262,10 +262,10 @@ small,
   width: 1.45rem;
   height: 1.45rem;
 }
-.rail-btn:is(:hover, :focus-visible) {
+:is(.rail-btn, .fb-actions button):is(:hover, :focus-visible) {
   z-index: 1;
 }
-.rail-btn[data-tip]:is(:hover, :focus-visible)::after {
+:is(.rail-btn, .fb-actions button)[data-tip]:is(:hover, :focus-visible)::after {
   content: attr(data-tip);
   position: absolute;
   left: calc(100% + 0.45rem);

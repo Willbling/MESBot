@@ -50,7 +50,8 @@ services:
       - api
     restart: unless-stopped
     ports:
-      - "127.0.0.1:${MESBOT_CLIENT_PORT:-5182}:80"
+      # - "127.0.0.1:${MESBOT_CLIENT_PORT:-5182}:80"
+      - "0.0.0.0:${MESBOT_CLIENT_PORT:-5182}:80"
 
 volumes:
   database:

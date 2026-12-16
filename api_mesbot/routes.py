@@ -16,10 +16,12 @@ from common.core.deps import CurrentAssistant, CurrentUser, SessionDep, Trans
 from common.utils.embedding_threads import run_save_ds_embeddings
 
 from .report_routes import router as report_router
+from .feedback_routes import router as feedback_router
 from .schema_health import inspect_schema, structure_status
 
 router = APIRouter(tags=["MESBot"])
 router.include_router(report_router)
+router.include_router(feedback_router)
 
 manage_structure = SqlbotPermission(role=["ws_admin"], type="ds", keyExpression="ds_id")
 

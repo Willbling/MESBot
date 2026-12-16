@@ -115,6 +115,7 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
     if (path === '/mes/datasource/default') return reply(null)
     if (path === '/user/info') return reply({account:'admin',name:'Administrator'})
     if (path === '/chat/list') return reply([{id:'900',brief:'待补充的历史会话'}])
+    if (path === '/mes/feedback/900') return reply({})
     if (path === '/chat/900/with_data') return reply({id:'900',records:[{
       id:'899', question:'查询 DG-SMT 产线', error:JSON.stringify({
         message:'需要补充信息：请提供产线编号。',
@@ -237,6 +238,7 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
   ])
   await page.getByRole('button',{name:'待补充的历史会话',exact:true}).click()
   await expect(page.getByText('需要补充信息：请提供产线编号。')).toHaveClass('error')
+  await expect(page.locator('.fb-actions')).toHaveCount(1)
   await expect(page.getByText(/原因分析|处理建议/)).toHaveCount(0)
 })
 
@@ -322,7 +324,7 @@ test('会话菜单重命名、取消删除和确认删除', async ({page}) => {
     await expect(cancel).toBeFocused()
   }
   await openConfirmation()
-  await expect(confirmation).toHaveAccessibleDescription('确认删除「新名称」。')
+  await expect(confirmation).toHaveAccessibleDescription('确认删除「新名称」。已提交的反馈、问答快照和附件仍会保留，删除后无法在会话中修改。')
   await expect(confirmation.locator('strong')).toHaveText('新名称')
   await expect(confirmation.getByRole('button')).toHaveCount(2)
   expect(await confirmation.evaluate(el => getComputedStyle(el, '::backdrop').backdropFilter)).toBe('blur(5px)')
