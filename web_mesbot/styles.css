@@ -485,7 +485,10 @@ header h2 {
   flex: 1;
   min-height: 0;
   overflow: hidden auto;
-  scrollbar-gutter: stable;
+  background: var(--canvas);
+  isolation: isolate;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable both-edges;
   scrollbar-width: thin;
   scrollbar-color: var(--muted) transparent;
   overflow-anchor: none;
@@ -521,7 +524,7 @@ header h2 {
   border-radius: 0.9rem;
   padding: 1.1rem;
   margin-bottom: 1rem;
-  overflow: hidden;
+  overflow: clip;
 }
 .user-bubble {
   width: fit-content;
@@ -534,10 +537,11 @@ header h2 {
   overflow-wrap: anywhere;
 }
 .trace-content {
-  contain: paint;
+  display: flow-root;
 }
 .trace-content pre {
-  max-height: 14rem;
+  max-height: min(14rem, 30dvh);
+  overflow-anchor: none;
   overflow: auto;
 }
 .trace-content pre, .execution-dialog pre {
@@ -704,9 +708,6 @@ th {
   background: #8391bb;
 }
 .composer-footer {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
   flex: none;
   padding: .35rem 0 1rem;
   background: var(--canvas);
@@ -721,6 +722,12 @@ th {
   border-radius: 1rem;
   box-shadow: 0 3px 16px #14142409;
 }
+#composer:has(#question:focus-visible) {
+  border-color: #747caa;
+}
+#question:focus-visible {
+  outline: none;
+}
 #datasource:has(option[value=""]:checked),
 #model:has(option[value=""]:checked):not(:has(selectedcontent img)) {
   color: var(--muted);
@@ -729,7 +736,7 @@ textarea {
   display: block;
   width: 100%;
   min-height: 4rem;
-  max-height: 12rem;
+  max-height: min(12rem, 25dvh);
   resize: vertical;
   padding: 0.65rem 0;
   border: 0;

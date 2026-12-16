@@ -31,7 +31,7 @@ const followLayout = new ResizeObserver(() => {
   if (controller && followStream) chatScroll.scrollTop = chatScroll.scrollHeight
 })
 followLayout.observe($('thread'))
-followLayout.observe($('composer'))
+followLayout.observe(chatScroll)
 
 function element(tag, text, cls) {
   const node = document.createElement(tag)
@@ -499,6 +499,7 @@ function welcome() {
   }
   box.append(examples)
   $('thread').replaceChildren(box)
+  chatScroll.scrollTop = 0
   status(
     sources.length
       ? ''
@@ -727,7 +728,23 @@ function turn(question, model) {
   $('thread').append(box)
   const labels = new Set()
   const trace = new Map()
-  const pendingTraceScroll = new Set()
+  const pending = new Map()
+  let frame
+  function flushTrace() {
+    cancelAnimationFrame(frame)
+    frame = null
+    const follow = []
+    for (const pane of pending.keys()) {
+      if (pane.scrollHeight - pane.clientHeight - pane.scrollTop < 8) follow.push(pane)
+    }
+    for (const [pane, text] of pending) {
+      pane.hidden = false
+      if (pane.lastChild) pane.lastChild.appendData(text)
+      else pane.textContent = text
+    }
+    pending.clear()
+    for (const pane of follow) pane.scrollTop = pane.scrollHeight
+  }
   const inspect = element('button', '执行详情')
   inspect.hidden = true
   box.append(inspect)
@@ -756,21 +773,13 @@ function turn(question, model) {
       if (event.phase === 'delta') {
         for (const [node, text] of [[row.thought, event.reasoning], [row.output, event.output]]) {
           if (text) {
-            node.hidden = false
-            node.append(document.createTextNode(text))
-            if (!pendingTraceScroll.size) {
-              requestAnimationFrame(() => {
-                for (const pane of pendingTraceScroll) {
-                  if (pane.getClientRects().length) pane.scrollTop = pane.scrollHeight
-                }
-                pendingTraceScroll.clear()
-              })
-            }
-            pendingTraceScroll.add(node)
+            pending.set(node, (pending.get(node) || '') + text)
+            if (frame == null) frame = requestAnimationFrame(flushTrace)
           }
         }
         return
       }
+      if (pending.size) flushTrace()
       row.group.firstChild.textContent = stepName(event) + ' · ' +
         ({done: '完成', start: '执行中', error: '失败'}[event.phase] || event.phase)
       row.group.open = event.phase === 'start'
@@ -926,6 +935,7 @@ async function selectChat(id) {
   if ($('model').selectedIndex < 0) $('model').value = ''
   $('thread').replaceChildren()
   for (const r of chat.records || []) if (!r.first_chat) savedRecord(r)
+  chatScroll.scrollTop = 0
   feedback.restore(chat.id)
   if (!$('thread').childElementCount)
     $('thread').append(element('p', '会话已就绪，可以发送第一个问题。', 'meta'))
@@ -1066,7 +1076,6 @@ async function send() {
     if (!failed) {
       if (!ended) throw Error('连接已结束，未收到完成事件。')
       card.add('本轮已完成')
-      card.steps.open = true
     }
   } catch (err) {
     card.interrupt()
@@ -1077,6 +1086,7 @@ async function send() {
     )
   } finally {
     if (current && recordId && (failed || ended)) feedback.attach(card.box, current.id, recordId, new Date())
+    if (followStream) chatScroll.scrollTop = chatScroll.scrollHeight
     controller = null
   }
 }

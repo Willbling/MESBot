@@ -244,7 +244,83 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
   await expect(page.getByText(/原因分析|处理建议/)).toHaveCount(0)
 })
 
-test('右侧滚动条延伸到窗口底部，长回答末行停在输入框上方', async ({page}) => {
+test('长日志分批输出时保留阅读位置、折叠选择和气泡边界', async ({page}) => {
+  await page.setViewportSize({width: 1536, height: 828})
+  await page.addInitScript(() => {
+    sessionStorage.setItem('mesbot.session', 'fixture-token')
+    const fetch = window.fetch.bind(window)
+    window.fetch = (path, options) => {
+      if (path !== '/api/v1/mes/chat/question') return fetch(path, options)
+      const stream = new ReadableStream({
+        start(controller) {
+          window.emitStep = (phase, reasoning) => {
+            const send = event => controller.enqueue(new TextEncoder().encode('data:'+JSON.stringify(event)+'\n\n'))
+            send({type:'execution-step', id:'step', record_id:'902', operate:'GENERATE_CHART', phase, reasoning})
+            if (phase === 'done') {
+              send({type:'sql-data'})
+              send({type:'finish'})
+              controller.close()
+            }
+          }
+          window.emitStep('start')
+        },
+      })
+      return Promise.resolve(new Response(stream,{headers:{'Content-Type':'text/event-stream'}}))
+    }
+  })
+  await page.route('**/api/v1/**', route => {
+    const path = new URL(route.request().url()).pathname.slice(7)
+    const data = {
+      '/user/info': {account:'admin'},
+      '/chat/default-model': {id:'40',name:'测试模型',supplier:7},
+      '/datasource/list': [{id:'7',name:'测试产线',type:'mysql'}],
+      '/chat/start': {id:'901',datasource:'7',brief:'长日志'},
+      '/chat/record/902/data': {fields:['qty'],data:Array.from({length:23},(_,qty)=>({qty}))},
+    }
+    return route.fulfill({json:{code:0,data:data[path] ?? []}})
+  })
+  await page.goto('/')
+  await page.locator('#datasource').selectOption('7')
+  const question = page.locator('#question')
+  await question.fill('上周各工序不良数量统计')
+  await question.press('Control+Enter')
+  await expect(page.locator('#stop')).toBeVisible()
+  await expect(question).toHaveCSS('outline-style','none')
+  await page.evaluate(() => {
+    for (let i=0; i<150; i++) window.emitStep('delta','步骤 '+i+'\n')
+  })
+  const log = page.locator('.trace-content pre:visible')
+  await expect(log).toContainText('步骤 149')
+  expect(await log.evaluate(node => node.scrollTop)).toBeGreaterThan(0)
+  const checkBounds = async () => {
+    const gap = await page.evaluate(() => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect()
+      return [box('.turn').top - box('.user-bubble').bottom,
+        box('.execution-steps').top - box('.turn').top,
+        box('.composer-footer').top - box('#chat-scroll').bottom]
+    })
+    expect(Math.min(...gap)).toBeGreaterThanOrEqual(-1)
+  }
+  await checkBounds()
+  if (process.env.MES_LAYOUT_CAPTURE) await page.screenshot({path:'output/trace-layout.png'})
+  await log.evaluate(node => node.scrollTop = 0)
+  await page.evaluate(() => window.emitStep('delta','补充说明'))
+  await expect(log).toContainText('补充说明')
+  expect(await log.evaluate(node => node.scrollTop)).toBe(0)
+  await page.locator('.execution-steps > summary').click()
+  await page.evaluate(() => window.emitStep('done'))
+  await expect(page.locator('.table-wrap tbody tr')).toHaveCount(23)
+  await expect(page.locator('.execution-steps')).not.toHaveAttribute('open','')
+  await expect(page.locator('.fb-actions')).toBeInViewport()
+  await checkBounds()
+  if (process.env.MES_LAYOUT_CAPTURE) {
+    await page.locator('.execution-steps > summary').click()
+    await page.locator('#chat-scroll').evaluate(node => node.scrollTop = node.scrollHeight)
+    await page.screenshot({path:'output/table-layout.png'})
+  }
+})
+
+test('消息独立滚动，输入框始终贴底且不遮挡长回答末行', async ({page}) => {
   await page.addInitScript(() => sessionStorage.setItem('mesbot.session', 'fixture-token'))
   await page.route('**/api/v1/**', route => {
     const path = new URL(route.request().url()).pathname.slice('/api/v1'.length)
@@ -260,22 +336,28 @@ test('右侧滚动条延伸到窗口底部，长回答末行停在输入框上�
   await page.goto('/')
   await page.getByRole('button', {name:'长回答',exact:true}).click()
   await expect(page.locator('.turn p').last()).toContainText('最后一行')
-  for (const size of [{width:1280,height:720},{width:700,height:540}]) {
+  for (const size of [{width:1536,height:828},{width:1280,height:720},{width:700,height:540}]) {
     await page.setViewportSize(size)
+    for (const fraction of [0, 0.5, 1]) {
+      const gaps = await page.locator('#chat-scroll').evaluate((scroll, ratio) => {
+        scroll.scrollTop = (scroll.scrollHeight - scroll.clientHeight) * ratio
+        const footer = document.querySelector('.composer-footer').getBoundingClientRect()
+        return [innerHeight - footer.bottom, footer.top - scroll.getBoundingClientRect().bottom]
+      }, fraction)
+      for (const gap of gaps) expect(Math.abs(gap)).toBeLessThanOrEqual(1)
+    }
     const geometry = await page.evaluate(() => {
       const scroll = document.querySelector('#chat-scroll')
       scroll.scrollTop = scroll.scrollHeight
       const rect = selector => document.querySelector(selector).getBoundingClientRect()
       return {
         hasOverflow: scroll.scrollTop > 0,
-        trackGap: innerHeight - scroll.getBoundingClientRect().bottom,
         contentGap: rect('.composer-footer').top - rect('.turn').bottom,
         bottomGap: scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop,
         composerGap: innerHeight - rect('#composer').bottom,
       }
     })
     expect(geometry.hasOverflow).toBe(true)
-    expect(Math.abs(geometry.trackGap)).toBeLessThanOrEqual(1)
     expect(Math.abs(geometry.bottomGap)).toBeLessThanOrEqual(1)
     expect(geometry.contentGap).toBeGreaterThan(0)
     expect(geometry.composerGap).toBeGreaterThanOrEqual(0)
