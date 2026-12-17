@@ -27,6 +27,25 @@ class RetrievalTests(unittest.TestCase):
             self.assertGreater(fact, score(terms, "codes", "维护维修代码", []))
             self.assertGreater(fact, score(terms, "orders", "工单号", []))
 
+    def test_preprocess_timeout_by_operation(self):
+        service = object.__new__(MESQuestionService)
+        chunks = [{"content": "ok"}]
+        for operation, seconds in [(OperationEnum.COMPLETE_QUESTION, 60), (OperationEnum.EXTRACT_KEYWORDS, 30)]:
+            for elapsed in (seconds - 1, seconds):
+                with self.subTest(operation=operation, elapsed=elapsed), \
+                        patch("api_mesbot.workflow.monotonic", return_value=0), \
+                        patch("api_mesbot.retrieval.monotonic", return_value=elapsed), \
+                        patch.object(service, "_step_stream", return_value=chunks), \
+                        patch.object(service, "llm", create=True) as model:
+                    stream = service.preprocess_stream([], {}, operate=operation)
+                    if elapsed < seconds:
+                        self.assertEqual(list(stream), chunks)
+                    else:
+                        with self.assertRaises(PreprocessLimit):
+                            list(stream)
+                    model.stream.assert_called_once_with([], timeout=seconds)
+                    model.stream.return_value.close.assert_called_once()
+
     def test_repeated_reasoning_budget_and_deadline(self):
         repeated = ({"reasoning_content":"反复核对字段\n"} for _ in range(8))
         with self.assertRaisesRegex(PreprocessLimit, "重复"):

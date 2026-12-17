@@ -134,14 +134,15 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
             ({type:'execution-step',id:operate,record_id:'902',operate,phase:'done',match_count})),
           {type:'execution-step',id:'2',record_id:'902',operate:'GENERATE_SQL',phase:'delta',reasoning:'核对工单字段'},
           {type:'execution-step',id:'2',record_id:'902',operate:'GENERATE_SQL',phase:'done'},{type:'sql',content:'SELECT 7 AS qty'},
-          {type:'sql-data'},{type:'chart',content:JSON.stringify({axis:{x:{value:'line'},y:{value:'qty'}}})},{type:'finish'}]
+          {type:'sql-data'},{type:'chart',content:JSON.stringify({title:'测试统计',axis:{x:{value:'line',name:'产线'},y:{value:'qty',name:'数量'}}})},{type:'finish'}]
         : [{type:'error',content:JSON.stringify({message:'ORA-00937: not a single-group group function',
           analysis:'查询混用了聚合函数和未分组的表达式。',advice:'请按工单号和月份分组。'})}]
       return route.fulfill({contentType:'text/event-stream',body:events.map(e=>'data:'+JSON.stringify(e)+'\n\n').join('')})
     }
+    if (path === '/chat/record/902/usage') return reply({total_tokens:12345,duration:3.2})
     if (path === '/chat/record/899/log') return reply({steps:[]})
     if (path === '/chat/record/902/log') return reply({steps:[
-      {operate:'COMPLETE_QUESTION',finish_time:'now',message:[
+      {operate:'COMPLETE_QUESTION',total_tokens:12345,duration:2.34,finish_time:'now',message:[
         {type:'system',content:'补全当前问题'},{type:'human',content:'本轮工单问题'},
         {type:'ai',content:'补全后的问题'},
       ],reasoning_content:'检查问题上下文'},
@@ -159,7 +160,7 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
       {operate:'EXECUTE_SQL',finish_time:'now',local_operation:true,message:{count:1}},
       {operate:'GENERATE_CHART',finish_time:'now',message:[{type:'ai',content:'图表日志末尾'}]},
     ]})
-    if (path === '/chat/record/902/data') return reply({fields:['line','qty'],data:[{line:'A',qty:7}]})
+    if (path === '/chat/record/902/data') return reply({fields:['line','qty'],data:[{line:'A',qty:7},{line:'B',qty:1234}]})
     throw Error('Unexpected request: '+path)
   })
   await page.goto('/')
@@ -188,23 +189,32 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
   await expect(page.locator('.user-bubble')).toHaveText('查询测试产线')
   await expect(page.locator('.fb-actions time')).toHaveText(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
   await expect(page.locator('.fb-actions time')).toHaveCSS('font-size','13.5px')
+  const steps = page.locator('.execution-steps')
+  await expect(steps).toHaveJSProperty('open',false)
+  await steps.locator(':scope > summary').click()
   await expect(page.getByText('匹配数据表 · 2 张表 · 完成')).toBeVisible()
   await expect(page.getByText('匹配报表 · 3 份报表 · 完成')).toHaveCSS('font-weight','400')
   await expect(page.getByText('匹配术语 · 0 个术语 · 完成')).toBeVisible()
   await expect(page.getByText('匹配 SQL 示例 · 2 条示例 · 完成')).toBeVisible()
   await page.getByRole('button',{name:'执行详情'}).click()
   const dialog = page.getByRole('dialog',{name:'执行详情'})
-  await expect(dialog.getByText('匹配术语 · 0 个术语 · 完成')).toBeVisible()
+  await expect(dialog.getByText('匹配术语 · 0 个术语')).toBeVisible()
   const logSteps = dialog.locator('section > details')
-  await expect(logSteps.locator('summary')).toHaveText([
-    '问题补全 · 完成','提取关键词 · 完成','匹配报表 · 0 份报表 · 完成',
-    '匹配术语 · 0 个术语 · 完成','匹配 SQL 示例 · 0 条示例 · 完成','匹配数据表 · 完成',
-    '生成 SQL · 失败','匹配数据表 · 完成','生成 SQL · 完成','执行 SQL · 完成','生成图表结构 · 完成',
+  await expect(logSteps.locator('.step-name')).toHaveText([
+    '问题补全','提取关键词','匹配报表 · 0 份报表',
+    '匹配术语 · 0 个术语','匹配 SQL 示例 · 0 条示例','匹配数据表',
+    '生成 SQL','匹配数据表','生成 SQL','执行 SQL','生成图表结构',
   ])
+  if (process.env.MES_LAYOUT_CAPTURE) await dialog.screenshot({path:'output/execution.png'})
   const completion = logSteps.filter({hasText:'问题补全'})
   await completion.locator('summary').click()
   await expect(completion.locator('small')).toHaveText(['系统提示词','输入','模型推理','模型输出'])
-  const firstSql = logSteps.filter({hasText:'生成 SQL · 失败'})
+  const firstSql = logSteps.nth(6)
+  await expect(firstSql.getByRole('img',{name:'失败'})).toHaveCSS('background-image',/icon_error\.svg/)
+  await expect(completion.getByRole('img',{name:'完成'})).toHaveCSS('background-image',/gou_icon\.svg/)
+  await expect(dialog.locator('.execution-stats strong')).toHaveText(['12,345','3.20 s'])
+  await expect(completion.getByRole('img',{name:'完成'})).toHaveText('✓')
+  await expect(completion.locator('summary')).toContainText('12,345 tokens2.34 s')
   await firstSql.locator('summary').click()
   await expect(firstSql.locator('small')).toHaveText(['系统提示词','上下文回复','输入','模型推理','模型输出'])
   await expect(firstSql.getByText('核对工单字段')).toBeVisible()
@@ -223,23 +233,64 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
   await expect(dialog.getByText('图表日志末尾')).toBeInViewport()
   await expect(dialog.getByRole('button',{name:'关闭'})).toBeInViewport()
   await dialog.getByText('关闭').click()
+  await expect(dialog).toBeHidden()
   await page.setViewportSize(originalViewport)
-  await page.getByText('查看 SQL',{exact:true}).click()
+  await page.getByRole('button',{name:'执行详情'}).click()
+  await expect(dialog).toBeVisible()
+  await dialog.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+  await page.mouse.click(12, 120)
+  await expect(dialog).toBeHidden()
+  await expect(page.locator('.usage-bar')).toContainText('消耗 Tokens 12,345耗时 3 s')
+  await expect(page.locator('.result-panel th button')).toHaveText(['产线','数量'])
+  await page.getByRole('button',{name:'查看 SQL'}).click()
   await expect(page.getByText('SELECT 7 AS qty',{exact:true})).toBeVisible()
-  await page.getByText(/数值对比/).click()
-  await expect(page.locator('.bar')).toHaveCount(1)
+  await page.locator('.result-sql').getByText('关闭').click()
+  const button = name => page.getByRole('button',{name,exact:true})
+  await button('千分位设置').click()
+  await page.getByRole('checkbox',{name:'数量'}).check()
+  await page.keyboard.press('Escape')
+  await page.locator('.result-panel th button').filter({hasText:'数量'}).click()
+  await expect(page.locator('.table-wrap tbody tr').first()).toContainText('1,234')
+  await button('全屏').click()
+  await expect(page.locator('.result-full table')).toBeVisible()
+  await button('退出全屏').click()
+  await button('图表类型').click()
+  await button('柱状图').click()
+  await expect(page.locator('.result-plot canvas').first()).toBeVisible()
+  await expect.poll(() => page.locator('.result-plot canvas').first().evaluate(c => c.toDataURL().length)).toBeGreaterThan(8000)
+  await expect(page.locator('.result-plot')).toHaveCSS('filter','none')
+  await expect(button('图表类型')).toHaveCSS('color','rgb(28, 186, 144)')
+  await button('显示标签').click()
+  await expect(button('隐藏标签')).toBeVisible()
+  await button('导出').click()
+  const savedImage = page.waitForEvent('download')
+  await button('导出图片').click()
+  expect((await savedImage).suggestedFilename()).toBe('测试统计.png')
+  await button('表格').click()
   await page.getByLabel('本轮模型').selectOption('')
   await page.emulateMedia({colorScheme:'light'})
-  await page.getByLabel('问题',{exact:true}).fill('继续查询')
-  await page.getByLabel('问题',{exact:true}).press('Control+Enter')
+  const composerInput = page.getByLabel('问题',{exact:true})
+  await expect(page.getByText('CTRL + SHIFT 换行')).toBeVisible()
+  await composerInput.fill('继续查询')
+  await composerInput.press('ArrowLeft')
+  await composerInput.press('ArrowLeft')
+  await composerInput.press('Control+Shift')
+  await expect(composerInput).toHaveValue('继续\n查询')
+  await composerInput.dispatchEvent('keydown',{key:'Enter',isComposing:true})
+  expect(payloads).toHaveLength(1)
+  await composerInput.press('Enter')
+  await expect(page.getByText('ORA-00937: not a single-group group function')).toBeVisible()
   await expect(page.getByText('ORA-00937: not a single-group group function')).toHaveClass('error')
+  await expect(steps.last()).toHaveJSProperty('open',false)
+  await expect(steps.first()).toHaveJSProperty('open',true)
   await expect(page.getByText(/原因分析|处理建议/)).toHaveCount(0)
   expect(payloads).toEqual([
     {chat_id:'901',trace_steps:true,question:'查询测试产线',custom_model:'30'},
-    {chat_id:'901',trace_steps:true,question:'继续查询'},
+    {chat_id:'901',trace_steps:true,question:'继续\n查询'},
   ])
   await page.getByRole('button',{name:'待补充的历史会话',exact:true}).click()
   await expect(page.getByText('需要补充信息：请提供产线编号。')).toHaveClass('error')
+  await expect(steps).toHaveJSProperty('open',false)
   await expect(page.locator('.fb-actions')).toHaveCount(1)
   await expect(page.getByText(/原因分析|处理建议/)).toHaveCount(0)
 })
@@ -262,6 +313,7 @@ test('长日志分批输出时保留阅读位置、折叠选择和气泡边界',
               controller.close()
             }
           }
+          controller.enqueue(new TextEncoder().encode('data:'+JSON.stringify({type:'execution-step',id:'first',record_id:'902',operate:'GENERATE_SQL',phase:'done',total_tokens:42,duration:1.25})+'\n\n'))
           window.emitStep('start')
         },
       })
@@ -286,6 +338,16 @@ test('长日志分批输出时保留阅读位置、折叠选择和气泡边界',
   await question.press('Control+Enter')
   await expect(page.locator('#stop')).toBeVisible()
   await expect(question).toHaveCSS('outline-style','none')
+  await expect(page.locator('.usage-bar')).toContainText('Tokens 42')
+  await page.getByRole('button',{name:'执行详情'}).click()
+  const live = page.locator('.execution-dialog')
+  await expect(live.getByRole('img',{name:'执行中'})).toBeVisible()
+  await expect(live.getByText('42 tokens')).toBeVisible()
+  const clock = live.locator('.execution-stats strong').last()
+  await expect(clock).not.toHaveText(await clock.textContent())
+  await expect(page.locator('.usage-bar')).toHaveText(/耗时 \d+ s/)
+  await live.getByText('关闭').click()
+  await expect(live).toBeHidden()
   await page.evaluate(() => {
     for (let i=0; i<150; i++) window.emitStep('delta','步骤 '+i+'\n')
   })
@@ -874,4 +936,92 @@ test('所有表可筛选、编辑、移除，未找到的表可选中导入', as
   expect(imported.some(item => item.table_name === 'SKIPPED')).toBe(false)
   await frame.getByRole('button',{name:'确定',exact:true}).click()
   await expect(row('ABSENT').getByText('ABSENT',{exact:true})).toHaveClass(/inactive/)
+})
+
+test('历史结果保留原始字段取值、中文标题和导出路径', async ({page}) => {
+  await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
+  await page.route('**/api/v1/**', route => {
+    const path = new URL(route.request().url()).pathname.slice('/api/v1'.length)
+    if (path === '/chat/record/12/excel/export/11')
+      return route.fulfill({contentType:'application/octet-stream',body:'fixture'})
+    const data = {
+      '/chat/list': [{id:'11',brief:'历史统计'}],
+      '/user/info': {account:'admin'},
+      '/chat/default-model': null,
+      '/chat/11/with_data': {id:'11',records:[{id:'12',question:'查询测试产品',finish:true,
+        total_tokens:321,duration:12.34,sql:'SELECT a, b, c',
+        chart:JSON.stringify({title:'产品统计',type:'table',columns:[
+          {name:'产量',value:'b'},{name:'编号',value:'a'}]}),
+        data:JSON.stringify({data:[{a:'00123',b:0,c:'<img src=x>'}]})}]},
+    }
+    return route.fulfill({json:{code:0,data:data[path] ?? []}})
+  })
+  await page.goto('/')
+  await page.getByRole('button',{name:'历史统计',exact:true}).click()
+  await expect(page.locator('.usage-bar')).toContainText('Tokens 321耗时 12 s')
+  await expect(page.locator('.result-panel th')).toHaveText(['编号','产量','c'])
+  await expect(page.locator('.result-panel td')).toHaveText(['00123','0','<img src=x>'])
+  await expect(page.locator('.result-panel img')).toHaveCount(0)
+  const cells = page.locator('.result-panel td')
+  await cells.first().click()
+  await cells.nth(1).click({modifiers:['Shift']})
+  await expect(page.locator('td.picked')).toHaveCount(2)
+  expect(await page.locator('.result-panel table').evaluate(table => {
+    const clipboardData = new DataTransfer()
+    table.dispatchEvent(new ClipboardEvent('copy',{clipboardData}))
+    return clipboardData.getData('text/plain')
+  })).toBe('00123\t0')
+  await expect(page.getByTitle('添加到仪表板')).toHaveCount(0)
+  await page.getByTitle('导出',{exact:true}).click()
+  const file = page.waitForEvent('download')
+  await page.getByText('导出 Excel').click()
+  expect((await file).suggestedFilename()).toBe('产品统计.xlsx')
+})
+
+test('饼图保留原色，切换表格仅高亮工具图标', async ({page}) => {
+  await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
+  await page.route('**/api/v1/**', route => {
+    const path = new URL(route.request().url()).pathname.slice('/api/v1'.length)
+    const data = {
+      '/chat/list': [{id:'11',brief:'占比测试'}],
+      '/user/info': {account:'admin'},
+      '/chat/default-model': null,
+      '/chat/11/with_data': {id:'11',records:[{id:'12',question:'测试占比',finish:true,
+        chart:{title:'分组占比',type:'pie',axis:{series:{value:'category',name:'分组'},y:{value:'qty',name:'数量'}}},
+        data:{data:['A','B','C','D'].map((category,i)=>({category,qty:i+1}))}}]},
+    }
+    return route.fulfill({json:{code:0,data:data[path] ?? []}})
+  })
+  await page.goto('/')
+  await page.getByRole('button',{name:'占比测试',exact:true}).click()
+  const plot = page.locator('.result-plot')
+  await expect(plot).toHaveCSS('filter','none')
+  await expect.poll(() => plot.locator('canvas').first().evaluate(canvas => {
+    const {width,height} = canvas
+    const pixels = canvas.getContext('2d').getImageData(0,0,width,height).data
+    const colors = new Map()
+    for (let i=0; i<pixels.length; i+=16) {
+      const [r,g,b,alpha] = pixels.subarray(i,i+4)
+      if (alpha < 250 || Math.max(r,g,b)-Math.min(r,g,b) < 35) continue
+      const key = r*65536 + g*256 + b
+      colors.set(key,(colors.get(key)||0)+1)
+    }
+    return [...colors.values()].filter(n => n>100).length
+  })).toBeGreaterThanOrEqual(3)
+  if (process.env.MES_LAYOUT_CAPTURE) {
+    // The renderer animates sectors on the canvas. Capture after the pixels stabilize.
+    const canvas = plot.locator('canvas').first()
+    let previous
+    await expect.poll(async () => {
+      const current = await canvas.evaluate(el => el.toDataURL())
+      const stable = previous === current
+      previous = current
+      return stable
+    }).toBe(true)
+    await page.locator('.result-panel').screenshot({path:'output/color-pie.png'})
+  }
+  const table = page.getByRole('button',{name:'表格',exact:true})
+  await table.click()
+  await expect(table).toHaveCSS('color','rgb(28, 186, 144)')
+  await expect(page.locator('.result-panel th').first()).toHaveCSS('background-color','rgb(234, 234, 236)')
 })

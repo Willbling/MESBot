@@ -441,7 +441,7 @@ class LLMService:
                                                                                 OperationEnum.FILTER_CUSTOM_PROMPT],
                                                                             full_message=prompt_list)
 
-    def preprocess_stream(self, messages, usage):
+    def preprocess_stream(self, messages, usage, *, operate: OperationEnum):
         return self._step_stream(self.llm.stream(messages), usage)
 
     def complete_question(self, _session: Session) -> QuestionCompletion:
@@ -485,7 +485,7 @@ class LLMService:
         completed = original
         reason = "completed"
         try:
-            for chunk in self.preprocess_stream(messages, usage):
+            for chunk in self.preprocess_stream(messages, usage, operate=OperationEnum.COMPLETE_QUESTION):
                 response += chunk.get("content", "") or ""
                 reasoning_content += chunk.get("reasoning_content", "") or ""
             try:
@@ -627,7 +627,7 @@ class LLMService:
         started = time.monotonic()
         reason = "extracted"
         try:
-            res = self.preprocess_stream(keywords_msg, token_usage)
+            res = self.preprocess_stream(keywords_msg, token_usage, operate=OperationEnum.EXTRACT_KEYWORDS)
             for chunk in res:
                 if chunk.get('content'):
                     full_text += chunk.get('content')

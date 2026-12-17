@@ -20,6 +20,9 @@ from .retrieval import PreprocessLimit, event_score, guarded_chunks, keywords, r
 from .schema_health import (available_report_object, datasource_schema, qualified_name, report_health,
                             report_status_context, snapshot_for, sql_dependencies)
 
+# COMPLETE_QUESTION_TIMEOUT = 30  # 原问题补全超时（秒）
+COMPLETE_QUESTION_TIMEOUT = 60
+
 PENDING = "需要补充信息："
 FIELD_ERRORS = (
     r'ORA-00904:\s*(?:"[\w$#]+"\.)?"([\w$#]+)"',
@@ -56,6 +59,16 @@ class MESQuestionService(LLMService):
     reference_tables = ()
     example_questions = ()
     failure = None
+
+    def _emit_step(self, log, phase, **fields):
+        if phase in ("done", "error"):
+            usage = log.token_usage
+            tokens = usage.get("total_tokens") if isinstance(usage, dict) else usage
+            if isinstance(tokens, (int, float)):
+                fields["total_tokens"] = int(tokens)
+            if log.start_time and log.finish_time:
+                fields["duration"] = round((log.finish_time - log.start_time).total_seconds(), 2)
+        super()._emit_step(log, phase, **fields)
 
     def format_task_error(self, error, message):
         detail = self.failure
@@ -243,11 +256,12 @@ class MESQuestionService(LLMService):
         self.chat_question.extracted_keywords = normalized
         return error, normalized
 
-    def preprocess_stream(self, messages, usage):
+    def preprocess_stream(self, messages, usage, *, operate: OperationEnum):
+        seconds = COMPLETE_QUESTION_TIMEOUT if operate == OperationEnum.COMPLETE_QUESTION else 30
         started = monotonic()
-        response = self.llm.stream(messages, timeout=30)
+        response = self.llm.stream(messages, timeout=seconds)
         try:
-            yield from guarded_chunks(self._step_stream(response, usage), started)
+            yield from guarded_chunks(self._step_stream(response, usage), started, seconds=seconds)
         except PreprocessLimit as exc:
             usage["summary"] = f"{exc}，沿用问题文本继续检索"
             raise

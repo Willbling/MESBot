@@ -1,3 +1,4 @@
+import { resultView, tool } from './results.js'
 import { initLayout, fillPicker, profile, resetView, setChatSidebar, showPage } from './workspace.js'
 import { createFeedback } from './feedback.js'
 initLayout()
@@ -60,7 +61,7 @@ function showQuestionError(card, value) {
   }
   const message = detail?.message || value || '后端执行失败'
   card.add(message.startsWith('需要补充信息：') ? '等待补充信息' : '执行失败')
-  card.box.append(element('p', message, 'error'))
+  card.monitor.bar.before(element('p', message, 'error'))
 }
 function status(message = '') {
   $('notice').textContent = message
@@ -69,6 +70,7 @@ function logout() {
   feedback.close(true)
   $('chat-search').close()
   $('chat-delete').close()
+  $('password-dialog').close()
   closeHistoryMenu()
   sessionStorage.removeItem(storageKey)
   sessionStorage.removeItem('mesbot.models')
@@ -83,7 +85,7 @@ function logout() {
   hasDefaultModel = false
   sources = []
   defaultDatasource = ''
-  $('thread').replaceChildren()
+  resetThread()
   $('history').replaceChildren()
   $('question').value = ''
   $('workspace').hidden = true
@@ -171,6 +173,70 @@ $('credentials').onsubmit = async (e) => {
     $('sign-in').disabled = false
   }
 }
+function initPasswordDialog() {
+  const dialog = $('password-dialog')
+  const form = $('password-form')
+  const message = $('password-message')
+  const save = $('save-password')
+  const cancel = $('cancel-password')
+  const fields = $('password-fields')
+  const current = $('current-password')
+  const next = $('new-password')
+  const confirm = $('confirm-password')
+
+  $('change-password').onclick = () => {
+    $('settings').hidePopover()
+    dialog.showModal()
+  }
+  cancel.onclick = () => dialog.close()
+  dialog.oncancel = event => { if (save.disabled) event.preventDefault() }
+  dialog.onclose = () => {
+    form.reset()
+    fields.hidden = save.hidden = false
+    cancel.textContent = '取消'
+    message.textContent = ''
+    if (token) $('settings-toggle').focus()
+  }
+  form.oninput = () => { message.textContent = '' }
+  form.onsubmit = async event => {
+    event.preventDefault()
+    if (save.disabled || save.hidden || $('change-password').hidden) return
+    message.className = 'error'
+    const length = Array.from(next.value).length
+    if (length < 6 || length > 20) {
+      message.textContent = '新密码长度应为 6 至 20 个字符。'
+      next.focus()
+      return
+    }
+    if (next.value !== confirm.value) {
+      message.textContent = '两次输入的新密码不一致。'
+      confirm.focus()
+      return
+    }
+    save.disabled = cancel.disabled = true
+    fields.inert = true
+    save.textContent = '保存中…'
+    message.textContent = ''
+    try {
+      await request('/user/pwd', post({pwd: current.value, new_pwd: next.value}, {method:'PUT'}))
+      form.reset()
+      fields.hidden = save.hidden = true
+      message.className = ''
+      message.textContent = '密码已修改，下次登录请使用新密码。'
+      cancel.textContent = '关闭'
+    } catch {
+      current.value = ''
+      message.textContent = '修改失败，请检查当前密码、新密码要求和网络连接后重试。'
+    } finally {
+      fields.inert = false
+      save.disabled = cancel.disabled = false
+      save.textContent = '保存'
+      if (dialog.open) (save.hidden ? cancel : current).focus()
+    }
+  }
+}
+initPasswordDialog()
+
 function updateSendButton() {
   $('send').disabled = busy || !$('question').value.trim()
 }
@@ -498,7 +564,7 @@ function welcome() {
     examples.append(b)
   }
   box.append(examples)
-  $('thread').replaceChildren(box)
+  resetThread(box)
   chatScroll.scrollTop = 0
   status(
     sources.length
@@ -615,33 +681,9 @@ function detail(title, content) {
   group.append(element('summary', title), content)
   return group
 }
-function tableView(rows, fields = []) {
-  const result = element('div')
-  result.append(element('p', '查询结果 · ' + rows.length + ' 行'))
-  const keys = rows.length
-    ? Object.keys(rows[0])
-    : fields.filter((x) => typeof x === 'string')
-  if (!keys.length) return result
-  const wrap = element('div', null, 'table-wrap')
-  const table = element('table')
-  const head = table.createTHead().insertRow()
-  for (const key of keys) head.append(element('th', key))
-  const body = table.createTBody()
-  let offset = 0
-  const more = element('button', '显示更多行')
-  const next = () => {
-    for (const row of rows.slice(offset, offset + 100)) {
-      const tr = body.insertRow()
-      for (const key of keys) tr.insertCell().textContent = row[key] ?? '—'
-    }
-    offset += 100
-    more.hidden = offset >= rows.length
-  }
-  next()
-  more.onclick = next
-  wrap.append(table)
-  result.append(wrap, more)
-  return result
+function resetThread(...children) {
+  for (const panel of $('thread').querySelectorAll('.result-panel')) panel.dispose()
+  $('thread').replaceChildren(...children)
 }
 const operations = {
   MATCH_REPORT: '匹配报表', COMPLETE_QUESTION: '问题补全', EXTRACT_KEYWORDS: '提取关键词', FILTER_TERMS: '匹配术语',
@@ -690,40 +732,193 @@ function executionStepContent(step) {
   if (!content.childElementCount) content.textContent = '此步骤没有记录内容。'
   return content
 }
-async function showExecution(id, question) {
-  const dialog = element('dialog', null, 'execution-dialog')
-  dialog.setAttribute('aria-label', '执行详情')
-  const header = element('header')
-  const close = element('button', '关闭')
-  close.onclick = () => dialog.close()
-  header.append(element('strong', '执行详情'), close)
-  const body = element('section', '正在读取日志…', 'execution-dialog-body')
-  body.tabIndex = 0
-  dialog.append(header, body)
-  document.body.append(dialog)
-  dialog.onclose = () => dialog.remove()
-  dialog.showModal()
-  try {
-    const log = await request('/chat/record/' + encodeURIComponent(id) + '/log')
-    body.replaceChildren(element('p', (log.total_tokens ?? 0) + ' tokens' +
-      (log.duration != null ? ' · ' + log.duration + ' 秒' : '')))
-    traceField(body, '本轮问题', question)
-    for (const step of log.steps || []) {
-      const state = step.error ? '失败' : step.finish_time ? '完成' : '未完成'
-      body.append(detail([stepName(step), state, step.duration != null && step.duration + ' 秒',
-        step.total_tokens > 0 && step.total_tokens + ' tokens'].filter(Boolean).join(' · '), executionStepContent(step)))
+const tokenFormat = new Intl.NumberFormat('en-US')
+function executionMonitor(question, saved) {
+  const bar = element('div', null, 'usage-bar')
+  const tokens = element('span')
+  const time = element('span')
+  const inspect = tool('执行详情', 'log', open)
+  inspect.append('执行详情')
+  bar.append(tokens, time, inspect)
+  const started = performance.now()
+  const events = new Map()
+  let running = !saved, recordId = saved?.id, total = saved?.total_tokens ?? 0
+  let duration = saved?.duration, drawer, timer
+  const seconds = value => value == null ? '—' : Number(value).toFixed(2) + ' s'
+  const elapsed = since => (performance.now() - since) / 1000
+
+  function tick() {
+    if (running) duration = elapsed(started)
+    tokens.textContent = '消耗 Tokens ' + tokenFormat.format(total)
+    time.textContent = '耗时 ' + (duration == null ? '—' : Math.floor(duration) + ' s')
+    if (!drawer) return
+    drawer.tokens.textContent = tokenFormat.format(total)
+    drawer.time.textContent = seconds(duration)
+    for (const [key, step] of events) {
+      const row = drawer.rows.get(key)
+      if (row && step.phase === 'start') row.time.textContent = seconds(elapsed(step.started))
     }
-    if (!log.steps?.length) body.append(element('p', '暂无步骤日志。'))
-  } catch (err) { body.textContent = err.message }
+  }
+
+  function paint(key, step) {
+    if (!drawer) return
+    let row = drawer.rows.get(key)
+    if (!row) {
+      const name = element('span', null, 'step-name')
+      const usage = element('span', null, 'step-usage')
+      const time = element('span')
+      const icon = element('span', null, 'step-state')
+      const content = element('div')
+      const group = detail('', content)
+      group.firstChild.append(name, usage, time, icon)
+      drawer.body.append(group)
+      row = {group, name, usage, time, icon, content}
+      drawer.rows.set(key, row)
+    }
+    row.name.textContent = stepName(step)
+    row.usage.textContent = step.total_tokens > 0 ? tokenFormat.format(step.total_tokens) + ' tokens' : ''
+    row.time.textContent = seconds(step.phase === 'start' ? elapsed(step.started) : step.duration)
+    const [symbol, state] = {done:['✓','完成'], error:['×','失败'], start:['','执行中']}[step.phase] || ['–','未完成']
+    row.icon.textContent = symbol
+    row.icon.setAttribute('role','img')
+    row.icon.setAttribute('aria-label',state)
+    row.icon.title = state
+    row.icon.dataset.phase = step.phase
+    const refresh = () => {
+      if (row.group.open) row.content.replaceChildren(executionStepContent(step.trace
+        ? {...step, reasoning_content:step.trace.thought.textContent, message:step.trace.output.textContent}
+        : step))
+    }
+    row.refresh = refresh
+    row.group.ontoggle = refresh
+    refresh()
+  }
+
+  async function loadDetails(view) {
+    if (!recordId || !view) return
+    try {
+      const log = await request('/chat/record/' + encodeURIComponent(recordId) + '/log')
+      if (drawer !== view) return
+      total = log.total_tokens ?? total
+      duration = log.duration ?? duration
+      tick()
+      view.note.textContent = log.steps?.length || events.size ? '' : '暂无步骤日志。'
+      if (!log.steps?.length) return
+      const expanded = [...view.rows.values()].map(row => row.group.open)
+      for (const row of view.rows.values()) row.group.remove()
+      view.rows.clear()
+      for (const [index, step] of log.steps.entries()) {
+        paint(index, {...step, phase:step.error ? 'error' : step.finish_time ? 'done' : 'unfinished'})
+        view.rows.get(index).group.open = Boolean(expanded[index])
+      }
+    } catch (err) {
+      if (drawer === view) view.note.textContent = err.message
+    }
+  }
+
+  function open() {
+    const dialog = element('dialog', null, 'execution-dialog')
+    dialog.setAttribute('aria-label','执行详情')
+    const header = element('header')
+    const close = element('button','关闭')
+    let closing = false
+    function dismiss() {
+      if (closing) return
+      closing = true
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return dialog.close()
+      const slide = dialog.animate(
+        [{transform:getComputedStyle(dialog).transform}, {transform:'translateX(100%)'}],
+        {duration:200, easing:'ease-in', fill:'forwards'},
+      )
+      slide.onfinish = slide.oncancel = () => dialog.close()
+    }
+    close.onclick = dismiss
+    dialog.oncancel = event => { event.preventDefault(); dismiss() }
+    dialog.onclick = event => {
+      if (event.target === dialog && event.clientX < dialog.getBoundingClientRect().left) dismiss()
+    }
+    header.append(element('strong','执行详情'),close)
+    const body = element('section',null,'execution-dialog-body')
+    body.tabIndex = 0
+    const stats = element('div',null,'execution-stats')
+    const note = element('p',null,'meta')
+    drawer = {body, note, rows:new Map(), tokens:element('strong'), time:element('strong')}
+    for (const [label, value] of [['消耗 Tokens',drawer.tokens],['耗时',drawer.time]]) {
+      const stat = element('div')
+      stat.append(element('small',label,'meta'),value)
+      stats.append(stat)
+    }
+    traceField(body,'本轮问题',question)
+    body.append(stats, element('strong','执行详情'), note)
+    dialog.append(header,body)
+    document.body.append(dialog)
+    dialog.onclose = () => { drawer = null; dialog.remove() }
+    dialog.showModal()
+    events.forEach((event,key) => paint(key,event))
+    tick()
+    if (!running) {
+      if (!events.size && recordId) note.textContent = '正在读取日志…'
+      loadDetails(drawer)
+    }
+  }
+
+  tick()
+  if (running) timer = setInterval(tick, 200)
+  return {
+    bar,
+    identify(id) { recordId = id },
+    update(event, trace) {
+      if (!running) return
+      const previous = events.get(event.id)
+      const step = previous || {started:performance.now(), phase:'start', operate:event.operate}
+      if (event.phase !== 'delta') {
+        total -= step.total_tokens || 0
+        Object.assign(step, event)
+        total += step.total_tokens || 0
+        step.summary = event.result
+        if (step.phase !== 'start') step.duration ??= elapsed(step.started)
+      }
+      events.set(event.id, step)
+      step.trace = trace
+      if (!previous || event.phase !== 'delta') { paint(event.id,step); tick() }
+    },
+    flush() {
+      if (!drawer) return
+      for (const [id,step] of events) {
+        if (step.phase === 'start') drawer.rows.get(id)?.refresh()
+      }
+    },
+    async stop(final) {
+      clearInterval(timer)
+      tick()
+      running = false
+      for (const [id,step] of events) {
+        if (step.phase === 'start') {
+          step.phase = 'unfinished'
+          step.duration = elapsed(step.started)
+          paint(id,step)
+        }
+      }
+      if (!recordId || !final) return
+      if (drawer) return loadDetails(drawer)
+      try {
+        const usage = await request('/chat/record/' + encodeURIComponent(recordId) + '/usage')
+        total = usage.total_tokens ?? total
+        duration = usage.duration ?? duration
+        tick()
+      } catch { /* The streamed totals remain available. */ }
+    },
+  }
 }
-function turn(question, model) {
+function turn(question, model, saved) {
+  const monitor = executionMonitor(question, saved)
   const box = element('article', null, 'turn')
   $('thread').append(element('p', question, 'user-bubble'))
   if (model) box.append(element('small', model, 'meta'))
   const list = element('ol')
   const steps = detail('执行过程', list)
   steps.className = 'execution-steps'
-  steps.open = true
+  steps.open = !saved
   box.append(steps)
   $('thread').append(box)
   const labels = new Set()
@@ -743,18 +938,15 @@ function turn(question, model) {
       else pane.textContent = text
     }
     pending.clear()
+    monitor.flush()
     for (const pane of follow) pane.scrollTop = pane.scrollHeight
   }
-  const inspect = element('button', '执行详情')
-  inspect.hidden = true
-  box.append(inspect)
+  box.append(monitor.bar)
   return {
     box,
     steps,
-    identify(id) {
-      inspect.hidden = false
-      inspect.onclick = () => showExecution(id, question)
-    },
+    monitor,
+    identify: monitor.identify,
     update(event) {
       let row = trace.get(event.id)
       if (!row) {
@@ -770,6 +962,7 @@ function turn(question, model) {
         row = {group, thought, output}
         trace.set(event.id, row)
       }
+      monitor.update(event, row)
       if (event.phase === 'delta') {
         for (const [node, text] of [[row.thought, event.reasoning], [row.output, event.output]]) {
           if (text) {
@@ -803,70 +996,13 @@ function turn(question, model) {
   }
 }
 function addResult(card, data, chart, recordId) {
-  const rows = data.data || []
-  card.box.append(tableView(rows, data.fields))
-  if (!rows.length) return
-  const axis = chart?.axis
-  const metric = Array.isArray(axis?.y) ? axis.y[0] : axis?.y
-  if (axis?.x?.value && metric?.value) {
-    const points = rows.slice(0, 12).map((row) => ({
-      label: [row[axis.x.value], axis.series && row[axis.series.value]]
-        .filter((v) => v != null)
-        .join(' · '),
-      value: row[metric.value],
-    }))
-    if (
-      points.every(
-        (p) =>
-          p.value !== null &&
-          p.value !== '' &&
-          Number.isFinite(Number(p.value)) &&
-          Number(p.value) >= 0,
-      )
-    ) {
-      const scale = Math.max(1, ...points.map((p) => Number(p.value)))
-      const bars = element('div', null, 'bars')
-      for (const p of points) {
-        const bar = element('div', null, 'bar')
-        const fill = element('i')
-        fill.style.width = (100 * Number(p.value)) / scale + '%'
-        bar.append(element('span', p.label), fill, element('span', p.value))
-        bars.append(bar)
-      }
-      card.box.append(
-        detail(
-          (metric.name || metric.value) +
-            ' · 数值对比（前 ' +
-            points.length +
-            ' 行）',
-          bars,
-        ),
-      )
-    }
-  }
-  if (recordId) {
-    const chatId = current.id
-    const download = element('button', '导出 Excel')
-    download.onclick = async () => {
-      download.disabled = true
-      try {
-        const blob = await request(
-          '/chat/record/' + recordId + '/excel/export/' + chatId,
-          { download: true },
-        )
-        const link = element('a')
-        link.href = URL.createObjectURL(blob)
-        link.download = 'MESBot-' + recordId + '.xlsx'
-        link.click()
-        setTimeout(() => URL.revokeObjectURL(link.href), 1000)
-      } catch (err) {
-        status(err.message)
-      } finally {
-        download.disabled = false
-      }
-    }
-    card.box.append(download)
-  }
+  const chatId = current.id
+  card.box.querySelector('.candidate-sql')?.remove()
+  const excel = recordId && (() => request(
+    '/chat/record/' + encodeURIComponent(recordId) + '/excel/export/' + encodeURIComponent(chatId),
+    { download: true },
+  ))
+  card.monitor.bar.before(resultView({element, data, chart, sql:card.sql, excel, status}))
 }
 function savedRecord(record) {
   const name = models.find(
@@ -875,11 +1011,15 @@ function savedRecord(record) {
   const card = turn(
     record.question || '问数结果',
     name || (record.ai_modal_id ? '模型 ID · ' + record.ai_modal_id : ''),
+    record,
   )
   card.identify(record.id)
   if (record.sql) {
     card.add('SQL 已生成')
-    card.box.append(detail('查看 SQL', element('pre', record.sql)))
+    card.sql = record.sql
+    const query = detail('查看 SQL', element('pre', record.sql))
+    query.className = 'candidate-sql'
+    card.monitor.bar.before(query)
   }
   if (record.data) {
     const data =
@@ -895,7 +1035,7 @@ function savedRecord(record) {
     }
   }
   if (record.chart) card.add('已生成图表配置')
-  if (record.analysis) card.box.append(element('p', record.analysis))
+  if (record.analysis) card.monitor.bar.before(element('p', record.analysis))
   if (record.error) {
     showQuestionError(card, record.error)
   } else card.add(record.finish ? '已结束' : '尚无完成记录')
@@ -922,7 +1062,6 @@ function savedRecord(record) {
       card.add('步骤日志读取失败：' + err.message)
     }
   }
-  card.steps.open = Boolean(record.error)
   if (record.id && (record.error || record.finish)) feedback.attach(card.box, current.id, record.id, record.finish_time || record.create_time)
 }
 async function selectChat(id) {
@@ -933,7 +1072,7 @@ async function selectChat(id) {
   $('datasource').value = String(chat.datasource ?? '')
   $('model').value = modelMemory()[id] || ''
   if ($('model').selectedIndex < 0) $('model').value = ''
-  $('thread').replaceChildren()
+  resetThread()
   for (const r of chat.records || []) if (!r.first_chat) savedRecord(r)
   chatScroll.scrollTop = 0
   feedback.restore(chat.id)
@@ -990,7 +1129,7 @@ async function send() {
       post({ datasource: $('datasource').value, question }),
     )
     history.unshift(current)
-    $('thread').replaceChildren()
+    resetThread()
   }
   rememberModel()
   renderHistory()
@@ -1045,7 +1184,8 @@ async function send() {
           card.box.querySelector('.candidate-sql')?.remove()
           const query = detail('查看 SQL', element('pre', event.content))
           query.className = 'candidate-sql'
-          card.box.append(query)
+          card.sql = event.content
+          card.monitor.bar.before(query)
           break
         case 'sql-data':
           hasData = true
@@ -1079,12 +1219,13 @@ async function send() {
     }
   } catch (err) {
     card.interrupt()
-    card.add(
-      err.name === 'AbortError'
-        ? '已停止接收，可重新打开会话查看后端结果。'
-        : err.message,
-    )
+    const stopped = err.name === 'AbortError'
+    const message = stopped ? '已停止接收，可重新打开会话查看后端结果。' : err.message
+    card.add(message)
+    card.monitor.bar.before(element('p', message, stopped ? 'meta' : 'error'))
   } finally {
+    card.steps.open = false
+    void card.monitor.stop(failed || ended)
     if (current && recordId && (failed || ended)) feedback.attach(card.box, current.id, recordId, new Date())
     if (followStream) chatScroll.scrollTop = chatScroll.scrollHeight
     controller = null
@@ -1103,12 +1244,28 @@ $('composer').onsubmit = (e) => {
   e.preventDefault()
   void guarded(send)
 }
-$('question').onkeydown = (e) => {
-  if (e.ctrlKey && e.key === 'Enter' && !e.isComposing) {
+const questionInput = $('question')
+let newlinePending = false
+const modifier = key => key === 'Shift' || key === 'Control'
+questionInput.onkeydown = e => {
+  newlinePending = false
+  if (e.isComposing || e.keyCode === 229) return
+  if (modifier(e.key) && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey) {
+    // Commit on release so Ctrl+Shift+V and other chords still work.
+    newlinePending = true
+  } else if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.metaKey) {
     e.preventDefault()
-    $('composer').requestSubmit()
+    if (!e.repeat && !$('send').disabled) $('composer').requestSubmit()
   }
 }
+questionInput.onkeyup = e => {
+  if (!newlinePending || !modifier(e.key)) return
+  newlinePending = false
+  if (e.isComposing) return
+  questionInput.setRangeText('\n', questionInput.selectionStart, questionInput.selectionEnd, 'end')
+  questionInput.dispatchEvent(new Event('input', {bubbles:true}))
+}
+questionInput.addEventListener('blur', () => { newlinePending = false })
 window.addEventListener('storage', (event) => {
   if (event.storageArea !== sessionStorage || event.key !== storageKey) return
   if (!event.newValue) return logout()

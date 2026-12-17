@@ -45,6 +45,7 @@
       <nav class="rail" aria-label="工作台导航">
         <button
           id="profile"
+          popovertarget="settings"
           class="rail-btn avatar"
           aria-label="账号"
           data-tip="账号"
@@ -87,6 +88,7 @@
         </button>
         <button class="rail-btn bottom"
           id="settings-toggle"
+          popovertarget="settings"
           aria-label="设置"
           data-tip="设置"
           aria-expanded="false"
@@ -177,7 +179,7 @@
               required
             ></textarea>
             <div class="tools">
-              <small>Ctrl + Enter 发送</small>
+              <small>CTRL + SHIFT 换行</small>
               <select id="model" aria-label="本轮模型"></select>
               <button id="send" class="composer-action" aria-label="发送" title="发送" disabled>
                 <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -313,8 +315,26 @@
             <option value="18">大</option>
             <option value="20">特大</option>
           </select></label
-        ><button id="logout">退出登录</button>
+        >
+        <button id="change-password" aria-haspopup="dialog" hidden>修改密码</button>
+        <button id="logout">退出登录</button>
       </section>
+      <dialog id="password-dialog" aria-labelledby="password-title">
+        <form id="password-form">
+          <h3 id="password-title">修改密码</h3>
+          <div id="password-fields">
+            <label>当前密码<input id="current-password" type="password" autocomplete="current-password" required autofocus /></label>
+            <label>新密码<input id="new-password" type="password" autocomplete="new-password" required aria-describedby="password-rule" /></label>
+            <small id="password-rule" class="meta">新密码长度为 6 至 20 个字符</small>
+            <label>确认新密码<input id="confirm-password" type="password" autocomplete="new-password" required /></label>
+          </div>
+          <p id="password-message" role="status"></p>
+          <footer>
+            <button id="cancel-password" type="button">取消</button>
+            <button id="save-password" type="submit">保存</button>
+          </footer>
+        </form>
+      </dialog>
     </section>
     <script type="module" src="/app.js"></script>
   </body>

@@ -69,6 +69,22 @@ class RecoveryTests(unittest.TestCase):
             list(service.run_sql_attempts(self.session, True, True, ChatFinishStep.QUERY_DATA, {}))
         return executions
 
+    def test_step_usage(self):
+        import json
+        service = self.service
+        service.chunk_list = []
+        log = SimpleNamespace(id=1, pid=2, operate=OperationEnum.GENERATE_SQL,
+                              start_time=datetime(2026, 1, 1), finish_time=datetime(2026, 1, 1, 0, 0, 2),
+                              token_usage={"total_tokens": 123, "summary": "internal"})
+        for phase in ("start", "done", "error"):
+            service._emit_step(log, phase)
+        start, done, error = [json.loads(line.removeprefix("data:")) for line in service.chunk_list]
+        self.assertNotIn("total_tokens", start)
+        for event in (done, error):
+            self.assertEqual(event["total_tokens"], 123)
+            self.assertEqual(event["duration"], 2)
+            self.assertNotIn("summary", event)
+
     def test_corrected_result_shares_one_record_and_delete_cleans_steps(self):
         ran = self.run_attempts("SELECT N FROM T", "ORA-00933: syntax error")
         self.assertEqual(len(ran), 2)

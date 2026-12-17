@@ -22,6 +22,11 @@ for (const role of ['member', 'reviewer', 'admin']) {
     })
     await page.goto(role === 'member' ? '/?view=report-examples' : '/')
     await expect(page.locator('#profile')).toHaveAttribute('aria-label', role)
+    await page.locator('#profile').click()
+    await expect(page.locator('#settings')).toBeVisible()
+    await expect(page.locator('#change-password')).toBeVisible({visible:role !== 'reviewer'})
+    await page.locator('#profile').click()
+    await expect(page.locator('#settings')).toBeHidden()
     if(role === 'member') {
       await expect(page.locator('#workspace .rail [id$="-tab"]:visible')).toHaveCount(1)
       await expect(page.locator('#chat-tab')).toBeVisible()
@@ -80,3 +85,87 @@ for (const role of ['member', 'reviewer', 'admin']) {
     }
   })
 }
+
+test('设置入口切换与本地账号自助改密', async ({page}) => {
+  await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture'))
+  let writes = 0
+  await page.route('**/api/v1/**', async route => {
+    const req = route.request()
+    const path = new URL(req.url()).pathname.slice('/api/v1'.length)
+    if (req.method() !== 'GET') {
+      expect(path).toBe('/user/pwd')
+      expect(req.method()).toBe('PUT')
+      expect(req.postDataJSON()).toEqual({pwd:'fixture-old',new_pwd:'fixture-new'})
+      if (++writes === 1) return route.fulfill({status:400,json:{detail:'invalid'}})
+      return route.fulfill({json:{code:0,data:{id:2}}})
+    }
+    const data = path === '/user/info' ? {id:2,account:'fixture',origin:0,mes_role:'member'} : []
+    await route.fulfill({json:{code:0,data}})
+  })
+  await page.goto('/')
+  const settings = page.locator('#settings')
+  const menu = page.locator('#settings-toggle')
+  const avatar = page.locator('#profile')
+  await expect(avatar).toHaveAttribute('aria-label','fixture')
+  const checkAvatar = async () => {
+    const offset = await avatar.evaluate(button => {
+      const outer = button.getBoundingClientRect()
+      const inner = button.querySelector('#initial').getBoundingClientRect()
+      return Math.max(Math.abs(inner.left + inner.right - outer.left - outer.right),
+        Math.abs(inner.top + inner.bottom - outer.top - outer.bottom)) / 2
+    })
+    expect(offset).toBeLessThan(0.5)
+    await expect(avatar).toHaveCSS('background-color','rgba(0, 0, 0, 0)')
+    await expect(avatar).toHaveCSS('box-shadow','none')
+  }
+  for (const width of [1280, 600]) {
+    await page.setViewportSize({width,height:800})
+    await checkAvatar()
+    for (const trigger of [menu,avatar]) {
+      await trigger.click()
+      await expect(settings).toBeVisible()
+      await expect(avatar).toHaveAttribute('aria-expanded','true')
+      await checkAvatar()
+      await trigger.click()
+      await expect(settings).toBeHidden()
+    }
+  }
+  await page.setViewportSize({width:1280,height:800})
+  await avatar.click()
+  await menu.click()
+  await expect(settings).toBeHidden()
+  await menu.click()
+  const change = page.getByRole('button',{name:'修改密码'})
+  await change.click()
+  await expect(settings).toBeHidden()
+  const dialog = page.getByRole('dialog',{name:'修改密码'})
+  const current = dialog.getByLabel('当前密码')
+  const next = dialog.getByLabel('新密码',{exact:true})
+  const confirm = dialog.getByLabel('确认新密码')
+  const save = dialog.getByRole('button',{name:'保存'})
+  await current.fill('fixture-old')
+  await page.keyboard.press('Escape')
+  await avatar.click()
+  await change.click()
+  await expect(current).toHaveValue('')
+  await current.fill('fixture-old')
+  await next.fill('short')
+  await confirm.fill('short')
+  await save.click()
+  await expect(dialog.getByRole('status')).toContainText('6 至 20')
+  await next.fill('fixture-new')
+  await save.click()
+  await expect(dialog.getByRole('status')).toContainText('不一致')
+  expect(writes).toBe(0)
+  await confirm.fill('fixture-new')
+  await save.click()
+  await expect(dialog.getByRole('status')).toContainText('修改失败')
+  await expect(current).toHaveValue('')
+  await current.fill('fixture-old')
+  await save.click()
+  await expect(dialog.getByRole('status')).toContainText('密码已修改')
+  await expect(dialog.locator('input').nth(1)).toHaveValue('')
+  await dialog.getByText('关闭').click()
+  await expect(dialog).toBeHidden()
+  expect(writes).toBe(2)
+})

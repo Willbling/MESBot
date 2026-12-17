@@ -71,6 +71,7 @@ export function fillPicker(id, items, defaultText, defaultItem) {
 function managementAccess(user = {}) {
   const admin = user.isAdmin === true || String(user.id) === '1'
   const review = user.mes_role === 'reviewer' || user.mes_reviewer === true
+  $('change-password').hidden = review || Boolean(user.origin)
   for (const page of ['ds', 'knowledge', 'model', 'parameters', 'users']) {
     $(page + '-tab').hidden = !admin && !review
   }
@@ -189,14 +190,10 @@ export function initLayout() {
   $('chat-tab').onclick = () => showPage('chat')
   $('ds-tab').onclick = () => showPage('ds')
   $('model-tab').onclick = () => showPage('model')
-  $('settings-toggle').onclick = () => $('settings').togglePopover()
-  $('profile').onclick = () => $('settings').togglePopover()
   $('close-settings').onclick = () => $('settings').hidePopover()
-  $('settings').addEventListener('toggle', (e) =>
-    $('settings-toggle').setAttribute(
-      'aria-expanded',
-      String(e.newState === 'open'),
-    ),
-  )
+  $('settings').addEventListener('toggle', e => {
+    for (const id of ['settings-toggle','profile'])
+      $(id).setAttribute('aria-expanded', String(e.newState === 'open'))
+  })
   showPage('chat')
 }
