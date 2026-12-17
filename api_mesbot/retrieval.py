@@ -69,7 +69,11 @@ def rank_tables(tables, question, *, keywords=None, retrieval_question=None, **o
                                 vector_query=intent, keyword_scorer=score, **options)
 
 
-def guarded_chunks(response, started, *, seconds=30, characters=4096):
+# PREPROCESS_CHAR_LIMIT = 4096
+PREPROCESS_CHAR_LIMIT = 16384
+
+
+def guarded_chunks(response, started, *, seconds=30, characters=PREPROCESS_CHAR_LIMIT):
     recent = deque(maxlen=12)
     pending = ""
     total = 0

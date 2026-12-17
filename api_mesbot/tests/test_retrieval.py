@@ -31,7 +31,9 @@ class RetrievalTests(unittest.TestCase):
         repeated = ({"reasoning_content":"反复核对字段\n"} for _ in range(8))
         with self.assertRaisesRegex(PreprocessLimit, "重复"):
             list(guarded_chunks(repeated, monotonic()))
-        for chunks, start in [([{"content":"x"*4097}],monotonic()), ([{"content":"x"}],monotonic()-31)]:
+        limit = [{"reasoning_content": "x" * 16383}, {"content": "答"}]
+        self.assertEqual(list(guarded_chunks(limit, monotonic())), limit)
+        for chunks, start in [(limit + [{"content": "案"}], monotonic()), ([{"content": "x"}], monotonic() - 31)]:
             with self.assertRaisesRegex(PreprocessLimit, "预算"):
                 list(guarded_chunks(chunks, start))
         self.assertEqual(list(guarded_chunks([{"content":"工单号,维修"}], monotonic())), [{"content":"工单号,维修"}])
