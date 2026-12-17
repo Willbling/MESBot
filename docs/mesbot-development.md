@@ -10,6 +10,8 @@
 
 ## 组合启动
 
+默认项目 `mesbot` 使用固定容器名 `mesbot-api`、`mesbot-web`、`mesbot-mes-web`，数据卷为 `mesbot_database`、`mesbot_files`、`mesbot_excel`、`mesbot_images`、`mesbot_logs`。从旧的 `-1` 容器升级前核对 API 的实际挂载并导出快照。若卷名已一致，在仓库根目录执行 `docker compose down`，再执行 `docker compose up -d --force-recreate`。不要加 `-v`，也不要删除现有 `.env` 和本机覆盖文件。运行离线包验证副本时使用 `--local`，避免与本机开发项目冲突。
+
 完成环境初始化后，在仓库根目录执行 `docker compose up -d --build`。服务为 api、web、mes-web；已有镜像可用 `docker compose up -d` 启动。api 镜像以现有 SQLBot 运行环境为基础，同时包含两套源码。开发环境只读挂载源码。
 
 - SQLBot（5180）使用 `/api/v1/chat/question`。

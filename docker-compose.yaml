@@ -1,6 +1,7 @@
 name: mesbot
 services:
   api:
+    container_name: ${COMPOSE_PROJECT_NAME}-api
     build:
       context: .
       dockerfile: api_mesbot/Dockerfile
@@ -34,6 +35,7 @@ services:
       - images:/opt/sqlbot/images
       - logs:/opt/sqlbot/app/logs
   web:
+    container_name: ${COMPOSE_PROJECT_NAME}-web
     build:
       context: ./web_sqlbot
       target: ${MESBOT_WEB_TARGET:-source}
@@ -44,6 +46,7 @@ services:
       - "127.0.0.1:${MESBOT_WEB_PORT:-5180}:80"
 
   mes-web:
+    container_name: ${COMPOSE_PROJECT_NAME}-mes-web
     build:
       context: ./web_mesbot
     depends_on:
