@@ -4,6 +4,8 @@ import { computed, nextTick, onMounted, reactive, ref, unref } from 'vue'
 import icon_export_outlined from '@/assets/svg/icon_export_outlined.svg'
 import { reportExamplesApi } from '@/api/report-examples'
 import SchemaHealthText from '@/components/SchemaHealthText.vue'
+import ReportTableFilter from './ReportTableFilter.vue'
+import type { TableSelection } from '@/api/report-examples'
 import ReportColumnFilter from './ReportColumnFilter.vue'
 import { Refresh } from '@element-plus/icons-vue'
 import { datasourceApi } from '@/api/datasource'
@@ -26,6 +28,7 @@ interface Form {
   DETAIL_SQL: string
   REPORT_DESC: string
   AI_DESCRIPTION: string
+  health?: { tables?: string[] }
   MAPPED_TABLES: string
   datasource: string | null
   datasource_name?: string
@@ -39,6 +42,7 @@ const searchLoading = ref(false)
 const healthFilter = ref('')
 const enabledFilter = ref('')
 const sourceFilter = ref('')
+const tableSelection = ref<TableSelection>()
 const checkingReport = ref('')
 const checkingFiltered = ref(false)
 const healthOptions = computed(() =>
@@ -270,6 +274,11 @@ const configParams = () => {
   if (healthFilter.value) params.set('health', healthFilter.value)
   if (enabledFilter.value) params.set('enabled', enabledFilter.value)
   if (sourceFilter.value) params.append('ds_list', sourceFilter.value)
+  if (tableSelection.value) {
+    const { names, exclude } = tableSelection.value
+    for (const name of names) params.append('table_name', name)
+    if (exclude) params.set('exclude_tables', 'true')
+  }
   return params
 }
 
@@ -321,7 +330,7 @@ const saveHandler = () => {
   if (updateLoading.value) return
   termFormRef.value.validate((res: any) => {
     if (res) {
-      const { id, datasource, enabled, datasource_name: _name, ...payload } = unref(pageForm)
+      const { id, datasource, enabled, datasource_name: _name, health: _health, ...payload } = unref(pageForm)
       const obj = { id, datasource, enabled, payload }
       updateLoading.value = true
       reportExamplesApi
@@ -436,13 +445,14 @@ const onRowFormClose = () => {
       </div>
     </div>
     <div
-      v-if="!searchLoading"
       class="table-content"
       :class="multipleSelectionAll?.length ? 'show-pagination_height' : ''"
     >
       <div class="preview-or-schema">
         <el-table
           ref="multipleTableRef"
+          height="100%"
+          scrollbar-always-on
           :data="fieldList"
           style="width: 100%"
           @row-click="handleRowClick"
@@ -450,13 +460,13 @@ const onRowFormClose = () => {
           @sort-change="sortReports"
         >
           <el-table-column :selectable="selectable" type="selection" width="55" />
-          <el-table-column prop="REPORT_NAME" :label="$t('mes_reports.name')" width="280">
+          <el-table-column prop="REPORT_NAME" :label="$t('mes_reports.name')" width="210">
             <template #default="{ row }">
               <div>{{ row.REPORT_NAME }}</div>
               <small class="report-number">{{ row.REPORT_ID }}</small>
             </template>
           </el-table-column>
-          <el-table-column prop="REPORT_SQL" :label="$t('mes_reports.main_sql')" min-width="240">
+          <el-table-column prop="REPORT_SQL" :label="$t('mes_reports.main_sql')" min-width="195">
             <template #default="scope">
               <div class="field-comment_d">
                 <span :title="scope.row.REPORT_SQL" class="notes-in_table">{{
@@ -496,7 +506,7 @@ const onRowFormClose = () => {
             </template>
           </el-table-column>
           <el-table-column
-            :label="t('schema_health.dependency')" width="185"
+            :label="t('schema_health.dependency')" width="164"
           >
             <template #header>
               <ReportColumnFilter
@@ -531,11 +541,22 @@ const onRowFormClose = () => {
               </div>
             </template>
           </el-table-column>
+          <el-table-column min-width="206" :label="t('mes_reports.tables')">
+            <template #header>
+              <ReportTableFilter :value="tableSelection"
+                @apply="value => { tableSelection = value; applyColumnFilter() }" />
+            </template>
+            <template #default="{ row }">
+              <div class="tables-list" :title="row.health?.tables?.join('\n')">
+                {{ row.health?.tables?.join(', ') || '—' }}
+              </div>
+            </template>
+          </el-table-column>
           <el-table-column
             prop="UPDATE_TIME"
             sortable="custom"
             :label="$t('mes_reports.updated')"
-            width="240"
+            width="174"
           >
             <template #default="scope">
               <span>{{ scope.row.UPDATE_TIME || '—' }}</span>
@@ -568,7 +589,7 @@ const onRowFormClose = () => {
             </template>
           </el-table-column>
           <template #empty>
-            <template v-if="!oldKeywords && !fieldList.length">
+            <template v-if="!oldKeywords && !tableSelection && !fieldList.length">
               <EmptyBackground
                 class="datasource-yet"
                 :description="$t('qa.no_data')"
@@ -586,7 +607,7 @@ const onRowFormClose = () => {
             </template>
 
             <EmptyBackground
-              v-if="!!oldKeywords && !fieldList.length"
+              v-if="(!!oldKeywords || !!tableSelection) && !fieldList.length"
               :description="$t('datasource.relevant_content_found')"
               img-type="tree"
             />
@@ -722,6 +743,9 @@ const onRowFormClose = () => {
           {{ pageForm.datasource_name }}
         </div>
       </el-form-item>
+      <el-form-item v-if="pageForm.health?.tables?.length" :label="t('schema_health.related_tables')">
+        <div class="content sql-text">{{ pageForm.health.tables.join('\n') }}</div>
+      </el-form-item>
       <el-form-item v-if="pageForm.DETAIL_SQL" :label="t('mes_reports.detail_sql')">
         <div class="content sql-text">{{ pageForm.DETAIL_SQL }}</div>
       </el-form-item>
@@ -741,6 +765,16 @@ const onRowFormClose = () => {
 }
 .report-number { color: var(--ed-text-color-secondary); }
 .sql-text { white-space: pre-wrap; }
+.tables-list {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  font-size: 13px;
+  line-height: 20px;
+}
 .report-health-actions {
   display: flex;
   align-items: center;
@@ -761,6 +795,9 @@ const onRowFormClose = () => {
 .health-refresh:hover:not(:disabled) { background: var(--ed-fill-color-darker); }
 .health-refresh:disabled { opacity: 0.55; cursor: default; }
 .training {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   height: 100%;
   position: relative;
 
@@ -807,14 +844,25 @@ const onRowFormClose = () => {
   }
 
   .table-content {
-    max-height: calc(100% - 104px);
-    overflow-y: auto;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
 
     &.show-pagination_height {
-      max-height: calc(100% - 165px);
+      margin-bottom: 64px;
+    }
+
+    :deep(.ed-scrollbar__bar.is-horizontal) {
+      height: 10px;
+      z-index: 5;
+    }
+    :deep(.ed-scrollbar__bar.is-horizontal .ed-scrollbar__thumb) {
+      background: #87909c;
+      opacity: .75;
     }
 
     .preview-or-schema {
+      height: 100%;
       .field-comment_d {
         display: flex;
         align-items: center;

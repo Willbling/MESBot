@@ -3,7 +3,14 @@ import type { HealthStatus } from './datasource'
 
 const endpoint = '/mes/reports'
 
+export interface TableSelection {
+  names: string[]
+  exclude: boolean
+  rules: { op: string; text: string }[]
+}
+
 export const reportExamplesApi = {
+  tableOptions: () => request.get<string[]>(`${endpoint}/tables`),
   getList: (page: number, size: number, params: URLSearchParams) =>
     request.get(`${endpoint}/page/${page}/${size}`, { params }),
   updateEmbedded: (report: object) => request.put(endpoint, report),

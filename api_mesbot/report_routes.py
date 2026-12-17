@@ -25,6 +25,9 @@ manage_workspace = SqlbotPermission(role=["ws_admin"])
 WorkbookUpload = Annotated[UploadFile, File()]
 
 
+TableTerms = Annotated[list[str] | None, Query()]
+
+
 class ReportForm(BaseModel):
     datasource: int
     payload: dict[str, str]
@@ -71,7 +74,8 @@ def results_with_health(session, rows):
 @require_permissions(permission=manage_workspace)
 async def pager(session: SessionDep, current_user: CurrentUser, current_page: int, page_size: int,
                 keyword: str | None = None, ds_list: Annotated[list[int] | None, Query()] = None,
-                sort: str | None = None, health: str | None = None, enabled: bool | None = None):
+                sort: str | None = None, health: str | None = None, enabled: bool | None = None,
+                table_name: TableTerms = None, exclude_tables: bool = False):
     query = filtered_reports(current_user.oid, keyword, ds_list, enabled)
     page_size = max(1, min(page_size, 100))
     if sort in ("ascending", "descending"):
@@ -79,9 +83,10 @@ async def pager(session: SessionDep, current_user: CurrentUser, current_page: in
         query = query.order_by(updated.asc() if sort == "ascending" else updated.desc())
     query = query.order_by(ReportExample.id.desc())
     matching = None
-    if health:
+    tables = set(table_name or ())
+    if health or tables:
         matching = [row for row in results_with_health(session, session.execute(query))
-                    if matches_health(row, health)]
+                    if matches_report(row, health, tables, exclude_tables)]
     total = (len(matching) if matching is not None else
              session.scalar(select(func.count()).select_from(query.order_by(None).with_only_columns(ReportExample.id).subquery())))
     total_pages = (total + page_size - 1) // page_size
@@ -91,6 +96,14 @@ async def pager(session: SessionDep, current_user: CurrentUser, current_page: in
             list(results_with_health(session, session.execute(query.offset(start).limit(page_size)))))
     return {"current_page": current_page, "page_size": page_size, "total_count": total,
             "total_pages": total_pages, "data": data}
+
+
+def matches_report(row, health, tables, exclude_tables):
+    if health and not matches_health(row, health):
+        return False
+    if not tables:
+        return True
+    return any((name in tables) != exclude_tables for name in row["health"]["tables"])
 
 
 def matches_health(row, health):
@@ -106,6 +119,17 @@ def workbook_response(content):
 async def list_reports(session: SessionDep, current_user: CurrentUser):
     return [report_result(row, name)
             for row, name in session.execute(workspace_reports(current_user.oid).order_by(ReportExample.id.desc()))]
+
+
+@router.get("/tables")
+@require_permissions(permission=manage_workspace)
+async def table_options(session: SessionDep, current_user: CurrentUser):
+    def collect():
+        rows = session.execute(workspace_reports(current_user.oid))
+        return sorted({name for report in results_with_health(session, rows)
+                       for name in report["health"]["tables"]}, key=str.casefold)
+
+    return await asyncio.to_thread(collect)
 
 
 @router.get("/template")
@@ -154,13 +178,15 @@ async def check_source_dependencies(session: SessionDep, current_user: CurrentUs
 async def check_filtered_dependencies(session: SessionDep, current_user: CurrentUser,
                                       keyword: str | None = None,
                                       ds_list: Annotated[list[int] | None, Query()] = None,
-                                      health: str | None = None, enabled: bool | None = None):
+                                      health: str | None = None, enabled: bool | None = None,
+                                      table_name: TableTerms = None, exclude_tables: bool = False):
     oid = current_user.oid
     selected = session.execute(filtered_reports(oid, keyword, ds_list, enabled))
     grouped = defaultdict(list)
-    if health:
+    tables = set(table_name or ())
+    if health or tables:
         for row in results_with_health(session, selected):
-            if matches_health(row, health):
+            if matches_report(row, health, tables, exclude_tables):
                 grouped[int(row["datasource"])].append(row)
     else:
         for row, _ in selected:
@@ -176,12 +202,14 @@ async def check_filtered_dependencies(session: SessionDep, current_user: Current
 @require_permissions(permission=manage_workspace)
 async def export_all(session: SessionDep, current_user: CurrentUser, keyword: str | None = None,
                      ds_list: Annotated[list[int] | None, Query()] = None, health: str | None = None,
-                     enabled: bool | None = None):
+                     enabled: bool | None = None,
+                     table_name: TableTerms = None, exclude_tables: bool = False):
     selected = session.execute(filtered_reports(current_user.oid, keyword, ds_list, enabled)
                                .order_by(ReportExample.id.desc()))
-    if health:
+    tables = set(table_name or ())
+    if health or tables:
         rows = [dict(payload=row, enabled=row["enabled"], datasource_name=row["datasource_name"])
-                for row in results_with_health(session, selected) if matches_health(row, health)]
+                for row in results_with_health(session, selected) if matches_report(row, health, tables, exclude_tables)]
     else:
         rows = [dict(payload=row.payload, enabled=row.enabled, datasource_name=name) for row, name in selected]
     return workbook_response(await asyncio.to_thread(export_reports, rows))

@@ -23,7 +23,7 @@ class ReviewerAccess(unittest.TestCase):
 
     def test_management(self):
         for method, path in [
-            ("GET", "/user/pager/1/10"), ("GET", "/mes/reports/page/1/20"),
+            ("GET", "/user/pager/1/10"), ("GET", "/mes/reports/page/1/20"), ("GET", "/mes/reports/tables"),
             ("GET", "/system/aimodel"), ("POST", "/datasource/fieldList/1/2"),
         ]:
             response = self.client.request(method, settings.API_V1_STR + path)

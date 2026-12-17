@@ -9,7 +9,7 @@ READS = {
     "GET": re.compile(
         r"/(?:user/pager/\d+/\d+|system/aimodel(?:/\d+)?|system/parameter"
         r"|system/(?:terminology|data-training)/page/\d+/\d+"
-        r"|mes/reports(?:/page/\d+/\d+|/\d+)?|mes/datasource/\d+/structureStatus)"
+        r"|mes/reports(?:/tables|/page/\d+/\d+|/\d+)?|mes/datasource/\d+/structureStatus)"
     ),
     "POST": re.compile(
         r"/(?:datasource/(?:(?:get|tableList|previewData)/\d+|fieldList/\d+/\d+)"

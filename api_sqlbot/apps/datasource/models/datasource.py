@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import List, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field as ValidationField
 from sqlalchemy import Column, Text, BigInteger, DateTime, Identity, true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import SQLModel, Field
@@ -128,6 +128,9 @@ class RecommendedProblemBaseChat:
 
 # edit local saved table and fields
 class TableObj(BaseModel):
+    page: int = ValidationField(default=1, ge=1, le=2147483647, strict=True)
+    page_size: int = ValidationField(default=100, ge=1, le=1000, strict=True)
+    count_only: bool = False
     table: CoreTable = None
     fields: List[CoreField] = []
 
@@ -231,6 +234,8 @@ class FieldObj(BaseModel):
 
 
 class PreviewResponse(BaseModel):
+    has_more: bool = False
+    total: int | None = None
     fields: List | None = []
     data: List | None = []
     sql: str | None = ''

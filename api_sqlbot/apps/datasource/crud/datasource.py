@@ -440,14 +440,14 @@ def updateField(session: SessionDep, field: CoreField):
 
 
 def preview(session: SessionDep, current_user: CurrentUser, id: int, data: TableObj):
-    ds = session.query(CoreDatasource).filter(CoreDatasource.id == id).first()
-    # check_status(session, ds, True)
+    from .preview_sql import build_preview_sql
 
+    ds = session.query(CoreDatasource).filter(CoreDatasource.id == id).first()
     # ignore data's fields param, query fields from database
     if not data.table.id:
         return {"fields": [], "data": [], "sql": ''}
 
-    fields = session.query(CoreField).filter(CoreField.table_id == data.table.id).order_by(
+    fields = session.query(CoreField).filter(CoreField.table_id == data.table.id, CoreField.ds_id == id).order_by(
         CoreField.field_index.asc()).all()
 
     if fields is None or len(fields) == 0:
@@ -468,51 +468,22 @@ def preview(session: SessionDep, current_user: CurrentUser, id: int, data: Table
         if filter_mapping:
             mapping_dict = filter_mapping[0]
             where_str = mapping_dict.get('filter')
-        where = (' where ' + where_str) if where_str is not None and where_str != '' else ''
+        where = f' WHERE ({where_str})' if where_str else ''
 
     fields = [f.field_name for f in f_list]
     if fields is None or len(fields) == 0:
         return {"fields": [], "data": [], "sql": ''}
 
-    table = session.query(CoreTable).filter(CoreTable.id == data.table.id).first()
     conf = DatasourceConf(**json.loads(aes_decrypt(ds.configuration))) if ds.type != "excel" else get_engine_config()
-    sql: str = ""
-    if ds.type == "mysql" or ds.type == "doris" or ds.type == "starrocks" or ds.type == "hive" or ds.type == "impala":
-        sql = f"""SELECT `{"`, `".join(fields)}` FROM `{table.table_name}` 
-            {where} 
-            LIMIT 100"""
-    elif ds.type == "sqlServer":
-        sql = f"""SELECT TOP 100 [{"], [".join(fields)}] FROM [{conf.dbSchema}].[{table.table_name}]
-            {where} 
-            """
-    elif ds.type == "pg" or ds.type == "excel" or ds.type == "redshift" or ds.type == "kingbase":
-        sql = f"""SELECT "{'", "'.join(fields)}" FROM "{conf.dbSchema}"."{table.table_name}" 
-            {where} 
-            LIMIT 100"""
-    elif ds.type == "oracle":
-        # sql = f"""SELECT "{'", "'.join(fields)}" FROM "{conf.dbSchema}"."{data.table.table_name}"
-        #     {where}
-        #     ORDER BY "{fields[0]}"
-        #     OFFSET 0 ROWS FETCH NEXT 100 ROWS ONLY"""
-        sql = f"""SELECT * FROM
-                    (SELECT "{'", "'.join(fields)}" FROM "{conf.dbSchema}"."{table.table_name}"
-                    {where} 
-                    ORDER BY "{fields[0]}")
-                    WHERE ROWNUM <= 100
-                    """
-    elif ds.type == "ck":
-        sql = f"""SELECT "{'", "'.join(fields)}" FROM "{table.table_name}" 
-            {where} 
-            LIMIT 100"""
-    elif ds.type == "dm":
-        sql = f"""SELECT "{'", "'.join(fields)}" FROM "{conf.dbSchema}"."{table.table_name}"
-            {where}
-            LIMIT 100"""
-    elif ds.type == "es":
-        sql = f"""SELECT "{'", "'.join(fields)}" FROM "{table.table_name}"
-            {where}
-            LIMIT 100"""
-    return exec_sql(ds, sql, True)
+
+    sql = build_preview_sql(ds.type, conf.dbSchema, data.table.table_name, fields, where,
+                            data.page, data.page_size, data.count_only)
+    result = exec_sql(ds, sql, True)
+    if data.count_only:
+        return {"total": int(next(iter(result["data"][0].values())))}
+    result["has_more"] = len(result["data"]) > data.page_size
+    result["data"] = result["data"][:data.page_size]
+    return result
 
 
 def fieldEnum(session: SessionDep, id: int):

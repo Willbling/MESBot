@@ -342,11 +342,11 @@ async def edit_field(session: SessionDep, field: CoreField):
 @require_permissions(permission=SqlbotPermission(type='ds', keyExpression="id"))
 async def preview_data(session: SessionDep, trans: Trans, current_user: CurrentUser, data: TableObj,
                        id: int = Path(..., description=f"{PLACEHOLDER_PREFIX}ds_id")):
-    if current_user.mes_reviewer:
-        table = session.get(CoreTable, data.table.id)
-        if not table or table.ds_id != id:
-            raise HTTPException(404, trans("i18n_ds_invalid"))
-        data.table = table
+    table = session.get(CoreTable, data.table.id) if data.table and data.table.id else None
+    source = session.get(CoreDatasource, id)
+    if not table or table.ds_id != id or not source or source.oid != current_user.oid:
+        raise HTTPException(404, trans("i18n_ds_invalid"))
+    data.table = table
 
     def inner():
         try:

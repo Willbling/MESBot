@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { ref, computed, onMounted, reactive, watch } from 'vue'
 import { datasourceApi, type StructureStatus } from '@/api/datasource'
+import DataPreview from './DataPreview.vue'
 import SchemaHealthText from '@/components/SchemaHealthText.vue'
 import ReportColumnFilter from '@/views/system/ReportColumnFilter.vue'
 import icon_right_outlined from '@/assets/svg/icon_right_outlined.svg'
@@ -107,8 +108,6 @@ const checkStructure = async (tableId?: string | number) => {
     checkingStructure.value = false
   }
 }
-const total = ref(1000)
-const showNum = ref(100)
 const currentTable = ref<any>({})
 const showAllTables = () => {
   activeRelationship.value = false
@@ -194,12 +193,7 @@ const fieldDialog = ref<boolean>(false)
 const tableDialog = ref<boolean>(false)
 const fieldComment = ref('')
 const currentField = ref<any>({})
-const previewData = ref<any>({})
 const fieldList = ref<any>([])
-
-const buildData = () => {
-  return { table: currentTable.value, fields: fieldList.value }
-}
 
 const handleSelectTableList = () => {
   paramsFormRef.value.open(props.info)
@@ -213,7 +207,6 @@ const clickTable = (table: any) => {
   fieldHealthFilter.value = ''
   fieldList.value = []
   pageInfo.total = 0
-  previewData.value = []
   datasourceApi
     .fieldList(table.ds_id, table.id)
     .then((res) => {
@@ -390,52 +383,14 @@ const back = () => {
   emits('back')
 }
 
-const renderHeader = ({ column }: any) => {
-  //创建一个元素用于存放表头信息
-  const span = document.createElement('span')
-  // 将表头信息渲染到元素上
-  span.innerText = column.label
-  // 在界面中添加该元素
-  document.body.appendChild(span)
-  //获取该元素的宽度（包含内外边距等信息）
-  const spanWidth = span.getBoundingClientRect().width + 20 //渲染后的 div 内左右 padding 都是 10，所以 +20
-  //判断是否小于element的最小宽度，两者取最大值
-  column.minWidth = column.minWidth > spanWidth ? column.minWidth : spanWidth
-  // 计算完成后，删除该元素
-  document.body.removeChild(span)
-  return column.label
-}
 const fieldNameSearch = debounce(() => {
   pageInfo.currentPage = 1
   pageInfo.total = fieldListTotalComputed.value.length
 }, 100)
 const fieldName = ref('')
-const btnSelectClick = (val: any) => {
-  btnSelect.value = val
-  loading.value = true
-
-  if (val === 'd') {
-    datasourceApi
-      .fieldList(currentTable.value.ds_id, currentTable.value.id, { fieldName: '' })
-      .then((res) => {
-        fieldList.value = res
-        pageInfo.total = res.length
-        pageInfo.currentPage = 1
-        fieldName.value = ''
-      })
-      .finally(() => {
-        loading.value = false
-      })
-  } else {
-    datasourceApi
-      .previewData(props.info.id, buildData())
-      .then((res) => {
-        previewData.value = res
-      })
-      .finally(() => {
-        loading.value = false
-      })
-  }
+const btnSelectClick = (val: 'd' | 'q') => {
+  if (val === 'd') clickTable(currentTable.value)
+  else btnSelect.value = val
 }
 </script>
 
@@ -790,23 +745,12 @@ const btnSelectClick = (val: any) => {
                 @current-change="handleCurrentChange"
               />
             </div>
-            <template v-if="btnSelect === 'q'">
-              <div class="preview-num">
-                {{ t('ds.pieces_in_total', { msg: total, ms: showNum }) }}
-              </div>
-              <div class="table-container">
-                <el-table :data="previewData.data" style="width: 100%; height: 100%">
-                  <el-table-column
-                    v-for="(c, index) in previewData.fields"
-                    :key="index"
-                    :prop="c"
-                    :label="c"
-                    min-width="150"
-                    :render-header="renderHeader"
-                  />
-                </el-table>
-              </div>
-            </template>
+            <DataPreview
+              v-if="btnSelect === 'q'"
+              :key="currentTable.id"
+              :table="currentTable"
+              :fields="fieldList"
+            />
           </div>
         </div>
       </div>
@@ -1277,18 +1221,7 @@ const btnSelectClick = (val: any) => {
             }
           }
 
-          .preview-num {
-            margin: 12px 0;
-            font-weight: 400;
-            font-size: 14px;
-            line-height: 22px;
-            color: #646a73;
-          }
 
-          .table-container {
-            width: 100%;
-            height: calc(100% - 46px);
-          }
         }
       }
     }

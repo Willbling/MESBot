@@ -104,6 +104,9 @@ class ReportTests(unittest.TestCase):
                         return client.post("/mes/reports/uploadExcel", files={"file": ("reports.xlsx", payload)})
 
                     sample = example("100003", "维修汇总")
+                    sample.payload.update(REPORT_SQL="SELECT * FROM SAJET.G_REPAIR",
+                                          DETAIL_SQL="SELECT * FROM SAJET.G_PART",
+                                          MAPPED_TABLES="SAJET.G_REPAIR, SAJET.G_SN")
                     named = export_reports([dict(payload=sample.payload, enabled=True, datasource_name="other-source")])
                     preview = send(named)
                     self.assertEqual(preview.status_code, 200, preview.text)
@@ -116,6 +119,22 @@ class ReportTests(unittest.TestCase):
                     self.assertEqual(filtered["total_count"], 1)
                     self.assertEqual(filtered["data"][0]["REPORT_ID"], "100003")
                     self.assertEqual(filtered["data"][0]["health"]["status"], "pending")
+                    tables = filtered["data"][0]["health"]["tables"]
+                    self.assertCountEqual(tables, ["SAJET.G_REPAIR", "SAJET.G_PART", "SAJET.G_SN"])
+                    self.assertEqual(client.get("/mes/reports/tables").json(), sorted(tables))
+                    filters = {"table_name": ["SAJET.G_REPAIR", "SAJET.G_SN"], "health": "pending"}
+                    path = "/mes/reports/page/1/1"
+                    self.assertEqual(client.get(path, params=filters).json()["total_count"], 1)
+                    # Table names selected from the checklist are exact, not partial matches.
+                    self.assertEqual(client.get(path, params={"table_name": "SAJET.G"}).json()["total_count"], 0)
+                    excluded = {"table_name": tables, "exclude_tables": True}
+                    self.assertEqual(client.get(path, params=excluded).json()["total_count"], 0)
+                    self.assertEqual(client.get(path, params=dict(filters, exclude_tables=True)).json()["total_count"], 1)
+                    exported = read_reports(client.get("/mes/reports/export", params=filters).content)
+                    self.assertEqual([row["REPORT_ID"] for row in exported], ["100003"])
+                    with patch("api_mesbot.report_routes.inspect_report_tables"):
+                        check = client.post("/mes/reports/checkDependencies", params=filters)
+                        self.assertEqual(check.json()["count"], 1)
                     pending = client.get("/mes/reports/page/1/1", params={"ds_list": 44, "health": "pending"})
                     self.assertEqual(pending.json()["total_count"], 1)
                     normal = client.get("/mes/reports/page/1/1", params={"ds_list": 44, "health": "normal"})

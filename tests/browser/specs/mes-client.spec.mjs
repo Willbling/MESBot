@@ -545,7 +545,7 @@ test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', 
   let uploaded = 0
   let sample = {id:'1',datasource:'42',datasource_name:'测试数据源',REPORT_NAME:'过站维修统计',
     REPORT_ID:'100001', enabled:false, REPORT_SQL:'SELECT 1', DETAIL_SQL:'SELECT 2',
-    health:{status:'abnormal',code:'missing_table',issues:[{code:'missing_table',part:'DETAIL_SQL',table:'SAJET.T_DETAIL'}]}}
+    health:{tables:['SAJET.T_MAIN','SAJET.T_DETAIL'],status:'abnormal',code:'missing_table',issues:[{code:'missing_table',part:'DETAIL_SQL',table:'SAJET.T_DETAIL'}]}}
   let saves = 0
   let failOnce = true
   const inspections = []
@@ -581,15 +581,20 @@ test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', 
       if (route.request().method() === 'PUT') {
         const body = route.request().postDataJSON()
         expect(body.datasource).toBe('42')
+        expect(body.payload).not.toHaveProperty('health')
         sample = {...sample,...body.payload}
         saves++
       }
     }
+    if(path === '/mes/reports/tables') data = ['SAJET.T_DETAIL','SAJET.T_MAIN','SAJET.T_OTHER','SAJET.T_MAIN_2']
     if(path.startsWith('/mes/reports/page/')) {
       const health = url.searchParams.get('health')
       const enabled = url.searchParams.get('enabled')
       const source = url.searchParams.get('ds_list')
-      const dataRows = uploaded && !url.searchParams.get('keyword') && (!health || health === sample.health.status)
+      const terms = url.searchParams.getAll('table_name')
+      const accepted = !terms.length || sample.health.tables.some(name =>
+        terms.includes(name) !== (url.searchParams.get('exclude_tables') === 'true'))
+      const dataRows = accepted && uploaded && !url.searchParams.get('keyword') && (!health || health === sample.health.status)
         && (!enabled || enabled === String(sample.enabled)) && (!source || source === sample.datasource)
         ? [sample] : []
       data={current_page:1,total_count:dataRows.length,data:dataRows}
@@ -624,10 +629,40 @@ test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', 
   await expect(row).toBeVisible()
   await expect(row.getByRole('switch')).toHaveAttribute('aria-checked','false')
   await expect(row.getByText('表不可访问或未找到',{exact:true})).toHaveCSS('color', 'rgb(180, 35, 24)')
+  await expect(row.locator('.tables-list')).toHaveText('SAJET.T_MAIN, SAJET.T_DETAIL')
+  const tables = frame.getByRole('button', {name:'筛选相关表'})
+  const panel = frame.locator('.tables-filter:visible')
+  const scroll = frame.locator('.report-examples .ed-table .ed-scrollbar__bar.is-horizontal').first()
+  await expect(scroll).toBeVisible()
+  await expect(scroll).toBeInViewport()
+  const body = frame.locator('.report-examples .ed-table__body-wrapper .ed-scrollbar__wrap').first()
+  await body.evaluate(el => { el.scrollLeft = el.scrollWidth })
+  await expect.poll(() => body.evaluate(el => el.scrollLeft)).toBeGreaterThan(0)
+  await tables.click()
+  await expect(panel.locator('.options label')).toHaveCount(4)
+  await panel.getByPlaceholder('搜索表名').fill('other')
+  await expect(panel.locator('.options label')).toHaveCount(1)
+  await panel.getByText('确定',{exact:true}).click()
+  await expect(row).toHaveCount(0)
+  await tables.click()
+  await expect(panel.locator('.options input:checked')).toHaveCount(1)
+  await panel.locator('.all').click()
+  await expect(panel.locator('.options input:checked')).toHaveCount(4)
+  await panel.getByText('文本筛选',{exact:true}).click()
+  await panel.locator('.rule input').first().fill('main')
+  await panel.getByText('添加条件',{exact:true}).click()
+  await panel.locator('.rule select').last().selectOption('excludes')
+  await panel.locator('.rule input').last().fill('_2')
+  await expect(panel.locator('.options label')).toHaveText('SAJET.T_MAIN')
+  await panel.getByText('确定',{exact:true}).click()
+  await expect(row).toBeVisible()
+  await tables.click()
+  await panel.getByText('重置',{exact:true}).click()
+  await expect(tables).not.toHaveClass(/active/)
   await row.getByRole('button',{name:'检测此报表',exact:true}).click()
   await expect.poll(() => inspections).toEqual(['/mes/reports/1/checkDependencies'])
   await row.getByRole('button',{name:'表不可访问或未找到'}).click()
-  await expect(frame.getByText('SAJET.T_DETAIL', {exact:false})).toBeVisible()
+  await expect(frame.locator('.ed-popover').getByText('SAJET.T_DETAIL', {exact:false})).toBeVisible()
   const healthFilter = frame.getByRole('button', {name:'筛选依赖检测'})
   await healthFilter.click()
   await frame.getByRole('menuitem', {name:'正常', exact:true}).click()

@@ -227,4 +227,6 @@ def report_health(payload, snapshot, configured, dialect):
             issues.append({"code": code, "table": f"{owner}.{table}" if owner else table, "part": part})
     code = next((issue["code"] for issue in issues if issue["code"] != "pending"), None)
     code = code or ("pending" if issues or not dependencies else "normal")
-    return dict(status(code), issues=issues, checked_at=snapshot.get("checked_at"))
+    tables = list(dict.fromkeys(f"{owner}.{table}" if owner else table
+                                for (owner, table), _ in dependencies if table))
+    return dict(status(code), issues=issues, checked_at=snapshot.get("checked_at"), tables=tables)

@@ -51,6 +51,13 @@ export const datasourceApi = {
     request.delete(`/mes/datasource/${dsId}/tables/${tableId}`),
   fieldList: (ds_id: number, id: number, data = { fieldName: '' }) =>
     request.post(`/datasource/fieldList/${ds_id}/${id}`, data),
+  previewPage: (id: number | string, table: { id: number | string }, page: number, page_size: number, count_only = false) =>
+    request.post(`/datasource/previewData/${id}`, { table, page, page_size, count_only }) as Promise<{
+      fields: string[]
+      data: Record<string, unknown>[]
+      has_more: boolean
+      total: number | null
+    }>,
   previewData: (id: number, data: any) => request.post(`/datasource/previewData/${id}`, data),
   saveTable: (data: any) => request.post('/datasource/editTable', data),
   saveField: (data: any) => request.post('/datasource/editField', data),
