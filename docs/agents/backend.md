@@ -3,7 +3,6 @@
 ## 领域与代码映射
 
 - `oid` 和 `workspace_id` 是同一个工作空间 ID 的历史命名。
-- `AssistantModel.type` 实际值域 `0`–`4`：`0` 普通小助手；`1` 高级应用；`4` 页面嵌入；`2`、`3` 为遗留兼容值，行为分别等同 `0`、`1`，当前无创建入口。
 - `AssistantModel.domain` 表示对接目标系统的域名，不是业务领域。
 - `DataTraining` 是「SQL 示例库」概念的持久化命名。
 - `Chat.chat_type` 目前只有 `chat` 一个有效值；`datasource` 是为未实现的表字段备注自动生成功能预留的遗留值。
@@ -11,16 +10,16 @@
 
 ## 代码组织
 
-- 领域代码放在 `api_sqlbot/apps/<domain>/`。多数域采用 `api/`、`crud/` 或 `curd/`、`models/` 分层；`schemas/` 仅 `system` 和 `settings` 有，`chat` 另有 `task/`，`ai_model`、`db`、`mcp`、`template`、`swagger` 不遵循该布局——新代码跟随所在域的既有形态。
+- 领域代码放在 `api/apps/<domain>/`。多数域采用 `api/`、`crud/` 或 `curd/`、`models/` 分层；`schemas/` 仅 `system` 和 `settings` 有，`chat` 另有 `task/`，`ai_model`、`db`、`template`、`swagger` 不遵循该布局——新代码跟随所在域的既有形态。
 - 项目同时存在 `crud` 和 `curd` 拼写；不要为统一命名制造无关重构。
-- 新 router 注册到 `api_sqlbot/apps/api.py`。
-- 应用组装、中间件、MCP 和 MCP 图片静态挂载属于 `api_sqlbot/main.py`；`init_fastapi_app` 在此触发 xpack 初始化，前端 dist 静态挂载与 `/xpack_static` 提取由 xpack 包内完成（见 `docs/agents/xpack.md`）。
+- 新 router 注册到 `api/apps/api.py`。
+- 应用组装、中间件、MCP 和 MCP 图片静态挂载属于 `api/main.py`；`init_fastapi_app` 在此触发 xpack 初始化，前端 dist 静态挂载与 `/xpack_static` 提取由 xpack 包内完成（见 `docs/agents/xpack.md`）。
 - SQLModel 结构变更必须配套 Alembic 迁移；细节见 `docs/agents/migrations.md`。
-- 用户可见后端消息使用 `api_sqlbot/locales/`，不要硬编码新文案。
+- 用户可见后端消息使用 `api/locales/`，不要硬编码新文案。
 
 ## API 黄金路径
 
-新 endpoint 参考 `terminology`、`data_training` 域和 `datasource` 域内的 `recommended_problem` 模块（`api_sqlbot/apps/datasource/api/recommended_problem.py`）的分层：
+新 endpoint 参考 `terminology`、`data_training` 域和 `datasource` 域内的 `recommended_problem` 模块（`api/apps/datasource/api/recommended_problem.py`）的分层：
 
 1. 在 `api/<domain>.py` 定义 router、prefix、tags 和 Swagger summary；
 2. 使用 `SessionDep`、`CurrentUser`、`Trans` 等依赖注入；
@@ -81,10 +80,10 @@ Endpoint 命名沿既有风格：
 
 ## Chat 问题流程
 
-主要入口在 `api_sqlbot/apps/chat/api/chat.py`：
+主要入口在 `api/apps/chat/api/chat.py`：
 
-1. `POST /chat/start` 与 `POST /chat/assistant/start` 在工作空间内创建会话，并可绑定初始数据源或助手上下文。
-2. 普通聊天和 MCP 提问共用 `question_answer_inner`，在解析快速命令前校验会话属于当前工作空间和当前用户。普通问题进入 `stream_sql`；`/regenerate` 进入再生流程。`/analysis` 和 `/predict` 在会话内会直接拒绝（temporary not supported），实际通过 `POST /record/{chat_record_id}/{action_type}` 触发。
+1. POST /chat/start 创建会话并绑定初始数据源。
+2. MES 问数和会话处理共用 `question_answer_inner`，在解析快速命令前校验会话属于当前工作空间和当前用户。普通问题进入 `stream_sql`；`/regenerate` 进入再生流程。`/analysis` 和 `/predict` 在会话内会直接拒绝（temporary not supported），实际通过 `POST /record/{chat_record_id}/{action_type}` 触发。
 3. `stream_sql` 构造 `LLMService`，创建 `ChatRecord`，并启动异步执行。
 4. 问数任务先执行一次问题补全（`LLMService.complete_question`；提示词位于 `templates/template.yaml` 的 `template.sql.complete_question`，通过现有模板加载器读取并缓存），结果在本任务复用，模型失败或输出无效时使用原始问题；不受关键词开关控制，不覆盖原始提问和 SQL 历史。已绑定数据源时，服务随后仅从补全意图提取业务词并按知识作用域扩展同义词，再筛选适用的术语、SQL 示例和自定义提示词，随后组装 SQL 消息；筛选的作用域、命中和组合规则见 `docs/agents/knowledge-enhancement.md`。
 5. 未绑定数据源时，复用本轮补全问题进行数据源向量预筛选与模型选择；实际向量输入先按部署 tokenizer 检查，超限或无法编码则保留原本合法候选。单候选直接选定，动态数据源不增加静态向量预筛选；模型返回的 ID 必须属于本次候选集合才可写入会话。选定后复用同轮补全结果，后续追问沿用会话数据源。

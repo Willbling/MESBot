@@ -77,7 +77,7 @@ fi
 
 ### 构建并启动
 
-在仓库根目录运行以下命令，启动共享后端及两套前端。首次构建完成后，用 `docker compose ps` 查看服务，等待 `api` 显示为 `healthy`。
+在仓库根目录运行以下命令，启动后端 api 和前端 mes-web。首次构建完成后，用 `docker compose ps` 查看服务，等待 `api` 显示为 `healthy`。
 
 ```sh
 docker compose config --quiet
@@ -92,15 +92,13 @@ docker compose ps
 | 服务 | 本机地址 | 端口配置项 |
 | --- | --- | --- |
 | MESBot 问数工作台 | [127.0.0.1:5182](http://127.0.0.1:5182/) | `MESBOT_CLIENT_PORT` |
-| 原版 SQLBot 控制台 | [127.0.0.1:5180](http://127.0.0.1:5180/) | `MESBOT_WEB_PORT` |
 | FastAPI 后端 | `http://127.0.0.1:8100/api/v1` | `MESBOT_API_PORT` |
-| MCP 服务 | `http://127.0.0.1:8101/mcp` | `MESBOT_MCP_PORT` |
 
-默认端口均绑定在部署主机的 `127.0.0.1`。需要调整端口时，在根目录 `.env` 设置对应变量后重新运行 `docker compose up -d`。部署在另一台主机时，可通过 SSH 端口转发访问本机监听的页面。
+5182 沿用局域网监听，请限制访问范围。8100 仅绑定本机。调整端口后运行 `docker compose up -d`。
 
 ## 基础使用
 
-1. **首次登录**　打开原版 SQLBot 控制台。全新数据库的初始账号为 `admin`，初始密码为 `123456`。登录后修改密码。
+1. **首次登录**　打开 [MESBot](http://127.0.0.1:5182/)。全新数据库的初始账号为 `admin`，初始密码为 `123456`。登录后修改密码。
 2. **配置模型**　在「AI 模型配置」添加可用的模型，设置默认模型，并授权给使用它的工作空间。
 3. **配置数据源**　进入「数据源」添加 MES 数据库连接，选中需要查询的表。已有 Excel 表和字段说明时，可通过「从备注 Excel 选表」批量维护。
 4. **导入报表示例**　进入 MESBot 的「知识库 → 报表示例 → 批量导入」，下载模板并填写「生效数据源」「是否启用」。状态填写 `Y` 或 `N`。重复导入时，同一数据源下的相同报表编号会更新原记录。
@@ -111,14 +109,11 @@ docker compose ps
 | 目录 | 职责 |
 | --- | --- |
 | [`web_mesbot/`](web_mesbot/) | MESBot 问数工作台及管理页 |
-| [`api_mesbot/`](api_mesbot/) | MES 问数流程、报表示例和备注工作簿处理 |
-| [`web_sqlbot/`](web_sqlbot/) | 原版 SQLBot 控制台 |
-| [`api_sqlbot/`](api_sqlbot/) | 共享 API、数据权限和数据库迁移 |
+| [后端](api/) | 问数、管理、数据权限和数据库迁移 |
 
-- [MESBot 工作台使用说明](docs/mes-client.md)
-- [开发、构建和验证](docs/mesbot-development.md)
-- [完整文档目录](docs/README.md)
+- [项目说明和操作指南](docs/product/README.md)
+- [开发进度、架构和验证](docs/development/README.md)
 
 ## 许可证
 
-本项目基于 SQLBot 开发，保留原版控制台的标识和版权信息。许可证条款见 [LICENSE](LICENSE)。
+本项目基于 SQLBot 开发，保留上游版权信息。许可证条款见 [LICENSE](LICENSE)。

@@ -3,14 +3,13 @@ services:
   api:
     container_name: ${COMPOSE_PROJECT_NAME}-api
     build:
-      context: .
-      dockerfile: api_mesbot/Dockerfile
+      context: ./api
       args:
         SQLBOT_IMAGE: ${SQLBOT_IMAGE:-dataease/sqlbot@sha256:9f458e4c3236902f1d7a23f5edccdd7e3c6cf54ef645a5ef256f55b1c138e4b2}
+    stop_grace_period: 60s
     restart: unless-stopped
     ports:
       - "127.0.0.1:${MESBOT_API_PORT:-8100}:8000"
-      - "127.0.0.1:${MESBOT_MCP_PORT:-8101}:8001"
     environment:
       POSTGRES_SERVER: localhost
       POSTGRES_PORT: 5432
@@ -18,42 +17,29 @@ services:
       POSTGRES_USER: mesbot
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Initialize .env first}
       SECRET_KEY: ${SECRET_KEY:?Initialize .env first}
-      SERVER_IMAGE_HOST: http://127.0.0.1:${MESBOT_MCP_PORT:-8101}/images/
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
-      - ./api_mesbot:/opt/sqlbot/app/api_mesbot:ro
-      - ./api_sqlbot/main.py:/opt/sqlbot/app/main.py:ro
-      - ./api_sqlbot/apps:/opt/sqlbot/app/apps:ro
-      - ./api_sqlbot/common:/opt/sqlbot/app/common:ro
-      - ./api_sqlbot/alembic:/opt/sqlbot/app/alembic:ro
-      - ./api_sqlbot/alembic.ini:/opt/sqlbot/app/alembic.ini:ro
-      - ./api_sqlbot/templates:/opt/sqlbot/app/templates:ro
-      - ./api_sqlbot/locales:/opt/sqlbot/app/locales:ro
+      - ./api/main.py:/opt/sqlbot/app/main.py:ro
+      - ./api/apps:/opt/sqlbot/app/apps:ro
+      - ./api/common:/opt/sqlbot/app/common:ro
+      - ./api/alembic:/opt/sqlbot/app/alembic:ro
+      - ./api/alembic.ini:/opt/sqlbot/app/alembic.ini:ro
+      - ./api/templates:/opt/sqlbot/app/templates:ro
+      - ./api/locales:/opt/sqlbot/app/locales:ro
       - database:/var/lib/postgresql/data
       - files:/opt/sqlbot/data/file
       - excel:/opt/sqlbot/data/excel
       - images:/opt/sqlbot/images
       - logs:/opt/sqlbot/app/logs
-  web:
-    container_name: ${COMPOSE_PROJECT_NAME}-web
-    build:
-      context: ./web_sqlbot
-      target: ${MESBOT_WEB_TARGET:-source}
-      args:
-        SQLBOT_IMAGE: ${SQLBOT_IMAGE:-dataease/sqlbot@sha256:9f458e4c3236902f1d7a23f5edccdd7e3c6cf54ef645a5ef256f55b1c138e4b2}
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:${MESBOT_WEB_PORT:-5180}:80"
-
   mes-web:
     container_name: ${COMPOSE_PROJECT_NAME}-mes-web
     build:
       context: ./web_mesbot
     depends_on:
-      - api
+      api:
+        condition: service_healthy
     restart: unless-stopped
     ports:
-      # - "127.0.0.1:${MESBOT_CLIENT_PORT:-5182}:80"
       - "0.0.0.0:${MESBOT_CLIENT_PORT:-5182}:80"
 
 volumes:

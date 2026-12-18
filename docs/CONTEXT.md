@@ -1,4 +1,4 @@
-# SQLBot
+# MESBot
 
 SQLBot 让业务用户用自然语言提问，基于已配置的数据源生成并安全执行 SQL，然后返回数据、图表、分析和后续问题建议。
 
@@ -83,7 +83,7 @@ _Avoid_: Row Permission
 _Avoid_: 模型名称（仅显示用，与基础模型无强制关系）
 
 **Default Model / 默认模型**:
-默认模型分为系统默认模型和工作空间默认模型。系统默认模型全局唯一；工作空间默认使用它并允许穿透空间授权，也可显式指定一个已授权模型。工作空间启用指定模型但 ID 留空时，禁止该空间所有问数入口的模型调用。助手选择默认模型时动态跟随空间配置；助手或 MCP 显式指定模型时必须验证空间授权。
+默认模型分为系统默认模型和工作空间默认模型。系统默认模型全局唯一；工作空间默认使用它并允许穿透空间授权，也可显式指定一个已授权模型。工作空间启用指定模型但 ID 留空时，禁止该空间所有问数入口的模型调用。显式指定模型时必须验证空间授权。
 
 **Workspace Model Policy / 工作空间模型策略**:
 仅系统管理员配置，由 `sys_workspace.enable_custom_model` 和 `custom_model` 持久化。失效的指定 ID 保留，调用时报错、不回退；有效的显式指定模型可替代失效的空间默认模型。策略与授权在每次新操作时读取，正在执行的操作沿用启动时选定的模型。
@@ -121,57 +121,3 @@ _Avoid_: Guess question
 **Guess Question / 猜测问题**:
 由模型根据会话上下文推测的后续问题。
 _Avoid_: Recommended problem
-
-### 助手与集成
-
-**Assistant / 助手**:
-把 SQLBot 问数能力暴露给外部系统的集成配置。
-_Avoid_: Chat
-
-**Ordinary Assistant / 普通小助手**:
-标准的小助手集成形态。
-_Avoid_: Advanced assistant、page-embedded assistant
-
-**Advanced Assistant / 高级应用**:
-面向更深集成场景的高级小助手形态。
-_Avoid_: Ordinary assistant、page-embedded assistant
-
-**Page-embedded Assistant / 页面嵌入助手**:
-用于把 SQLBot 页面嵌入目标系统的小助手形态。
-_Avoid_: Ordinary assistant、advanced assistant
-
-**Assistant Domain / 助手目标域名**:
-允许承载小助手或嵌入页面的宿主 origin 精确白名单，仅在握手类接口校验。
-_Avoid_: Business domain、workspace
-
-**Assistant Certificate / 助手凭据**:
-高级应用逐请求透传给宿主数据源 API 的宿主系统凭据。
-_Avoid_: App Secret（验签密钥，不是透传凭据）
-
-**App Secret / 应用密钥**:
-页面嵌入应用与宿主页面共享的密钥，用作宿主自签 JWT 的验签依据。
-_Avoid_: app_id（仅用于反查应用，无认证作用）、Assistant Certificate
-
-**MCP**:
-以独立服务进程暴露问数工具集的集成形态，调用者以真实用户身份接入，数据权限按该用户计算。
-_Avoid_: Ordinary Assistant、Page-embedded Assistant
-
-**Dashboard / 仪表板**:
-由会话图表快照与文本、Tab 组件组成的画布；图表组件是会话记录的配置快照，数据在查看时实时查询。
-_Avoid_: Chat、chat record
-
-### 商业扩展（xpack）
-
-以下词条的实现位于商业扩展包 sqlbot-xpack。
-
-**License / 许可证**（xpack）:
-商业授权凭据，以整体有效或失效门控商业功能，无功能级能力项。
-_Avoid_: 社区版/企业版（代码仅区分许可证有效与否）
-
-**Authentication Source / 认证源**（xpack）:
-用于外部身份登录的 SSO 身份源，支持 CAS、OIDC、LDAP、OAuth2、SAML2。
-_Avoid_: Platform Integration
-
-**Platform Integration / 平台集成**（xpack）:
-企业微信、钉钉、飞书、Larksuite 的组织与用户同步及扫码登录。
-_Avoid_: Authentication Source

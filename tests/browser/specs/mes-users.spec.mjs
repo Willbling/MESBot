@@ -341,3 +341,34 @@ test('工作空间面板开关、失败重试及切换后刷新数据', async ({
   await expect(panel.locator('[aria-current]')).toContainText('空间乙')
   expect(writes).toBe(2)
 })
+
+test('独立工作台完成强制初始改密，旧入口不可访问', async ({ page, request }) => {
+  for (const path of ['/console/', '/assistant.js', '/management.html']) {
+    expect((await request.get(path)).status()).toBe(404)
+  }
+  await page.route('**/xpack_static/license-generator.umd.js*', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: 'window.LicenseGenerator={init:async()=>{},sqlbotEncrypt:s=>"encoded-"+s}',
+  }))
+  await page.route('**/api/v1/login/access-token', route => route.fulfill({
+    json: { code: 0, data: { need_change_pwd: true } },
+  }))
+  await page.route('**/api/v1/login/change-pwd', route => {
+    expect(route.request().postDataJSON()).toEqual({
+      account: 'encoded-fixture', pwd: 'encoded-original', new_pwd: 'encoded-updated',
+    })
+    return route.fulfill({ json: { code: 0, data: { id: 3 } } })
+  })
+  await page.goto('/')
+  await page.fill('#account', 'fixture')
+  await page.fill('#password', 'original')
+  await page.click('#sign-in')
+  await expect(page.locator('#password-title')).toHaveText('请修改初始密码')
+  await page.fill('#current-password', 'original')
+  await page.fill('#new-password', 'updated')
+  await page.fill('#confirm-password', 'updated')
+  await page.click('#save-password')
+  await expect(page.locator('#password-message')).toContainText('密码已修改')
+  await page.click('#cancel-password')
+  await expect(page.locator('#password')).toBeFocused()
+})

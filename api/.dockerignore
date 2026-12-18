@@ -1,0 +1,11 @@
+*
+!apps/
+!common/
+!alembic/
+!templates/
+!locales/
+!main.py
+!alembic.ini
+!start.sh
+!pyproject.toml
+**/__pycache__

@@ -100,8 +100,6 @@ function frameAppearance() {
     doc.head.append(style)
   }
   style.textContent =
-    '.system-layout > .left-side {display:none!important} ' +
-    '.system-layout > .right-main {width:100%!important;flex:1;min-width:0;padding-left:8px} ' +
     'html {zoom:' +
     Number($('font').value) / 16 +
     '}' +
@@ -157,10 +155,9 @@ export function showPage(page, { reloadFrame = false } = {}) {
     const previous = $('admin-frame')
     const frame = reloadFrame ? previous.cloneNode(false) : previous
     frame.title = title
-    const entry = page === 'reports' ? '/console/?view=report-examples' : '/console/'
-    frame.src = entry + '#/' + path
+    frame.src = '/management' + '#/' + path
     if (reloadFrame) {
-      // A fresh document also resets the console's cached permissions and data.
+      // A fresh document also resets the view's cached permissions and data.
       frame.onload = frameAppearance
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(Error('管理页面加载超时')), 30000)

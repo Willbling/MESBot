@@ -164,12 +164,13 @@ $('credentials').onsubmit = async (e) => {
       method: 'POST',
       body: credentials,
     })
-    if (!result.access_token)
-      throw Error(
-        result.need_change_pwd
-          ? '请先在原版控制台修改初始密码，然后重新登录。'
-          : '登录失败。',
-      )
+    if (result.need_change_pwd) {
+      $('password').value = ''
+      $('password-title').textContent = '请修改初始密码'
+      $('password-dialog').showModal()
+      return
+    }
+    if (!result.access_token) throw Error('登录失败。')
     token = result.access_token
     sessionStorage.setItem(storageKey, token)
     $('password').value = ''
@@ -202,12 +203,14 @@ function initPasswordDialog() {
     fields.hidden = save.hidden = false
     cancel.textContent = '取消'
     message.textContent = ''
+    $('password-title').textContent = '修改密码'
     if (token) $('settings-toggle').focus()
+    else $('password').focus()
   }
   form.oninput = () => { message.textContent = '' }
   form.onsubmit = async event => {
     event.preventDefault()
-    if (save.disabled || save.hidden || $('change-password').hidden) return
+    if (save.disabled || save.hidden || (token && $('change-password').hidden)) return
     message.className = 'error'
     const length = Array.from(next.value).length
     if (length < 6 || length > 20) {
@@ -225,7 +228,16 @@ function initPasswordDialog() {
     save.textContent = '保存中…'
     message.textContent = ''
     try {
-      await request('/user/pwd', post({pwd: current.value, new_pwd: next.value}, {method:'PUT'}))
+      if (token) {
+        await request('/user/pwd', post({pwd: current.value, new_pwd: next.value}, {method:'PUT'}))
+      } else {
+        const encrypt = (value) => window.LicenseGenerator.sqlbotEncrypt(value)
+        await request('/login/change-pwd', post({
+          account: encrypt($('account').value),
+          pwd: encrypt(current.value),
+          new_pwd: encrypt(next.value),
+        }))
+      }
       form.reset()
       fields.hidden = save.hidden = true
       message.className = ''
@@ -576,7 +588,7 @@ function welcome() {
   status(
     sources.length
       ? ''
-      : '当前工作空间暂无可用数据源，请在原版控制台配置或联系管理员。',
+      : '当前工作空间暂无可用数据源，请在数据源页面配置或联系管理员。',
   )
   renderHistory()
 }

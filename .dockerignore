@@ -1,11 +1,15 @@
 # Python
-api_sqlbot/__pycache__
-api_sqlbot/app.egg-info
-api_sqlbot/*.pyc
-api_sqlbot/.mypy_cache
-api_sqlbot/.coverage
-api_sqlbot/htmlcov
-api_sqlbot/.venv
-api_sqlbot/.gitignore
-api_sqlbot/scripts
-api_sqlbot/.DS_Store
+api/__pycache__
+api/app.egg-info
+api/*.pyc
+api/.mypy_cache
+api/.coverage
+api/htmlcov
+api/.venv
+api/.gitignore
+api/scripts
+api/.DS_Store
+.env
+docker-compose.override.yaml
+logs/
+**/node_modules

@@ -1,14 +1,16 @@
 # 前端 Agent 说明
 
+主工作台使用原生 JavaScript，入口在 web_mesbot/index.html。下文针对工作台加载的管理组件。
+
 ## 技术与运行
 
 - 技术栈：Vue 3、TypeScript strict mode、Vite、Pinia、Vue Router、Element Plus / `element-plus-secondary`、Less。
-- 路径别名 `@/` 指向 `web_sqlbot/src/`。
+- 路径别名 `@/` 指向 `web_mesbot/management/src/`。
 - 构建目标是 Chrome 81，并启用 Vite legacy 插件；不要只按最新浏览器能力选择 API。
 - 常用命令：
 
 ```bash
-cd web_sqlbot
+cd web_mesbot/management
 npm run dev
 npm run build
 ```
@@ -23,7 +25,7 @@ npm run build
 | 仅单个业务域使用的类型和模型 | 跟随对应 `src/api/<domain>.ts` |
 | 跨页面/跨模块共享实体与配置 | `src/entity/` |
 | Pinia 状态 | `src/stores/<domain>.ts` |
-| 路由 | `src/router/index.ts`、`dynamic.ts`、`watch.ts` |
+| 路由 | `src/router/index.ts`、`watch.ts` |
 | 页面级视图 | `src/views/<domain>/` |
 | 业务域私有子组件 | 对应 `src/views/<domain>/` 子目录 |
 | 跨业务复用组件 | `src/components/<component>/` |
@@ -37,7 +39,7 @@ npm run build
 - 不要在视图组件中直接使用 axios；统一通过 `@/utils/request.ts` 的 `request` 实例。
 - 新接口放入对应 `src/api/<domain>.ts`，导出类似 `xxxApi` 的对象，并复用既有命名风格。
 - 普通请求使用 `request.get/post/put/delete/patch`；SSE 使用 `request.fetchStream` 并传入 `AbortController`。
-- 不要手工添加认证 token、助手 token、证书、语言或 xpack 静态资源头。普通请求的头由 request interceptor 统一处理；SSE 走 `request.fetchStream`（原生 fetch，不经过 axios interceptor），头部在 `fetchStream` 内单独拼装；已选择账号或宿主语言时显式发送 `Accept-Language`，否则保留浏览器的语言偏好列表。新增请求头时两条路径都要核对。
+- 不要手工添加认证 token、语言或 xpack 静态资源头。普通请求的头由 request interceptor 统一处理；SSE 走 `request.fetchStream`（原生 fetch，不经过 axios interceptor），头部在 `fetchStream` 内单独拼装；已选择账号或宿主语言时显式发送 `Accept-Language`，否则保留浏览器的语言偏好列表。新增请求头时两条路径都要核对。
 - 下载类 blob 请求沿用：
 
 ```ts
@@ -62,18 +64,13 @@ request.get('/path', {
 - 新 store 放 `src/stores/<domain>.ts`，使用 Pinia options API 风格：`state`、`getters`、`actions`。
 - 为 state 定义 interface；getter 命名沿用 `getXxx`，action 命名表达业务行为。
 - 需要在 setup 外使用的 store，参考现有模块通过 `stores/index.ts` 的 `store` 实例导出包装函数。
-- 用户、语言、工作空间、助手上下文等状态已有 store；不要在组件里复制派生状态或直接改缓存键。
+- 用户、语言、工作空间等状态已有 store；不要在组件里复制派生状态或直接改缓存键。
 
 ## 路由与权限
 
-- 静态路由主要在 `src/router/index.ts`；由许可证或管理员能力控制的动态路由在 `dynamic.ts` 与 xpack 的 `LicenseGenerator.generateRouters` 中处理。
-- 修改 `watch.ts` 时必须核对：
-  - 普通登录和管理员登录白名单；
-  - `/assistant`、`/embeddedPage`、`/embeddedCommon`、`/401` 助手白名单；
-  - `userStore.isAdmin` 与 `isSpaceAdmin` 的路由差异；
-  - xpack 静态脚本加载失败路径：`LicenseGenerator` 是无类型声明的 window 全局，登录/改密加密（`sqlbotEncrypt`）和动态路由注册都硬依赖它，脚本加载失败只提示并中断导航，没有降级。
-- 新路由必须配置名称、标题 i18n 和正确父布局；不要绕过已有访问控制。
-- 菜单路由的翻译键存入 `meta.titleKey`，由布局的 `useMenuTitle` 在渲染时翻译；不要在路由模块初始化时调用 `t()` 固定标题。扩展路由提供的 `meta.title` 作为直接显示的标题兼容保留。
+- management 只注册主导航使用的视图。router/watch.ts 按账号及工作空间角色授权，后端独立校验权限。
+- 校验普通用户、空间管理员、测试用户和系统管理员的入口。核对令牌过期、切换工作空间及加密脚本加载失败。
+- 与主工作台通信时校验来源、窗口和消息内容。
 
 ## 视图、组件与样式
 
@@ -81,7 +78,7 @@ request.get('/path', {
 - Element Plus / `element-plus-secondary` 组件由插件自动导入；除非相邻代码已有显式导入，否则不要添加不必要的组件导入。
 - 样式优先使用 scoped Less，并复用邻近页面的布局类、间距类和 `flex-gap-fallback` 模式。
 - 只在有全局设计理由时修改 `src/style.less` 或跨页面公共样式；不要用行内样式解决可复用布局问题。
-- 图表逻辑优先复用 `src/views/chat/component/` 和 dashboard 现有封装，不要直接散落 G2/S2 配置。
+- 工作台图表使用 web_mesbot/plots.js 和管理包中的 G2 图表组件。
 
 ## 国际化与安全
 
@@ -94,20 +91,19 @@ request.get('/path', {
 - 新增语言时按 `docs/agents/i18n.md` 的完整链路检查，不要只添加 JSON 或漏掉文档更新。
 - 不要在组件中硬编码新文案；枚举和 supplier 配置可保留 i18n key。
 - 渲染模型输出或第三方内容时走既有 markdown/XSS 工具与安全指令；不要新增未净化的 `v-html`。
-- 不要削弱助手 postMessage 证书流程、请求头、token 存储和嵌入白名单逻辑。
 
 ## 验证
 
 ```bash
-cd web_sqlbot
+cd web_mesbot/management
 npm run build
 ```
 
 只检查改动文件时可运行：
 
 ```bash
-cd web_sqlbot
+cd web_mesbot/management
 npx eslint <changed-file...> --fix
 ```
 
-不要默认执行 `npm run lint`，它会修复整个前端，容易产生无关变更。当前没有独立前端单测框架；跨前端结构或安全约定由 `api_sqlbot/tests/` 中的守卫测试保护，必要时新增或更新对应守卫。
+不要默认执行 `npm run lint`，它会修复整个前端，容易产生无关变更。当前没有独立前端单测框架；跨前端结构或安全约定由 `api/tests/` 中的守卫测试保护，必要时新增或更新对应守卫。

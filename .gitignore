@@ -196,8 +196,8 @@ sqlbot-xpack
 AGENTS.local.env
 
 # 本机环境配置与运行日志
-web_sqlbot/.npmrc
-api_sqlbot/logs/
+web_mesbot/management/.npmrc
+api/logs/
 /logs/
 
 # Codex MCP 本地凭据、浏览器会话和输出

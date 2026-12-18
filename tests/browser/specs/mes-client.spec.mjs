@@ -89,14 +89,14 @@ test('管理页左侧导航底部保留设置入口且不显示 Logo', async ({p
     const data = path === '/api/v1/user/info' ? {account:'admin',id:'1',isAdmin:true} : []
     return route.fulfill({json:{code:0,data}})
   })
-  await page.route('**/console/', route => route.fulfill({contentType:'text/html', body:'<!doctype html>'}))
+  await page.route('**/management', route => route.fulfill({contentType:'text/html', body:'<!doctype html>'}))
   await page.goto('/')
   const rail = page.getByRole('navigation', {name:'工作台导航'})
   const settings = rail.getByRole('button', {name:'设置'})
   for (const [label, path] of [['数据源', 'ds/index'], ['AI 模型配置', 'system/model']]) {
     await rail.getByRole('button', {name:label}).click()
     await expect(page.locator('#admin-frame')).toBeVisible()
-    await expect(page.locator('#admin-frame')).toHaveAttribute('src', `/console/#/${path}`)
+    await expect(page.locator('#admin-frame')).toHaveAttribute('src', `/management#/${path}`)
     await expect(settings).toBeVisible()
     await expect(rail.getByRole('img', {name:'SQLBot'})).toHaveCount(0)
     await settings.click()
@@ -584,7 +584,7 @@ test('知识库切换三个管理页，参数配置使用独立入口', async ({
       path === '/user/ws' ? spaces : []
     return route.fulfill({json:{code:0,data}})
   })
-  await page.route(url => url.pathname === '/console/', route => route.fulfill({
+  await page.route(url => url.pathname === '/management', route => route.fulfill({
     contentType:'text/html',body:'<!doctype html><p>workspace-' + oid + '</p>'
   }))
   await page.goto('/')
@@ -604,7 +604,7 @@ test('知识库切换三个管理页，参数配置使用独立入口', async ({
     await expect(page.frameLocator('#admin-frame').locator('p')).toHaveText('workspace-' + next.id)
   }
   await page.locator('#ds-tab').click()
-  await switchSpace('/console/#/ds/index')
+  await switchSpace('/management#/ds/index')
   const knowledge = page.getByRole('button',{name:'知识库',exact:true})
   await knowledge.click()
   await expect(knowledge).toHaveAttribute('aria-pressed','true')
@@ -615,7 +615,7 @@ test('知识库切换三个管理页，参数配置使用独立入口', async ({
     await button.click()
     await expect(button).toHaveAttribute('aria-pressed','true')
     await expect(button).toHaveAttribute('data-tip',label)
-    const entry = path === 'reports' ? '/console/?view=report-examples' : '/console/'
+    const entry = '/management'
     await switchSpace(entry+'#/set/'+path)
   }
   const parameters = page.getByRole('button',{name:'参数配置',exact:true})
@@ -624,7 +624,7 @@ test('知识库切换三个管理页，参数配置使用独立入口', async ({
   await expect(knowledge).toHaveAttribute('aria-pressed','false')
   await expect(nav).toBeHidden()
   await expect(toggle).toBeHidden()
-  await expect(page.locator('#admin-frame')).toHaveAttribute('src','/console/#/system/setting/parameter')
+  await expect(page.locator('#admin-frame')).toHaveAttribute('src','/management#/system/setting/parameter')
 })
 test('知识库搜索框紧邻标题，工具栏避开顶部空间切换器', async ({page}) => {
   await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))

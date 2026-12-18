@@ -6,7 +6,7 @@
 ## 配置与启用
 
 [Codex 官方 MCP 文档](https://developers.openai.com/codex/mcp)支持受信任项目使用 `.codex/config.toml`。
-TAPD、DBHub 保持启用；Playwright MCP 默认禁用。浏览器复现使用 Playwright CLI，回归使用 Playwright Test，配置和命令见 [`docs/browser-testing.md`](browser-testing.md)。首次使用前需完成本地配置；暂不使用的服务应设为 `enabled = false`，避免缺少配置时启动失败。
+TAPD、DBHub 保持启用；Playwright MCP 默认禁用。浏览器复现使用 Playwright CLI，回归使用 Playwright Test，配置和命令见 [`docs/development/operations.md`](development/operations.md)。首次使用前需完成本地配置；暂不使用的服务应设为 `enabled = false`，避免缺少配置时启动失败。
 
 1. 在本机安装需要的 MCP 服务，记录其入口文件位置；启动器不会自动安装依赖。
 2. 将相应目录的 `.env.example` 复制为同目录 `.env.local`，填写自己的入口、解释器和项目配置。
@@ -70,7 +70,7 @@ chmod 600 .codex/tapd_official_mcp/.env.local
 从仓库根运行：
 
 ```bash
-python3 -B api_sqlbot/tests/test_codex_mcp_runtime.py
+python3 -B api/tests/test_codex_mcp_runtime.py
 ```
 
 离线测试覆盖配置校验、解释器选择和启动参数/环境变量传递，不连接外部服务。
