@@ -74,7 +74,7 @@ export const watchRouter = (router: Router) => {
 const accessCrossPermission = (to: any) => {
   if (!to?.path) return false
   if (userStore.reviewer) {
-    return !['/ds/index', '/system/model', '/system/user', '/system/setting/parameter',
+    return !['/ds/index', '/system/model', '/system/user', '/system/workspace', '/system/setting/parameter', '/set/member',
       '/set/reports', '/set/professional', '/set/training', '/chat'].includes(to.path)
   }
   return (

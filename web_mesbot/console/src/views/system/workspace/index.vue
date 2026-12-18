@@ -96,7 +96,7 @@ const init = () => {
     tableList.value = res
     if (currentTable.value.id) {
       tableList.value.forEach((ele: any) => {
-        if (ele.id === currentTable.value.id) {
+        if (String(ele.id) === String(currentTable.value.id)) {
           currentTable.value.name = ele.name
           clickTable(ele)
         }
@@ -319,7 +319,7 @@ const handleCurrentChange = (val: number) => {
           :content="$t('workspace.add_workspace')"
           placement="top"
         >
-          <el-icon size="18" @click="addWorkspace">
+          <el-icon size="18" data-mes-write @click="addWorkspace">
             <icon_add_outlined></icon_add_outlined>
           </el-icon>
         </el-tooltip>
@@ -353,6 +353,7 @@ const handleCurrentChange = (val: number) => {
             <span class="name">{{ ele.name }}</span>
 
             <el-popover
+              v-if="!userStore.reviewer"
               trigger="click"
               :teleported="false"
               popper-class="popover-card_workspack"
@@ -413,7 +414,7 @@ const handleCurrentChange = (val: number) => {
             {{ t('workspace_model.title') }}
           </el-button>
           <div class="member-actions">
-            <el-button type="primary" @click="handleAddMember">
+            <el-button type="primary" data-mes-write @click="handleAddMember">
               <template #icon>
                 <icon_add_outlined></icon_add_outlined>
               </template>
@@ -446,7 +447,7 @@ const handleCurrentChange = (val: number) => {
             style="width: 100%"
             @selection-change="handleSelectionChange"
           >
-            <el-table-column type="selection" width="55" />
+            <el-table-column v-if="!userStore.reviewer" type="selection" width="55" />
             <el-table-column prop="name" :label="$t('user.name')" width="160" />
             <el-table-column prop="account" :label="$t('user.account')" width="160" />
             <el-table-column prop="status" :label="$t('user.user_status')">
@@ -471,7 +472,7 @@ const handleCurrentChange = (val: number) => {
               width="120"
             >
               <template #default="scope">
-                <el-popover popper-class="system-workspace_user" placement="bottom">
+                <el-popover :disabled="userStore.reviewer" popper-class="system-workspace_user" placement="bottom">
                   <template #reference>
                     <div style="display: flex; align-items: center; justify-content: space-between">
                       <span>{{
@@ -491,7 +492,7 @@ const handleCurrentChange = (val: number) => {
                         :key="ele.name"
                         class="popover-item"
                         :class="ele.name === scope.row.user_source && 'isActive'"
-                        @click="handleUserTypeChange(ele.value, scope.row)"
+                        data-mes-write @click="handleUserTypeChange(ele.value, scope.row)"
                       >
                         <div class="model-name">{{ ele.name }}</div>
                         <el-icon size="16" class="done">
@@ -512,7 +513,7 @@ const handleCurrentChange = (val: number) => {
                     :content="$t('workspace.remove')"
                     placement="top"
                   >
-                    <el-icon class="action-btn" size="16" @click="deleteHandler(scope.row)">
+                    <el-icon class="action-btn" size="16" data-mes-write @click="deleteHandler(scope.row)">
                       <assigned></assigned>
                     </el-icon>
                   </el-tooltip>
@@ -556,7 +557,7 @@ const handleCurrentChange = (val: number) => {
           {{ $t('datasource.select_all') }}
         </el-checkbox>
 
-        <button class="danger-button" @click="deleteBatchUser">{{ $t('workspace.remove') }}</button>
+        <button class="danger-button" data-mes-write @click="deleteBatchUser">{{ $t('workspace.remove') }}</button>
 
         <span class="selected">{{
           $t('user.selected_2_items', { msg: multipleSelectionAll.length })

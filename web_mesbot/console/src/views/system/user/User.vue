@@ -586,7 +586,7 @@ const { copy } = useClipboard({ legacy: true })
 const { t } = useI18n()
 const userStore = useUserStore()
 const roles = {
-  member: t('workspace.ordinary_member'),
+  member: t('user.mes_member'),
   reviewer: t('user.mes_reviewer'),
   admin: t('workspace.administrator'),
 }

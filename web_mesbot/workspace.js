@@ -71,8 +71,11 @@ export function fillPicker(id, items, defaultText, defaultItem) {
 function managementAccess(user = {}) {
   const admin = user.isAdmin === true || String(user.id) === '1'
   const review = user.mes_role === 'reviewer' || user.mes_reviewer === true
+  for (const page of ['ds', 'knowledge', 'members']) {
+    $(page + '-tab').hidden = !admin && !review && !(Number(user.weight) > 0)
+  }
   $('change-password').hidden = review || Boolean(user.origin)
-  for (const page of ['ds', 'knowledge', 'model', 'parameters', 'users']) {
+  for (const page of ['model', 'parameters', 'users', 'spaces-admin']) {
     $(page + '-tab').hidden = !admin && !review
   }
 }
@@ -121,7 +124,8 @@ export function setChatSidebar(open, {remember = true, focus = true} = {}) {
   if (remember) localStorage.setItem(prefs('side'), String(open))
   if (focus) $(open ? 'collapse' : 'expand').focus()
 }
-export function showPage(page) {
+const spacePages = ['chat', 'ds', 'reports', 'terms', 'examples', 'members']
+export function showPage(page, { reloadFrame = false } = {}) {
   const tab = ['reports','terms','examples'].includes(page) ? 'knowledge' : page
   if ($(tab + '-tab').hidden) page = 'chat'
   const chat = page === 'chat'
@@ -133,22 +137,42 @@ export function showPage(page) {
   $('knowledge-tab').setAttribute('aria-pressed', String(knowledge))
   for (const el of $('knowledge-nav').querySelectorAll('button')) el.setAttribute('aria-pressed', String(el.dataset.page === page))
   $('workspace').classList.toggle('managing', !chat)
+  $('space-toggle').hidden = !spacePages.includes(page)
+  $('space-toggle').dataset.page = page
   $('management').hidden = chat
   document.querySelector('.desk').hidden = !chat
   for (const [id, key] of [
     ['chat-tab', 'chat'],
     ['ds-tab', 'ds'],
+    ['members-tab', 'members'],
     ['model-tab', 'model'],
     ['parameters-tab', 'parameters'],
     ['users-tab', 'users'],
+    ['spaces-admin-tab', 'spaces-admin'],
   ])
     $(id).setAttribute('aria-pressed', String(key === page))
   if (!chat) {
-    const routes = {users:['system/user','用户管理'],ds:['ds/index','数据源管理'],model:['system/model','AI 模型配置'],reports:['set/reports','报表示例'],terms:['set/professional','术语配置'],examples:['set/training','SQL 示例库'],parameters:['system/setting/parameter','参数配置']}
+    const routes = {members:['set/member','成员管理'],'spaces-admin':['system/workspace','工作空间管理'],users:['system/user','用户管理'],ds:['ds/index','数据源管理'],model:['system/model','AI 模型配置'],reports:['set/reports','报表示例'],terms:['set/professional','术语配置'],examples:['set/training','SQL 示例库'],parameters:['system/setting/parameter','参数配置']}
     const [path,title] = routes[page]
-    $('admin-frame').title = title
+    const previous = $('admin-frame')
+    const frame = reloadFrame ? previous.cloneNode(false) : previous
+    frame.title = title
     const entry = page === 'reports' ? '/console/?view=report-examples' : '/console/'
-    $('admin-frame').src = entry + '#/' + path
+    frame.src = entry + '#/' + path
+    if (reloadFrame) {
+      // A fresh document also resets the console's cached permissions and data.
+      frame.onload = frameAppearance
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(Error('管理页面加载超时')), 30000)
+        frame.addEventListener('load', () => {
+          clearTimeout(timer)
+          resolve()
+        }, { once: true })
+        previous.replaceWith(frame)
+      })
+    }
+  } else if (reloadFrame) {
+    $('admin-frame').removeAttribute('src')
   } else if (wasManaging) {
     document.dispatchEvent(new Event('mesbot:chat-open'))
   }
@@ -184,6 +208,8 @@ export function initLayout() {
   $('expand').onclick = () => setChatSidebar(true)
   $('collapse').onclick = () => setChatSidebar(false)
   $('knowledge-tab').onclick = () => showPage($('knowledge-nav').hidden ? 'reports' : 'chat')
+  $('spaces-admin-tab').onclick = () => showPage('spaces-admin')
+  $('members-tab').onclick = () => showPage('members')
   $('users-tab').onclick = () => showPage('users')
   $('parameters-tab').onclick = () => showPage('parameters')
   for (const el of $('knowledge-nav').querySelectorAll('button')) el.onclick = () => showPage(el.dataset.page)

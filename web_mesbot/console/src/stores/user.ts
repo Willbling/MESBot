@@ -81,7 +81,7 @@ export const UserStore = defineStore('user', {
       return this.origin
     },
     isSpaceAdmin(): boolean {
-      return this.isAdmin
+      return this.isAdmin || (!this.reviewer && this.weight > 0)
     },
     getPlatformInfo(): any | null {
       return this.platformInfo

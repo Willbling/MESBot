@@ -8,6 +8,7 @@ from common.core.config import settings
 READS = {
     "GET": re.compile(
         r"/(?:user/pager/\d+/\d+|system/aimodel(?:/\d+)?|system/parameter"
+        r"|system/workspace(?:/uws/pager/\d+/\d+|/\d+/model)?"
         r"|system/(?:terminology|data-training)/page/\d+/\d+"
         r"|mes/reports(?:/tables|/page/\d+/\d+|/\d+)?|mes/datasource/\d+/structureStatus)"
     ),

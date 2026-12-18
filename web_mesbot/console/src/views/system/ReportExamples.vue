@@ -401,11 +401,11 @@ const onRowFormClose = () => {
 <template>
   <div v-loading="searchLoading" class="training report-examples">
     <div class="tool-left">
-      <span class="page-title">{{ $t('mes_reports.title') }}</span>
-      <div class="tool-row flex-gap-fallback">
+      <div class="knowledge-heading">
+        <span class="page-title">{{ $t('mes_reports.title') }}</span>
         <el-input
           v-model="keywords"
-          style="width: 240px"
+          style="width: clamp(145px, calc(50vw - 305px), 240px)"
           :placeholder="$t('mes_reports.search')"
           clearable
           @keydown.enter.exact.prevent="searchFromInput"
@@ -417,13 +417,8 @@ const onRowFormClose = () => {
             </el-icon>
           </template>
         </el-input>
-        <el-button
-          secondary :icon="Refresh" :loading="checkingFiltered"
-          :disabled="searchLoading || !!checkingReport || !pageInfo.total"
-          data-mes-write @click="checkFilteredDependencies"
-        >
-          {{ t('mes_reports.check_filtered') }}
-        </el-button>
+      </div>
+      <div class="tool-row flex-gap-fallback">
         <el-button secondary data-mes-write @click="exportExcel">
           <template #icon>
             <icon_export_outlined />
@@ -509,12 +504,23 @@ const onRowFormClose = () => {
             :label="t('schema_health.dependency')" width="164"
           >
             <template #header>
-              <ReportColumnFilter
-                :model-value="healthFilter" :label="t('schema_health.dependency')"
-                :filter-label="t('mes_reports.filter_dependency')" :all-label="t('schema_health.all_dependencies')"
-                :options="healthOptions"
-                @update:model-value="value => { healthFilter = value; applyColumnFilter() }"
-              />
+              <div class="report-health-actions">
+                <el-tooltip :content="t('mes_reports.check_filtered')" placement="top">
+                  <button
+                    type="button" class="action-btn health-refresh"
+                    :aria-label="t('mes_reports.check_filtered')"
+                    :aria-busy="checkingFiltered"
+                    :disabled="checkingFiltered || searchLoading || !!checkingReport || !pageInfo.total"
+                    data-mes-write @click.stop="checkFilteredDependencies"
+                  ><el-icon size="16" :class="{ 'is-loading': checkingFiltered }"><Refresh /></el-icon></button>
+                </el-tooltip>
+                <ReportColumnFilter
+                  :model-value="healthFilter" :label="t('schema_health.dependency')"
+                  :filter-label="t('mes_reports.filter_dependency')" :all-label="t('schema_health.all_dependencies')"
+                  :options="healthOptions"
+                  @update:model-value="value => { healthFilter = value; applyColumnFilter() }"
+                />
+              </div>
             </template>
             <template #default="{ row }">
               <div class="report-health-actions" @click.stop>
@@ -809,6 +815,13 @@ const onRowFormClose = () => {
 
   :deep(.ed-table__cell) {
     cursor: pointer;
+  }
+
+  .knowledge-heading {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    white-space: nowrap;
   }
 
   .tool-left {

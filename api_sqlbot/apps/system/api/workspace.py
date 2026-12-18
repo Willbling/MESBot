@@ -94,9 +94,8 @@ async def pager(
     keyword: Optional[str] = Query(None, description="搜索关键字(可选)"),
     oid: Optional[int] = Query(None, description="空间ID(仅admin用户生效)"),
 ):
-    if not current_user.isAdmin and current_user.weight == 0:
-        raise Exception(trans('i18n_permission.no_permission', url = '', msg = ''))
-    if current_user.isAdmin:
+    # The permission decorator grants reviewers this read only, never member writes.
+    if current_user.isAdmin or current_user.mes_reviewer:
         workspace_id = oid if oid else current_user.oid
     else:
         workspace_id = current_user.oid
@@ -180,6 +179,8 @@ async def delete(session: SessionDep, current_user: CurrentUser, trans: Trans, d
     db_model_list: list[UserWsModel] = session.exec(select(UserWsModel).where(UserWsModel.uid.in_(dto.uid_list), UserWsModel.oid == oid)).all()
     if not db_model_list:
         raise HTTPException(f"UserWsModel not found")
+    if not current_user.isAdmin and any(row.weight > 0 for row in db_model_list):
+        raise HTTPException(403, trans('i18n_permission.only_admin'))
     for db_model in db_model_list:
         session.delete(db_model)
     

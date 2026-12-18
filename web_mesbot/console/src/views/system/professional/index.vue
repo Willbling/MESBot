@@ -448,11 +448,11 @@ const changeStatus = (id: any, val: any) => {
 <template>
   <div v-loading="searchLoading" class="professional">
     <div class="tool-left">
-      <span class="page-title">{{ $t('professional.professional_terminology') }}</span>
-      <div class="tool-row flex-gap-fallback">
+      <div class="knowledge-heading">
+        <span class="page-title">{{ $t('professional.professional_terminology') }}</span>
         <el-input
           v-model="keywords"
-          style="width: 240px; margin-right: 12px"
+          style="width: clamp(145px, calc(50vw - 305px), 240px)"
           :placeholder="$t('professional.search_term')"
           clearable
           @keydown.enter.exact.prevent="search"
@@ -463,6 +463,8 @@ const changeStatus = (id: any, val: any) => {
             </el-icon>
           </template>
         </el-input>
+      </div>
+      <div class="tool-row flex-gap-fallback">
         <el-button secondary data-mes-write @click="exportExcel">
           <template #icon>
             <icon_export_outlined />
@@ -835,8 +837,17 @@ const changeStatus = (id: any, val: any) => {
     cursor: pointer;
   }
 
+  .knowledge-heading {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    white-space: nowrap;
+  }
+
   .tool-left {
     display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
     align-items: center;
     justify-content: space-between;
     margin-bottom: 16px;
@@ -847,6 +858,7 @@ const changeStatus = (id: any, val: any) => {
       line-height: 28px;
     }
     .tool-row {
+      flex-wrap: wrap;
       display: flex;
       align-items: center;
       flex-direction: row;

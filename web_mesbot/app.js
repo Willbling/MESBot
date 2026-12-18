@@ -11,6 +11,9 @@ const base = '/api/v1'
 const storageKey = 'mesbot.session'
 let token = sessionStorage.getItem(storageKey)
 let activeRole = null
+let spaceAdmin = false
+let activeSpace
+let spaceLoad = 0
 let checkingRole = false
 let current = null
 let history = []
@@ -67,6 +70,7 @@ function status(message = '') {
   $('notice').textContent = message
 }
 function logout() {
+  $('space-loading').close()
   feedback.close(true)
   $('chat-search').close()
   $('chat-delete').close()
@@ -76,6 +80,9 @@ function logout() {
   sessionStorage.removeItem('mesbot.models')
   token = null
   activeRole = null
+  activeSpace = undefined
+  $('space-name').textContent = '工作空间'
+  $('spaces').hidePopover()
   resetView()
   current = null
   history = []
@@ -248,7 +255,7 @@ $('question').addEventListener('input', updateSendButton)
 
 function lock(value) {
   busy = value
-  for (const id of ['new', 'new-compact', 'reload', 'logout', 'model'])
+  for (const id of ['new', 'new-compact', 'reload', 'space-toggle', 'logout', 'model'])
     $(id).disabled = value
   updateSendButton()
   $('datasource').disabled = value || Boolean(current)
@@ -610,22 +617,36 @@ async function refreshChoices() {
   }
   if (models.some(model => String(model.id) === modelChoice)) $('model').value = modelChoice
 }
-async function refresh() {
+async function refresh(switchedSpace) {
   const [chats, user] = await Promise.all([
     request('/chat/list'),
     request('/user/info'),
     refreshChoices(),
   ])
+  if (switchedSpace && String(user.oid) !== String(switchedSpace.id)) throw Error('空间切换尚未生效')
   history = chats
+  activeSpace = String(user.oid)
   loadPins(user)
   activeRole = user.mes_role
+  spaceAdmin = Number(user.weight) > 0
+  if (switchedSpace) $('space-name').textContent = switchedSpace.name
+  else if (user.oid != null) void loadSpaceName()
   profile(user)
   if (current && chats.some(chat => String(chat.id) === String(current.id))) await selectChat(current.id)
   else welcome()
 }
 window.addEventListener('message', (event) => {
   if (event.origin !== location.origin || event.source !== $('admin-frame').contentWindow ||
-      event.data?.type !== 'mes:ask' || !token || busy) return
+      !token || !event.data) return
+  if (event.data.type === 'mes:workspace-model-saved') {
+    if (String(event.data.workspaceId) !== activeSpace) return
+    // Returning to chat reloads the effective default from the server.
+    $('model').value = ''
+    rememberModel()
+    if ($('management').hidden) void guarded(refreshChoices)
+    return
+  }
+  if (event.data.type !== 'mes:ask' || busy) return
   const id = String(event.data.id)
   if (!sources.some(source => String(source.id) === id)) return
   showPage('chat')
@@ -636,13 +657,130 @@ window.addEventListener('message', (event) => {
 document.addEventListener('mesbot:chat-open', () => {
   if (token) void guarded(refreshChoices)
 })
+function availableSpaces() {
+  return activeRole === 'reviewer'
+    ? [{ id: 1, name: '默认工作空间' }]
+    : request('/user/ws')
+}
+function showSpaceName(spaces) {
+  $('space-name').textContent = spaces.find(space => String(space.id) === activeSpace)?.name || '工作空间'
+}
+async function loadSpaceName() {
+  const session = token
+  try {
+    const spaces = await availableSpaces()
+    if (token === session) showSpaceName(spaces)
+  } catch {
+    // Keep the switcher accessible so opening it can retry the request.
+  }
+}
+const spaceLoading = $('space-loading')
+spaceLoading.oncancel = event => event.preventDefault()
+let switchError = ''
+async function switchSpace(space) {
+  if (busy || !feedback.close(false, true)) return
+  const page = $('space-toggle').dataset.page || 'chat'
+  const spinner = spaceLoading.querySelector('.space-spinner')
+  const recovery = $('space-recovery')
+  lock(true)
+  $('spaces').hidePopover()
+  spaceLoading.showModal()
+  const visible = new Promise(resolve => setTimeout(resolve, 300))
+  try {
+    await request('/user/ws/' + encodeURIComponent(space.id), { method: 'PUT' })
+  } catch (error) {
+    spaceLoading.close()
+    lock(false)
+    if (token) {
+      switchError = error.message
+      $('spaces').showPopover()
+    }
+    return
+  }
+
+  // Once the server has switched, never unlock the old workspace on a failed read.
+  sessionStorage.removeItem('mesbot.models')
+  current = null
+  closeHistoryMenu()
+  async function load() {
+    recovery.hidden = true
+    spinner.hidden = false
+    try {
+      await refresh(space)
+      if (!token) return
+      await Promise.all([visible, showPage(page, { reloadFrame: true })])
+      spaceLoading.close()
+      lock(false)
+      $('space-toggle').focus({ preventScroll: true })
+    } catch {
+      if (!token) return lock(false)
+      spinner.hidden = true
+      recovery.hidden = false
+      $('space-retry').onclick = load
+      $('space-retry').focus()
+    }
+  }
+  await load()
+}
+const spaceSearch = $('space-search')
+function filterSpaces() {
+  const query = spaceSearch.value.trim().toLowerCase()
+  const buttons = $('space-list').children
+  if (!buttons.length) return
+  let matches = 0
+  for (const button of buttons) {
+    button.hidden = !button.textContent.toLowerCase().includes(query)
+    if (!button.hidden) matches++
+  }
+  $('space-status').textContent = matches ? '' : '未找到匹配的工作空间'
+}
+spaceSearch.oninput = filterSpaces
+$('spaces').addEventListener('toggle', async event => {
+  const open = event.newState === 'open'
+  $('space-toggle').setAttribute('aria-expanded', String(open))
+  const load = ++spaceLoad
+  const list = $('space-list')
+  const message = $('space-status')
+  list.replaceChildren()
+  if (!open) return
+  spaceSearch.value = ''
+  message.textContent = '加载中…'
+  try {
+    const spaces = await availableSpaces()
+    if (load !== spaceLoad) return
+    showSpaceName(spaces)
+    message.textContent = spaces.length ? '' : '暂无可用工作空间'
+    for (const space of spaces) {
+      const button = element('button', space.name)
+      button.prepend($('space-toggle').querySelector('svg').cloneNode(true))
+      const id = String(space.id)
+      if (id === activeSpace) button.setAttribute('aria-current', 'true')
+      button.onclick = async () => {
+        if (id === activeSpace || activeRole === 'reviewer') return $('spaces').hidePopover()
+        await switchSpace(space)
+      }
+      list.append(button)
+    }
+    filterSpaces()
+    if (switchError) {
+      message.textContent = switchError
+      switchError = ''
+    }
+  } catch (error) {
+    if (load === spaceLoad) message.textContent = error.message
+  }
+})
 async function syncRole() {
-  if (!activeRole || !token || checkingRole || document.hidden) return
+  if (!activeRole || !token || checkingRole || document.hidden || spaceLoading.open) return
   const session = token
   checkingRole = true
   try {
     const user = await request('/user/info')
-    if (token !== session || !user.mes_role || user.mes_role === activeRole) return
+    if (token !== session || !user.mes_role || spaceLoading.open) return
+    const nextSpaceAdmin = Number(user.weight) > 0
+    if (user.mes_role === activeRole && spaceAdmin === nextSpaceAdmin) return
+    spaceAdmin = nextSpaceAdmin
+    $('spaces').hidePopover()
     activeRole = user.mes_role
     if (!$('management').hidden) resetView()
     profile(user)

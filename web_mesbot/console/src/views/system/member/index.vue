@@ -26,10 +26,11 @@ const workspaceForm = reactive({
   id: '',
 })
 const selectable = (row: any) => {
-  if (+userStore.getUid === 1) {
+  if (userStore.reviewer) return false
+  if (userStore.isAdmin) {
     return true
   }
-  return ![userStore.getUid].includes(row.id) && row.weight !== 1
+  return String(row.id) !== String(userStore.getUid) && row.weight === 0
 }
 onMounted(() => {
   search()
@@ -75,7 +76,7 @@ const deleteBatchUser = () => {
   })
 }
 const deleteHandler = (row: any) => {
-  if (row.weight === 1 && +userStore.getUid !== 1) return
+  if (!selectable(row)) return
   ElMessageBox.confirm(t('workspace.member_feng_yibudao', { msg: row.name }), {
     confirmButtonType: 'danger',
     confirmButtonText: t('workspace.remove'),
@@ -232,7 +233,7 @@ const handleCurrentChange = (val: number) => {
           </template>
         </el-input>
 
-        <el-button type="primary" @click="addWorkspace()">
+        <el-button type="primary" data-mes-write @click="addWorkspace()">
           <template #icon>
             <icon_add_outlined></icon_add_outlined>
           </template>
@@ -286,9 +287,9 @@ const handleCurrentChange = (val: number) => {
                 >
                   <el-icon
                     class="action-btn"
-                    :class="+userStore.getUid !== 1 && scope.row.weight === 1 && 'not-allow'"
+                    :class="!selectable(scope.row) && 'not-allow'"
                     size="16"
-                    @click="deleteHandler(scope.row)"
+                    data-mes-write @click="deleteHandler(scope.row)"
                   >
                     <assigned></assigned>
                   </el-icon>
@@ -333,7 +334,7 @@ const handleCurrentChange = (val: number) => {
         {{ $t('datasource.select_all') }}
       </el-checkbox>
 
-      <button class="danger-button" @click="deleteBatchUser">{{ $t('workspace.remove') }}</button>
+      <button class="danger-button" data-mes-write @click="deleteBatchUser">{{ $t('workspace.remove') }}</button>
 
       <span class="selected">{{
         $t('user.selected_2_items', { msg: multipleSelectionAll.length })

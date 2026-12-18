@@ -66,15 +66,22 @@
         >
           <img src="/icons/menu/icon_database_outlined.svg" alt="" /></button
         ><button
+          id="knowledge-tab" hidden class="rail-btn" aria-label="知识库" data-tip="知识库" aria-expanded="false" aria-controls="knowledge-nav">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 4h4v16H3zM9 4h4v16H9zM15 5l4-1 3 15-4 1z"/></svg></button>
+        <button id="members-tab" hidden class="rail-btn" aria-label="成员管理" data-tip="成员管理">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="9" cy="7" r="3.7"/>
+            <path d="M2 20v-1a7 6 0 0 1 14 0v1zM15 4a3.3 3.3 0 1 1 0 6.3M17 13a5.5 5.5 0 0 1 5 5.5H19"/>
+          </svg>
+        </button>
+        <hr class="rail-divider" />
+        <button
           id="model-tab" hidden
           class="rail-btn"
           aria-label="AI 模型配置"
           data-tip="AI 模型配置"
         >
-          <img src="/icons/menu/icon_dataset_outlined.svg" alt="" /></button
-        ><button
-          id="knowledge-tab" hidden class="rail-btn" aria-label="知识库" data-tip="知识库" aria-expanded="false" aria-controls="knowledge-nav">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 4h4v16H3zM9 4h4v16H9zM15 5l4-1 3 15-4 1z"/></svg></button>
+          <img src="/icons/menu/icon_dataset_outlined.svg" alt="" /></button>
         <button id="parameters-tab" hidden class="rail-btn" aria-label="参数配置" data-tip="参数配置">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="m10 3-.6 2.3-2 .9-2.1-1.1-2.1 3.6L5 10.3v2.4l-1.8 1.6 2.1 3.6 2.1-1.1 2 .9.6 2.3h4l.6-2.3 2-.9 2.1 1.1 2.1-3.6-1.8-1.6v-2.4l1.8-1.6-2.1-3.6-2.1 1.1-2-.9L14 3z"/>
@@ -84,6 +91,12 @@
         <button id="users-tab" class="rail-btn" aria-label="用户管理" data-tip="用户管理" hidden>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
             <circle cx="12" cy="7" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2Z"/>
+          </svg>
+        </button>
+        <button id="spaces-admin-tab" class="rail-btn" aria-label="工作空间管理" data-tip="工作空间管理" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+               stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+            <path d="M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5"/>
           </svg>
         </button>
         <button class="rail-btn bottom"
@@ -146,6 +159,14 @@
           <nav id="history" aria-label="会话历史"></nav>
         </aside>
       </div>
+      <button id="space-toggle" popovertarget="spaces" aria-label="切换工作空间" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+          <path d="M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5"/>
+        </svg>
+        <span id="space-name">工作空间</span>
+        <svg class="space-arrow" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg>
+      </button>
       <main class="desk">
         <header>
           <div class="desk-heading">
@@ -297,6 +318,14 @@
       <section id="management" hidden>
         <iframe id="admin-frame" title="管理页面"></iframe>
       </section>
+      <section id="spaces" popover aria-label="选择工作空间">
+        <label class="space-search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-chat-search" /></svg>
+          <input id="space-search" type="search" aria-label="搜索工作空间" placeholder="通过名称搜索" autocomplete="off" autofocus />
+        </label>
+        <div id="space-list"></div>
+        <div id="space-status" role="status"></div>
+      </section>
       <section id="settings" popover aria-label="外观设置">
         <div class="side-head">
           <strong>设置</strong
@@ -336,6 +365,13 @@
         </form>
       </dialog>
     </section>
+    <dialog id="space-loading" aria-label="正在切换工作空间">
+      <div class="space-spinner" role="status" aria-label="正在加载"></div>
+      <div id="space-recovery" hidden>
+        <p role="alert">工作空间数据加载失败，请重试。</p>
+        <button id="space-retry">重新加载</button>
+      </div>
+    </dialog>
     <script type="module" src="/app.js"></script>
   </body>
 </html>

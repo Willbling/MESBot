@@ -53,8 +53,9 @@ async def _load_user_info(*, session: Session, user_id: int) -> UserInfoDTO | No
     if os.environ.get("SQLBOT_EXTENSION_ROUTER") == "api_mesbot.routes":
         userInfo.isAdmin = userInfo.mes_role == "admin"
         userInfo.mes_reviewer = userInfo.mes_role == "reviewer"
-        userInfo.weight = 0
-        return userInfo
+        if userInfo.isAdmin or userInfo.mes_reviewer:
+            userInfo.weight = 0
+            return userInfo
     ws_model: UserWsModel = session.exec(
         select(UserWsModel).where(UserWsModel.uid == userInfo.id, UserWsModel.oid == userInfo.oid)).first()
     userInfo.weight = ws_model.weight if ws_model else -1

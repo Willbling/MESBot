@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
+import { useUserStore } from '@/stores/user'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus-secondary'
 import {
@@ -10,6 +11,7 @@ import {
 } from '@/api/workspace'
 
 const { t } = useI18n()
+const userStore = useUserStore()
 const visible = ref(false)
 const busy = ref(false)
 const workspaceId = ref('')
@@ -45,6 +47,12 @@ const save = async () => {
       enable_custom_model: form.enable_custom_model,
       custom_model: form.enable_custom_model ? form.custom_model || null : null,
     })
+    if (window.parent !== window) {
+      window.parent.postMessage(
+        { type: 'mes:workspace-model-saved', workspaceId: workspaceId.value },
+        location.origin
+      )
+    }
     ElMessage.success(t('common.save_success'))
     visible.value = false
   } finally {
@@ -63,7 +71,7 @@ defineExpose({ open })
     :close-on-press-escape="!busy"
     :show-close="!busy"
   >
-    <el-form v-loading="busy" label-position="top" class="workspace-model-settings">
+    <el-form :disabled="userStore.reviewer" v-loading="busy" label-position="top" class="workspace-model-settings">
       <el-form-item :label="t('user.workspace')">
         <span>{{ workspaceName }}</span>
       </el-form-item>
@@ -110,6 +118,7 @@ defineExpose({ open })
       }}</el-button>
       <el-button
         type="primary"
+        v-if="!userStore.reviewer"
         :loading="busy"
         :disabled="busy || (form.enable_custom_model && invalidModel)"
         @click="save"

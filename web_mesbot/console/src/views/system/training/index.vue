@@ -439,11 +439,11 @@ const onRowFormClose = () => {
 <template>
   <div v-loading="searchLoading" class="training">
     <div class="tool-left">
-      <span class="page-title">{{ $t('training.data_training') }}</span>
-      <div class="tool-row flex-gap-fallback">
+      <div class="knowledge-heading">
+        <span class="page-title">{{ $t('training.data_training') }}</span>
         <el-input
           v-model="keywords"
-          style="width: 240px"
+          style="width: clamp(145px, calc(50vw - 305px), 240px)"
           :placeholder="$t('training.search_problem')"
           clearable
           @keydown.enter.exact.prevent="search"
@@ -454,6 +454,8 @@ const onRowFormClose = () => {
             </el-icon>
           </template>
         </el-input>
+      </div>
+      <div class="tool-row flex-gap-fallback">
         <el-button secondary data-mes-write @click="exportExcel">
           <template #icon>
             <icon_export_outlined />
@@ -766,8 +768,17 @@ const onRowFormClose = () => {
     cursor: pointer;
   }
 
+  .knowledge-heading {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    white-space: nowrap;
+  }
+
   .tool-left {
     display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
     align-items: center;
     justify-content: space-between;
     margin-bottom: 16px;
@@ -780,6 +791,7 @@ const onRowFormClose = () => {
   }
 
   .tool-row {
+    flex-wrap: wrap;
     display: flex;
     align-items: center;
     flex-direction: row;

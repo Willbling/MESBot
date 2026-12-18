@@ -24,11 +24,17 @@ class ReviewerAccess(unittest.TestCase):
     def test_management(self):
         for method, path in [
             ("GET", "/user/pager/1/10"), ("GET", "/mes/reports/page/1/20"), ("GET", "/mes/reports/tables"),
+            ("GET", "/system/workspace"), ("GET", "/system/workspace/uws/pager/1/20"),
+            ("GET", "/system/workspace/1/model"),
             ("GET", "/system/aimodel"), ("POST", "/datasource/fieldList/1/2"),
         ]:
             response = self.client.request(method, settings.API_V1_STR + path)
             self.assertIs(response.json(), True)
         for method, path in [
+            ("GET", "/system/workspace/uws/option"), ("POST", "/system/workspace"),
+            ("PUT", "/system/workspace"), ("DELETE", "/system/workspace/1"),
+            ("PUT", "/system/workspace/1/model"), ("POST", "/system/workspace/uws"),
+            ("DELETE", "/system/workspace/uws"), ("PUT", "/system/workspace/uws"),
             ("GET", "/user/defaultPwd"), ("GET", "/mes/reports/1/enable/true"),
             ("GET", "/system/data-training/2/enable/false"), ("POST", "/datasource/update"),
             ("PUT", "/user"), ("PATCH", "/user/status"), ("DELETE", "/user/3"),

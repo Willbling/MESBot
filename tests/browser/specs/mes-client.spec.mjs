@@ -574,10 +574,37 @@ test('历史按最近活动分组，置顶在刷新后保留，搜索只查会�
 
 test('知识库切换三个管理页，参数配置使用独立入口', async ({page}) => {
   await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
-  await page.route('**/api/v1/**', route => route.fulfill({json:{code:0,data:
-    route.request().url().endsWith('/user/info') ? {account:'admin',id:'1',isAdmin:true} : []}}))
-  await page.route(url => url.pathname === '/console/', route => route.fulfill({contentType:'text/html',body:'<!doctype html>'}))
+  let oid = '1'
+  const spaces = [{id:'1',name:'空间甲'}, {id:'2',name:'空间乙'}]
+  await page.route('**/api/v1/**', route => {
+    const req = route.request()
+    const path = new URL(req.url()).pathname.split('/api/v1')[1]
+    if (req.method() === 'PUT' && /^\/user\/ws\/[12]$/.test(path)) oid = path.at(-1)
+    const data = path === '/user/info' ? {account:'admin',id:'1',isAdmin:true,oid} :
+      path === '/user/ws' ? spaces : []
+    return route.fulfill({json:{code:0,data}})
+  })
+  await page.route(url => url.pathname === '/console/', route => route.fulfill({
+    contentType:'text/html',body:'<!doctype html><p>workspace-' + oid + '</p>'
+  }))
   await page.goto('/')
+  const toggle = page.locator('#space-toggle')
+  const frame = page.locator('#admin-frame')
+  async function switchSpace(src) {
+    const next = spaces.find(space => space.id !== oid)
+    await expect(toggle).toBeVisible()
+    await expect(frame).toHaveAttribute('src',src)
+    const box = await toggle.boundingBox()
+    expect((await frame.boundingBox()).y).toBe(0)
+    expect(box.y).toBe(0)
+    await toggle.click()
+    await page.locator('#space-list').getByText(next.name).click()
+    await expect(toggle).toHaveText(next.name)
+    await expect(frame).toHaveAttribute('src',src)
+    await expect(page.frameLocator('#admin-frame').locator('p')).toHaveText('workspace-' + next.id)
+  }
+  await page.locator('#ds-tab').click()
+  await switchSpace('/console/#/ds/index')
   const knowledge = page.getByRole('button',{name:'知识库',exact:true})
   await knowledge.click()
   await expect(knowledge).toHaveAttribute('aria-pressed','true')
@@ -589,15 +616,51 @@ test('知识库切换三个管理页，参数配置使用独立入口', async ({
     await expect(button).toHaveAttribute('aria-pressed','true')
     await expect(button).toHaveAttribute('data-tip',label)
     const entry = path === 'reports' ? '/console/?view=report-examples' : '/console/'
-    await expect(page.locator('#admin-frame')).toHaveAttribute('src',entry+'#/set/'+path)
+    await switchSpace(entry+'#/set/'+path)
   }
   const parameters = page.getByRole('button',{name:'参数配置',exact:true})
   await parameters.click()
   await expect(parameters).toHaveAttribute('aria-pressed','true')
   await expect(knowledge).toHaveAttribute('aria-pressed','false')
   await expect(nav).toBeHidden()
+  await expect(toggle).toBeHidden()
   await expect(page.locator('#admin-frame')).toHaveAttribute('src','/console/#/system/setting/parameter')
 })
+test('知识库搜索框紧邻标题，工具栏避开顶部空间切换器', async ({page}) => {
+  await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
+  await page.route('**/xpack_static/license-generator.umd.js*', route => route.fulfill({
+    contentType:'application/javascript',
+    body:'window.LicenseGenerator={init:async()=>{},generateRouters:()=>{},getLicense:()=>({}),generate:()=>""}'
+  }))
+  await page.route('**/api/v1/**', route => {
+    const path = new URL(route.request().url()).pathname.split('/api/v1')[1]
+    const data = path === '/user/info' ? {id:1,account:'admin',oid:1,language:'zh-CN',weight:2,isAdmin:true}
+      : path === '/user/ws' ? [{id:1,name:'默认工作空间'}]
+      : path.includes('/page/') ? {current_page:1,total_count:0,data:[]} : []
+    return route.fulfill({json:{code:0,data}})
+  })
+  await page.goto('/?view=report-examples')
+  const frame = page.frameLocator('#admin-frame')
+  for (const [key,selector] of [['reports','.report-examples'],['terms','.professional'],['examples','.training:not(.report-examples)']]) {
+    if (key !== 'reports') await page.locator('#knowledge-nav [data-page="'+key+'"]').click()
+    const heading = frame.locator(selector + ' .knowledge-heading')
+    await expect(heading).toBeVisible()
+    for (const width of [1280,1536]) {
+      await page.setViewportSize({width,height:800})
+      const toggle = await page.locator('#space-toggle').boundingBox()
+      const title = await heading.locator('.page-title').boundingBox()
+      const input = await heading.locator('input').boundingBox()
+      expect(input.x).toBeGreaterThan(title.x + title.width)
+      expect(input.x + input.width).toBeLessThan(toggle.x)
+      const actions = await frame.locator('.tool-left .tool-row').boundingBox()
+      expect(actions.x).toBeGreaterThan(toggle.x + toggle.width)
+      if (process.env.MES_LAYOUT_CAPTURE) await page.screenshot({
+        path:'output/mes-client/'+key+'-'+width+'.png',clip:{x:0,y:0,width,height:170}
+      })
+    }
+  }
+})
+
 test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', async ({page}) => {
   await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
   await page.route('**/xpack_static/license-generator.umd.js*', route => route.fulfill({
@@ -667,6 +730,9 @@ test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', 
   expect(shell.headers()['cache-control']).toContain('no-store')
   const frame = page.frameLocator('#admin-frame')
   await expect(frame.locator('.report-examples')).toBeVisible()
+  const bulk = frame.getByRole('button',{name:'检测所有报表',exact:true})
+  await expect(frame.locator('th').filter({hasText:'依赖检测'}).locator('.health-refresh')).toHaveCount(1)
+  await expect(bulk).toHaveText('')
   await expect(frame.getByPlaceholder('全部状态')).toHaveCount(0)
   await expect(frame.getByPlaceholder('全部分类')).toHaveCount(0)
   await frame.getByRole('button',{name:'批量导入',exact:true}).click()
@@ -740,7 +806,7 @@ test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', 
   await frame.getByRole('menuitem',{name:'已关闭',exact:true}).click()
   await frame.getByRole('button',{name:'筛选数据源',exact:true}).click()
   await frame.getByRole('menuitem',{name:'测试数据源',exact:true}).click()
-  await frame.getByRole('button',{name:'检测所有报表',exact:true}).click()
+  await bulk.click()
   await expect.poll(() => filteredInspections).toEqual([{health:'abnormal',enabled:'false',ds_list:'42'}])
   await expect(frame.getByText('已处理 1 条匹配报表',{exact:true})).toBeVisible()
   expect(uploaded).toBe(1)
