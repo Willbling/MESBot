@@ -63,8 +63,8 @@ class RetrievalTests(unittest.TestCase):
         service.question_completion = None
         service.clarification_context = ""
         service.record = SimpleNamespace(id=10)
-        service.current_user = SimpleNamespace(id=1)
-        service.ds = SimpleNamespace(id=5)
+        service.current_user = SimpleNamespace(id=1, oid=1)
+        service.ds = SimpleNamespace(id=5, oid=1)
         service.table_name_list = ["orders"]
         service.sql_message = []
         service.change_title = False

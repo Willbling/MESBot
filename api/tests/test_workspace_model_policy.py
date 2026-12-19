@@ -29,7 +29,7 @@ from apps.chat.api import chat as chat_api
 from apps.chat.models.chat_model import Chat, ChatQuestion, ChatRecord
 from apps.chat.task import llm
 from apps.datasource.api import datasource as datasource_api
-from apps.datasource.models.datasource import CoreDatasource
+from apps.datasource.models.datasource import CoreDatasource, CoreField, CoreTable
 from apps.system.api import aimodel, workspace
 from apps.system.crud.workspace_model import resolve_model_id
 from apps.system.models.system_model import (
@@ -97,9 +97,13 @@ def environment(monkeypatch):
         WorkspaceModel,
         AssistantModel,
         Chat,
-        ChatRecord,
+        CoreTable,
+        CoreField,
     ):
         model.__table__.create(database)
+    record_table = ChatRecord.__table__.to_metadata(MetaData())
+    record_table.c.execution_meta.type = JSON()
+    record_table.create(database)
     datasource_table = CoreDatasource.__table__.to_metadata(MetaData())
     datasource_table.c.table_relation.type = JSON()
     datasource_table.create(database)

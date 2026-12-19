@@ -41,6 +41,12 @@ def task(monkeypatch):
     monkeypatch.setattr(llm, "end_log", Mock())
     monkeypatch.setattr(llm, "get_chat_chart_data", Mock(return_value=[]))
     service = Mock(spec=llm.LLMService)
+    # Mock's default return would short-circuit into the report catalog before SQL validation.
+    service.report_lookup_result.return_value = None
+    service.question_run = None
+    service.execution_trace = None
+    service.execution_status = None
+    service.format_task_error.side_effect = llm.LLMService.format_task_error.__get__(service)
     service.run_sql_attempts.side_effect = llm.LLMService.run_sql_attempts.__get__(service)
     service.sql_attempt.side_effect = llm.LLMService.sql_attempt.__get__(service)
     service.ds = SimpleNamespace(id=1, type="pg")

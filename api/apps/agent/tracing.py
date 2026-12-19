@@ -28,6 +28,7 @@ TOOLS = {
 
 @dataclass
 class ExecutionTrace:
+    active_tool: object = field(default=None, init=False, repr=False)
     index: int = 0
     attempt: int = 0
     executions: int = 0
@@ -43,10 +44,16 @@ class ExecutionTrace:
             stage = "query"
         if name == "EXECUTE_SQL":
             self.executions += 1
+        spec = self.active_tool
+        tool_name = TOOLS.get(name, name.lower())
+        meta = {"stage": stage}
+        if spec and spec.operation == name:
+            tool_name = spec.name
+            meta.update(tool_version=spec.version, invoked_by="preset")
         return dict(step_index=self.index, step_type="tool" if local else "model",
-                    tool_name=TOOLS.get(name, name.lower()), status="running",
+                    tool_name=tool_name, status="running",
                     attempt_no=(self.attempt or None) if stage == "query" else None,
-                    step_meta={"stage": stage})
+                    step_meta=meta)
 
     def observe(self, log, failed=False):
         if (log.step_meta or {}).get("stage") != "query":

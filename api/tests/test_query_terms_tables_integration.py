@@ -21,6 +21,15 @@ from test_table_parameters_integration import (  # noqa: F401
 from apps.terminology.models.terminology_model import Terminology
 
 
+def is_completion(messages):
+    # Match the structured request, independently of the localized prompt wording.
+    try:
+        payload = json.loads(messages[-1].content)
+    except (TypeError, ValueError):
+        return False
+    return isinstance(payload, dict) and "history" in payload and "current" in payload
+
+
 class CompletedQuestionProvider:
     def __init__(self, completed, keywords="sales", sql_table="sales_alpha"):
         self.sql_table = sql_table
@@ -31,7 +40,7 @@ class CompletedQuestionProvider:
     def stream(self, messages):
         self.requests.append(list(messages))
         context = "\n".join(message.content for message in messages)
-        if messages[0].content.startswith("Complete the current data question"):
+        if is_completion(messages):
             content = json.dumps({"question": self.completed})
         elif "【Schema】" in context:
             content = json.dumps(
@@ -370,9 +379,7 @@ def test_failed_keyword_extraction_keeps_resolved_vector_query_and_closes_log(
 
     class FailedKeywords(CompletedQuestionProvider):
         def stream(self, messages):
-            if not messages[0].content.startswith(
-                "Complete the current data question"
-            ) and "【Schema】" not in "\n".join(m.content for m in messages):
+            if not is_completion(messages) and "【Schema】" not in "\n".join(m.content for m in messages):
                 raise RuntimeError("controlled extraction failure")
             yield from super().stream(messages)
 

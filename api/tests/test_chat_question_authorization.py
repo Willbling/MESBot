@@ -8,7 +8,7 @@ import pytest
 import sqlbot_xpack  # noqa: F401 -- initialize the released wheel before app routers
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import Integer, MetaData
+from sqlalchemy import JSON, Integer, MetaData
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine, select
 from starlette.exceptions import HTTPException
@@ -43,6 +43,7 @@ def question_app(monkeypatch):
     # SQLModel mapping intact and adapt only the temporary table's DDL.
     record_table = ChatRecord.__table__.to_metadata(MetaData())
     record_table.c.id.type = Integer()
+    record_table.c.execution_meta.type = JSON()
     record_table.create(database)
     with Session(database) as session:
         session.add_all(

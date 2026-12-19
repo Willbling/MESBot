@@ -169,6 +169,51 @@ class RecoveryTests(unittest.TestCase):
             events = [json.loads(x.removeprefix("data:")) for x in service.chunk_list]
             self.assertEqual([e["phase"] for e in events], ["start", "error"] if enabled else [])
 
+    def test_fixed_question_preserves_prompt_order_and_finish_boundaries(self):
+        from contextlib import ExitStack
+        from apps.agent.tracing import ExecutionTrace
+
+        s = self.service
+        s.chat_question.chat_id = 1
+        s.out_ds_instance = None
+        for stop in (ChatFinishStep.GENERATE_SQL, ChatFinishStep.QUERY_DATA, ChatFinishStep.GENERATE_CHART):
+            with self.subTest(stop=stop), ExitStack() as stack:
+                s.execution_trace = ExecutionTrace()
+                s.execution_status = None
+                s.sql_message = []
+                order = []
+                stack.enter_context(patch("apps.chat.task.llm.session_maker", return_value=self.session))
+                for name in ("complete_question", "prepare_keywords", "filter_terminology_template",
+                             "filter_training_template", "filter_custom_prompts", "init_messages",
+                             "validate_history_ds"):
+                    stack.enter_context(patch.object(s, name, side_effect=lambda *a, op=name: order.append(op)))
+                stack.enter_context(patch("apps.chat.task.llm.check_connection", return_value=True))
+                stack.enter_context(patch("apps.chat.task.llm.is_normal_user", return_value=False))
+                stack.enter_context(patch("apps.chat.task.llm.get_table_schema", return_value=("schema", ["T"])))
+                s.current_logs[OperationEnum.GENERATE_SQL] = s._end_step(
+                    session=self.session, log=s._start_step(session=self.session, record_id=2,
+                                                          operate=OperationEnum.GENERATE_SQL), full_message=[])
+                generate = stack.enter_context(patch.object(s, "generate_sql", return_value=iter([
+                    {"content": '{"success":true,"sql":"SELECT N FROM T","tables":["T"]}'}])))
+                stack.enter_context(patch.object(s, "check_save_sql", return_value="SELECT N FROM T"))
+                execute = stack.enter_context(patch("apps.chat.task.llm.exec_sql",
+                                                    return_value={"fields": ["N"], "data": [{"N": 1}]}))
+                save = stack.enter_context(patch.object(s, "save_sql_data"))
+                chart = stack.enter_context(patch.object(s, "generate_chart", return_value=iter([{"content": "{}"}])))
+                stack.enter_context(patch.object(s, "check_save_chart", return_value={"type": "table"}))
+                events = list(s.run_task(finish_step=stop))
+                self.assertIn('"finish"', events[-1], events)
+                self.assertEqual(order, ["complete_question", "prepare_keywords", "filter_terminology_template",
+                                         "filter_training_template", "filter_custom_prompts", "init_messages",
+                                         "validate_history_ds"])
+                generate.assert_called_once_with(self.session)
+                self.assertEqual(execute.call_count, int(stop != ChatFinishStep.GENERATE_SQL))
+                self.assertEqual(save.call_count, execute.call_count)
+                self.assertEqual(chart.call_count, int(stop == ChatFinishStep.GENERATE_CHART))
+                if execute.called:
+                    self.assertEqual(execute.call_args.kwargs["sql"], "SELECT N FROM T")
+                    self.assertEqual(save.call_args.kwargs["data_obj"]["data"], [{"N": 1}])
+
     def test_catalog_uses_original_pipeline_without_sql(self):
         from contextlib import ExitStack
 

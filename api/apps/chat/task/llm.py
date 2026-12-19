@@ -280,20 +280,20 @@ class LLMService:
         except Exception as e:
             return True
 
+    def history_messages(self, kind):
+        logs = self.generate_sql_logs if kind == "sql" else self.generate_chart_logs
+        log = logs[-1] if logs else None
+        regenerate = self.chat_question.regenerate_record_id
+        if regenerate:
+            log = next((item for item in logs if item.pid == regenerate), None)
+        return [obj for obj in (log.messages if log else []) if obj.get("sqlbot_system") != True]
+
     def init_messages(self, session: Session):
 
-        self.table_name_list = self.choose_table_schema(session)
-
-        last_sql_messages: List[dict[str, Any]] = self.generate_sql_logs[-1].messages if len(
-            self.generate_sql_logs) > 0 else []
-        if self.chat_question.regenerate_record_id:
-            # filter record before regenerate_record_id
-            _temp_log = next(
-                filter(lambda obj: obj.pid == self.chat_question.regenerate_record_id, self.generate_sql_logs), None)
-            last_sql_messages: List[dict[str, Any]] = _temp_log.messages if _temp_log else []
-
-        # 排除所有的系统提示词
-        last_sql_messages = [obj for obj in last_sql_messages if obj.get("sqlbot_system") != True]
+        flow = _preset(self, session)
+        self.table_name_list = flow.tools.call("search_tables").data if flow else self.choose_table_schema(session)
+        last_sql_messages = (flow.tools.call("get_chat_history", kind="sql").data if flow
+                             else self.history_messages("sql"))
 
         count_limit = self.base_message_round_count_limit
 
@@ -329,16 +329,8 @@ class LLMService:
                     _msg = AIMessage(content=_msg_dict.get('content'))
                     self.sql_message.append(_msg)
 
-        last_chart_messages: List[dict[str, Any]] = self.generate_chart_logs[-1].messages if len(
-            self.generate_chart_logs) > 0 else []
-        if self.chat_question.regenerate_record_id:
-            # filter record before regenerate_record_id
-            _temp_log = next(
-                filter(lambda obj: obj.pid == self.chat_question.regenerate_record_id, self.generate_chart_logs), None)
-            last_chart_messages: List[dict[str, Any]] = _temp_log.messages if _temp_log else []
-
-        # 排除所有的系统提示词
-        last_chart_messages = [obj for obj in last_chart_messages if obj.get("sqlbot_system") != True]
+        last_chart_messages = (flow.tools.call("get_chat_history", kind="chart").data if flow
+                               else self.history_messages("chart"))
 
         count_chart_limit = self.base_message_round_count_limit
 
@@ -425,6 +417,7 @@ class LLMService:
         self.current_logs[OperationEnum.FILTER_TERMS] = self._end_step(session=_session,
                                                                 log=self.current_logs[OperationEnum.FILTER_TERMS],
                                                                 full_message=term_list)
+        return term_list
 
     def filter_custom_prompts(self, _session: Session, custom_prompt_type: CustomPromptTypeEnum, oid: int = None,
                               ds_id: int = None):
@@ -583,24 +576,29 @@ class LLMService:
         """Prepare and persist scoped keywords for both datasource paths."""
         # 提取关键词（前置步骤，结果复用于术语匹配和表匹配）
         if self.embedding_config.keyword_enabled:
-            is_error, kw_result = self.extract_keywords(_session)
+            flow = _preset(self, _session)
+            is_error, kw_result = (flow.tools.call("extract_keywords").data if flow else self.extract_keywords(_session))
             if is_error:
                 raise SingleMessageError(kw_result)
             if kw_result:
                 self.chat_question.extracted_keywords = kw_result
                 SQLBotLogUtil.info(f"提取的关键词: {kw_result}")
                 # 术语同义词扩展（用于表匹配，不用于术语模板查询）
-                expanded = expand_with_terminology(
-                    kw_result, _session,
-                    self.current_assistant.oid if self.current_assistant and self.current_assistant.type != 4 else oid,
-                    datasource=ds_id,
-                    advanced_application_id=(self.current_assistant.id if self.current_assistant
-                                             and self.current_assistant.type in dynamic_ds_types else None))
+                expanded = (flow.tools.call("expand_keywords", keywords=kw_result).data if flow
+                            else self.expand_keywords(_session, kw_result, oid, ds_id))
                 self.chat_question.expanded_keywords = expanded
                 SQLBotLogUtil.info(f"扩展后的关键词: {expanded}")
                 # 持久化到 record，供后续独立接口（如 generate_analysis）使用
                 save_extracted_keywords(_session, self.record.id,
                                         expanded_keywords=expanded, extracted_keywords=kw_result)
+
+    def expand_keywords(self, session, keywords, oid, ds_id):
+        return expand_with_terminology(
+            keywords, session,
+            self.current_assistant.oid if self.current_assistant and self.current_assistant.type != 4 else oid,
+            datasource=ds_id,
+            advanced_application_id=(self.current_assistant.id if self.current_assistant
+                                     and self.current_assistant.type in dynamic_ds_types else None))
 
     def extract_keywords(self, _session: Session) -> tuple[bool, str]:
         """从用户问题中提取核心业务实体词。
@@ -691,6 +689,8 @@ class LLMService:
                               else self.chat_question.question)
         keywords = self.chat_question.expanded_keywords or None
 
+        flow = _preset(self, _session)
+        ranker = flow.rank if flow else getattr(self, "table_ranker", None)
         self.chat_question.db_schema, tables = self.out_ds_instance.get_db_schema(
             self.ds.id, self.chat_question.question) if self.out_ds_instance else get_table_schema(
             session=_session,
@@ -698,7 +698,7 @@ class LLMService:
             ds=self.ds,
             question=self.chat_question.question,
             keywords=keywords, config=self.embedding_config, retrieval_question=retrieval_question,
-            **({"table_ranker": self.table_ranker} if getattr(type(self), "table_ranker", None) else {}))
+            **({"table_ranker": ranker} if ranker else {}))
 
         SQLBotLogUtil.info(
             f"[embedding] stage=table_context chat_id={self.chat_question.chat_id} "
@@ -1052,7 +1052,10 @@ class LLMService:
                                                         answer=orjson.dumps({'content': full_text}).decode(),
                                                         datasource=_datasource,
                                                         engine_type=_engine_type)
-        if self.ds:
+        flow = _preset(self, _session)
+        if self.ds and flow:
+            flow.prepare()
+        elif self.ds:
             oid = self.ds.oid if isinstance(self.ds, CoreDatasource) else 1
             ds_id = self.ds.id if isinstance(self.ds, CoreDatasource) else None
 
@@ -1595,7 +1598,8 @@ class LLMService:
 
     def sql_attempt(self, _session, in_chat, stream, finish_step, json_result):
         # generate sql
-        sql_res = self.generate_sql(_session)
+        flow = _preset(self, _session)
+        sql_res = flow.generate() if flow else self.generate_sql(_session)
         full_sql_text = ''
         for chunk in sql_res:
             full_sql_text += chunk.get('content')
@@ -1625,17 +1629,13 @@ class LLMService:
                 if not stream:
                     json_result['title'] = brief
 
-        use_dynamic_ds: bool = self.current_assistant and self.current_assistant.type in dynamic_ds_types
-        is_page_embedded: bool = self.current_assistant and self.current_assistant.type == 4
-        dynamic_sql_result = None
-        sqlbot_temp_sql_text = None
-        assistant_dynamic_sql = None
-        # row permission
+        if flow:
+            return (yield from flow.execute(full_sql_text, in_chat, stream, finish_step, json_result, chart_type))
+        return (yield from LLMService.execute_candidate(
+            self, _session, full_sql_text, in_chat, stream, finish_step, json_result, chart_type))
 
-        sql_operate = OperationEnum.GENERATE_SQL
-        sql, tables = self.check_sql(session=_session, res=full_sql_text, operate=sql_operate)
-
-        # 表名安全检查：用 sqlglot 解析真实 SQL，不信任 AI 返回的 tables
+    def validate_candidate(self, _session, full_sql_text):
+        sql, tables = self.check_sql(session=_session, res=full_sql_text, operate=OperationEnum.GENERATE_SQL)
         actual_tables = extract_tables_from_sql(sql, ds_type=self.ds.type)
         if not actual_tables:
             raise SingleMessageError(
@@ -1646,6 +1646,19 @@ class LLMService:
         unauthorized_tables = actual_tables - allowed_tables
         if unauthorized_tables and not settings.SQLBOT_SKIP_TABLE_CHECK:
             raise CandidateTablesError(unauthorized_tables, allowed_tables)
+        return sql, tables
+
+    def execute_candidate(self, _session, full_sql_text, in_chat, stream, finish_step, json_result, chart_type):
+        use_dynamic_ds: bool = self.current_assistant and self.current_assistant.type in dynamic_ds_types
+        is_page_embedded: bool = self.current_assistant and self.current_assistant.type == 4
+        dynamic_sql_result = None
+        sqlbot_temp_sql_text = None
+        assistant_dynamic_sql = None
+        # row permission
+        sql_operate = OperationEnum.GENERATE_SQL
+        flow = _preset(self, _session)
+        sql, tables = (flow.tools.call("validate_sql", candidate=full_sql_text).data if flow
+                       else LLMService.validate_candidate(self, _session, full_sql_text))
 
         if ((not self.current_assistant or is_page_embedded) and is_normal_user(
                 self.current_user)) or use_dynamic_ds:
@@ -1710,6 +1723,13 @@ class LLMService:
 
         return result, chart_type, tables
 
+    def chart_schema(self, session, tables):
+        return (self.out_ds_instance.get_db_schema(
+            self.ds.id, self.chat_question.question, embedding=False, table_list=tables)
+            if self.out_ds_instance else get_table_schema(
+                session=session, current_user=self.current_user, ds=self.ds,
+                question=self.chat_question.question, embedding=False, table_list=tables))
+
     def report_lookup_result(self):
         return None
 
@@ -1720,8 +1740,14 @@ class LLMService:
         try:
             _session = session_maker()
             self.check_stop()
-            self.complete_question(_session)
-            if self.ds:
+            flow = _preset(self, _session)
+            if flow:
+                flow.tools.call("complete_question")
+            else:
+                self.complete_question(_session)
+            if self.ds and flow:
+                flow.prepare()
+            elif self.ds:
                 oid = self.ds.oid if isinstance(self.ds, CoreDatasource) else 1
                 ds_id = self.ds.id if isinstance(self.ds, CoreDatasource) else None
 
@@ -1770,7 +1796,7 @@ class LLMService:
                 self.validate_history_ds(_session)
 
             self.check_stop()
-            catalog = self.report_lookup_result()
+            catalog = flow.tools.call("lookup_report_catalog").data if flow else self.report_lookup_result()
             if catalog is not None:
                 if self.execution_trace:
                     self.execution_trace.route = "report_catalog"
@@ -1830,16 +1856,11 @@ class LLMService:
                 return
 
             # generate chart
-            used_tables_schema, used_tables = self.out_ds_instance.get_db_schema(
-                self.ds.id, self.chat_question.question, embedding=False,
-                table_list=tables) if self.out_ds_instance else get_table_schema(
-                session=_session,
-                current_user=self.current_user,
-                ds=self.ds,
-                question=self.chat_question.question,
-                embedding=False, table_list=tables)
-            SQLBotLogUtil.info('used_tables_schema: \n' + used_tables_schema)
-            chart_res = self.generate_chart(_session, chart_type, used_tables_schema)
+            if flow:
+                chart_res = flow.chart(tables, chart_type)
+            else:
+                used_tables_schema, _ = LLMService.chart_schema(self, _session, tables)
+                chart_res = self.generate_chart(_session, chart_type, used_tables_schema)
             full_chart_text = ''
             for chunk in chart_res:
                 full_chart_text += chunk.get('content')
@@ -1853,7 +1874,8 @@ class LLMService:
             # filter chart
             SQLBotLogUtil.info(full_chart_text)
             self.check_stop()
-            chart = self.check_save_chart(session=_session, res=full_chart_text)
+            chart = (flow.tools.call("validate_chart", candidate=full_chart_text).data if flow
+                     else self.check_save_chart(session=_session, res=full_chart_text))
             SQLBotLogUtil.info(chart)
 
             if not stream:
@@ -2261,6 +2283,11 @@ def get_lang_name(lang: str):
     if normalized.startswith('th'):
         return '泰语'
     return '简体中文'
+
+
+def _preset(service, session):
+    factory = getattr(type(service), "workflow_type", None)
+    return factory(service, session) if factory else None
 
 
 def get_last_conversation_rounds(messages, rounds=settings.GENERATE_SQL_QUERY_HISTORY_ROUND_COUNT):
