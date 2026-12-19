@@ -11,6 +11,8 @@ from apps.system.models.system_model import WorkspaceModel
 from apps.chat.api.chat import question_answer_inner
 from apps.chat.models.chat_model import ChatQuestion, PageQuestion
 from apps.agent.workflow import MESQuestionService
+from apps.agent.cancellation import request_stop
+from apps.chat.curd.chat import get_chat_record_for_user
 from apps.system.schemas.permission import SqlbotPermission, require_permissions
 from common.core.deps import CurrentAssistant, CurrentUser, SessionDep, Trans
 from common.utils.embedding_threads import run_save_ds_embeddings
@@ -104,6 +106,18 @@ async def check_datasource_structure(current_user: CurrentUser, trans: Trans, ds
     if result is None:
         raise HTTPException(404, trans("i18n_mes_reports.missing"))
     return result
+
+
+@router.post("/mes/chat/record/{record_id}/stop")
+def stop_question(record_id: int, session: SessionDep, current_user: CurrentUser):
+    record = get_chat_record_for_user(session, current_user, record_id)
+    if record is None:
+        raise HTTPException(status_code=404)
+    if record.finish:
+        return {"status": record.execution_status or "finished"}
+    if not request_stop((current_user.oid, current_user.id, record_id)):
+        raise HTTPException(status_code=409)
+    return {"status": "stopping"}
 
 
 @router.post("/mes/chat/question")

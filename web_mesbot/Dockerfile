@@ -15,4 +15,4 @@ COPY --from=ui_build /app/src/assets/model/ /usr/share/nginx/html/icons/model/
 COPY --from=ui_build /app/src/assets/datasource/ /usr/share/nginx/html/icons/datasource/
 COPY --from=ui_build /app/src/assets/svg/menu/ /usr/share/nginx/html/icons/menu/
 COPY --from=ui_build /app/src/assets/svg/gou_icon.svg /app/src/assets/svg/icon_error.svg /usr/share/nginx/html/icons/
-COPY index.html app.js results.js workspace.js feedback.js feedback-options.js feedback.css styles.css /usr/share/nginx/html/
+COPY index.html app.js execution.js results.js workspace.js feedback.js feedback-options.js feedback.css styles.css /usr/share/nginx/html/

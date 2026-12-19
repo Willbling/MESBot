@@ -20,10 +20,10 @@ READS = {
 PERSONAL = {
     "GET": re.compile(
         r"/(?:user/info|datasource/list|mes/datasource/default"
-        r"|chat/(?:list|model-options|default-model|\d+/with_data|record/\d+/(?:log|data|excel/export/\d+))"
+        r"|chat/(?:list|model-options|default-model|\d+/with_data|record/\d+/(?:log|usage|data|excel/export/\d+))"
         r"|mes/feedback/\d+(?:/\d+(?:/options/\d+|/attachments/[A-Za-z0-9_.-]+)?)?)"
     ),
-    "POST": re.compile(r"/(?:chat/(?:start|rename)|mes/chat/question)"),
+    "POST": re.compile(r"/(?:chat/(?:start|rename)|mes/chat/(?:question|record/\d+/stop))"),
     "DELETE": re.compile(r"/(?:chat/\d+|mes/feedback/\d+/\d+)"),
     "PUT": re.compile(r"/mes/feedback/\d+/\d+"),
 }

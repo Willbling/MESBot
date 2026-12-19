@@ -68,6 +68,13 @@ class QuickCommand(Enum):
 
 class ChatLog(SQLModel, table=True):
     __tablename__ = "chat_log"
+    parent_step_id: Optional[int] = Field(default=None, sa_column=Column(BigInteger))
+    step_index: Optional[int] = None
+    step_type: Optional[str] = Field(default=None, max_length=24)
+    tool_name: Optional[str] = Field(default=None, max_length=64)
+    status: Optional[str] = Field(default=None, max_length=32)
+    attempt_no: Optional[int] = None
+    step_meta: Optional[dict] = Field(default=None, sa_column=Column(JSONB))
     id: Optional[int] = Field(sa_column=Column(BigInteger, Identity(always=True), primary_key=True))
     type: TypeEnum = Field(
         sa_column=Column(SQLAlchemyEnum(TypeEnum, native_enum=False, values_callable=enum_values, length=3)))
@@ -105,6 +112,10 @@ class Chat(SQLModel, table=True):
 
 class ChatRecord(SQLModel, table=True):
     __tablename__ = "chat_record"
+    execution_mode: Optional[str] = Field(default=None, max_length=24)
+    execution_route: Optional[str] = Field(default=None, max_length=48)
+    execution_status: Optional[str] = Field(default=None, max_length=32)
+    execution_meta: Optional[dict] = Field(default=None, sa_column=Column(JSONB))
     id: Optional[int] = Field(sa_column=Column(BigInteger, Identity(always=True), primary_key=True))
     chat_id: int = Field(sa_column=Column(BigInteger, nullable=False))
     ai_modal_id: Optional[int] = Field(sa_column=Column(BigInteger))
@@ -137,6 +148,11 @@ class ChatRecord(SQLModel, table=True):
 
 
 class ChatRecordResult(BaseModel):
+    execution_mode: Optional[str] = None
+    execution_status: Optional[str] = None
+    execution_route: Optional[str] = None
+    execution_meta: Optional[dict] = None
+    usage_partial: bool = False
     id: Optional[int] = None
     chat_id: Optional[int] = None
     ai_modal_id: Optional[int] = None
@@ -221,6 +237,22 @@ class ChatInfo(BaseModel):
 
 
 class ChatLogHistoryItem(BaseModel):
+    preset_details: Optional[dict] = None
+    id: Optional[str] = None
+    record_id: Optional[str] = None
+    trace_version: Optional[int] = None
+    parent_step_id: Optional[str] = None
+    step_index: Optional[int] = None
+    step_type: Optional[str] = None
+    tool_name: Optional[str] = None
+    stage: Optional[str] = None
+    status: Optional[str] = None
+    attempt_no: Optional[int] = None
+    match_count: Optional[int] = None
+    row_count: Optional[int] = None
+    error_kind: Optional[str] = None
+    model_diagnosis: bool = False
+    recovered_from: list[str] = []
     summary: Optional[str] = None
     reasoning_content: Optional[str] = None
     table_count: Optional[int] = None
@@ -235,6 +267,11 @@ class ChatLogHistoryItem(BaseModel):
 
 
 class ChatLogHistory(BaseModel):
+    execution_mode: Optional[str] = None
+    execution_status: Optional[str] = None
+    execution_route: Optional[str] = None
+    execution_meta: Optional[dict] = None
+    usage_partial: bool = False
     start_time: Optional[datetime] = None
     finish_time: Optional[datetime] = None
     duration: Optional[float] = None  # 耗时字段（单位：秒）

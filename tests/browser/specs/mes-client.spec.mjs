@@ -1091,3 +1091,199 @@ test('饼图保留原色，切换表格仅高亮工具图标', async ({page}) =>
   await expect(table).toHaveCSS('color','rgb(28, 186, 144)')
   await expect(page.locator('.result-panel th').first()).toHaveCSS('background-color','rgb(234, 234, 236)')
 })
+test('新版步骤跨重试、重放和历史重新打开保持一致，旧对话无日志仍保留结果', async ({page}) => {
+  const meta = {execution_mode:'preset',execution_status:'success',execution_route:'standard_query',
+    execution_meta:{trace_version:2,retry_count:1,sql_execution_count:2},total_tokens:300,duration:5}
+  const steps = ['COMPLETE_QUESTION','MATCH_REPORT','GENERATE_SQL','EXECUTE_SQL','GENERATE_SQL','EXECUTE_SQL'].map((operate,i) => ({
+    id:String(9007199254740992n + BigInt(i)),record_id:'902',trace_version:2,step_index:i+1,operate,
+    stage:i===0?'understand':i===1?'knowledge':'query',attempt_no:i<2?null:i<4?1:2,
+    status:i===3?'failed':'success',error:i===3,error_kind:i===3?'syntax':null,
+    match_count:i===1?2:null,row_count:i===5?1:null,finish_time:'now',duration:.5,
+    total_tokens:i===2?100:i===4?200:0,
+  }))
+  const data = {fields:['qty'],data:[{qty:17}]}
+  await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
+  await page.route('**/api/v1/**', route => {
+    const path = new URL(route.request().url()).pathname.slice(7)
+    if (path === '/mes/chat/question') {
+      const frames = steps.flatMap(s => [
+        {...s,type:'execution-step',phase:'start',status:'running',total_tokens:0},
+        {...s,type:'execution-step',phase:s.error?'error':'done'},
+      ])
+      frames.push(frames.at(-1), frames.at(-2), {type:'sql-data'}, {type:'finish'})
+      return route.fulfill({contentType:'text/event-stream',body:frames.map(e=>'data:'+JSON.stringify(e)+'\n\n').join('')})
+    }
+    const results = {
+      '/user/info':{account:'tester'}, '/chat/default-model':{id:'40',name:'测试模型',supplier:7},
+      '/datasource/list':[{id:'7',name:'测试产线',type:'mysql'}],
+      '/chat/start':{id:'901',datasource:'7',brief:'测试问数'},
+      '/chat/list':[{id:'903',brief:'重新打开记录'}],
+      '/chat/903/with_data':{id:'903',records:[
+        {...meta,id:'902',question:'测试重试',finish:true,data},
+        {id:'905',question:'旧版结果',finish:true,data},
+      ]},
+      '/chat/record/902/data':data, '/chat/record/902/usage':meta,
+      '/chat/record/902/log':{...meta,steps}, '/chat/record/905/log':{steps:[]},
+    }
+    return route.fulfill({json:{code:0,data:results[path] ?? []}})
+  })
+  await page.goto('/')
+  await page.locator('#datasource').selectOption('7')
+  await page.locator('#question').fill('测试重试')
+  await page.locator('#question').press('Control+Enter')
+  for (const history of [false,true]) {
+    if (history) {
+      await page.reload()
+      await page.getByRole('button',{name:'重新打开记录',exact:true}).click()
+    }
+    const turn = page.locator('.turn').first()
+    await expect(turn.locator('.result-panel td')).toHaveText('17')
+    const summary = turn.locator('.execution-steps > summary')
+    await expect(summary).toContainText('已完成 · 修正 1 次')
+    await summary.click()
+    await expect(turn.locator('.process-stage')).toHaveCount(3)
+    await expect(turn.locator('.process-stage').last()).toContainText('第 2 次成功，返回 1 行')
+    await turn.getByRole('button',{name:'执行详情'}).click()
+    const dialog = page.getByRole('dialog',{name:'执行详情'})
+    await expect(dialog.locator('.execution-stats strong').first()).toHaveText('300')
+    await expect(dialog.locator('[data-step-id]')).toHaveCount(6)
+    const failure = dialog.locator('[data-step-id="9007199254740995"]')
+    await failure.locator('summary').click()
+    await expect(failure).toContainText('SQL 语法或分组错误')
+    if (process.env.MES_LAYOUT_CAPTURE && !history) await page.screenshot({path:'output/trace-v2.png'})
+    await expect(dialog.locator('[data-step-id="9007199254740997"]')).toContainText('第 2 次 · 执行 SQL')
+    await dialog.getByRole('button',{name:'关闭'}).click()
+    await expect(dialog).toHaveCount(0)
+  }
+  const old = page.locator('.turn').last()
+  await old.locator('.execution-steps > summary').click()
+  await expect(old.locator('.execution-steps')).toContainText('暂无步骤日志')
+  await expect(old.locator('.result-panel td')).toHaveText('17')
+})
+
+for (const stopped of [true, false]) {
+  test(stopped ? '停止任务等待后台确认后才显示已停止' : '新版问数断流标记状态待确认', async ({page}) => {
+    await page.addInitScript(() => {
+      sessionStorage.setItem('mesbot.session','fixture-token')
+      const original = window.fetch.bind(window)
+      window.fetch = (url, options) => {
+        if (url !== '/api/v1/mes/chat/question') return original(url, options)
+        const stream = new ReadableStream({
+          start(controller) {
+            const step = {type:'execution-step',trace_version:2,record_id:'902',id:'1',operate:'GENERATE_SQL',
+              stage:'query',status:'running',phase:'start',attempt_no:1}
+            controller.enqueue(new TextEncoder().encode('data:'+JSON.stringify(step)+'\n\n'))
+            options.signal.addEventListener('abort', () => controller.error(new DOMException('Abort','AbortError')))
+            window.disconnectTrace = () => controller.close()
+            window.confirmStop = () => {
+              controller.enqueue(new TextEncoder().encode('data:{"type":"cancelled"}\n\n'))
+              controller.close()
+            }
+          }
+        })
+        return Promise.resolve(new Response(stream,{headers:{'Content-Type':'text/event-stream'}}))
+      }
+    })
+    await page.route('**/api/v1/**', route => {
+      const path = new URL(route.request().url()).pathname.slice(7)
+      const data = {
+        '/user/info':{account:'tester'}, '/chat/default-model':{id:'40',name:'测试模型',supplier:7},
+        '/datasource/list':[{id:'7',name:'测试产线',type:'mysql'}],
+        '/chat/start':{id:'901',datasource:'7',brief:'测试中断'},
+      }
+      return route.fulfill({json:{code:0,data:data[path] ?? []}})
+    })
+    await page.goto('/')
+    await page.locator('#datasource').selectOption('7')
+    await page.locator('#question').fill('测试中断')
+    await page.locator('#question').press('Control+Enter')
+    const steps = page.locator('.execution-steps')
+    await expect(steps.locator('.process-stage')).toContainText('执行中')
+    if (stopped) {
+      const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/mes/chat/record/902/stop'))
+      await page.locator('#stop').click()
+      await sent
+      await expect(steps.locator(':scope > summary')).toContainText('正在停止')
+      await expect(page.locator('#stop')).toBeDisabled()
+      await page.evaluate(() => window.confirmStop())
+      await expect(page.getByText('任务已停止',{exact:true})).toBeVisible()
+    } else await page.evaluate(() => window.disconnectTrace())
+    await expect(steps.locator(':scope > summary')).toContainText(stopped ? '已停止' : '连接中断')
+    await steps.locator(':scope > summary').click()
+    await expect(steps.locator('.process-stage')).toContainText(stopped ? '已停止' : '状态待确认')
+  })
+}
+
+test('预设任务的三行推理预览、独立折叠和历史关键词', async ({page}) => {
+  const step = {type:'execution-step',record_id:'902',id:'99',trace_version:2,
+    execution_mode:'preset',stage:'understand',step_type:'model',operate:'EXTRACT_KEYWORDS'}
+  const inputs = [{role:'system',content:'测试提示词'},{role:'human',content:'样例输入'}]
+  const reasoning = '第一行\n第二行\n第三行\n第四行'
+  const preset_details = {inputs,reasoning,output:'["产品","日期"]',keywords:'产品,日期',expanded:'产品,日期,时间'}
+  const history = {execution_mode:'preset',execution_meta:{trace_version:2},execution_status:'success',
+    steps:[{...step,preset_details,status:'success',finish_time:'now',duration:1}]}
+  await page.addInitScript(() => {
+    sessionStorage.setItem('mesbot.session','fixture-token')
+    const original = window.fetch.bind(window)
+    window.fetch = (url, options) => {
+      if (url !== '/api/v1/mes/chat/question') return original(url, options)
+      const stream = new ReadableStream({start(c) {
+        window.traceSend = event => c.enqueue(new TextEncoder().encode('data:'+JSON.stringify(event)+'\n\n'))
+        window.traceDone = () => { window.traceSend({type:'finish'}); c.close() }
+      }})
+      return Promise.resolve(new Response(stream,{headers:{'Content-Type':'text/event-stream'}}))
+    }
+  })
+  await page.route('**/api/v1/**', route => {
+    const path = new URL(route.request().url()).pathname.slice(7)
+    const result = {
+      '/user/info':{account:'tester'}, '/chat/default-model':{id:'40',name:'测试模型',supplier:7},
+      '/datasource/list':[{id:'7',name:'测试产线',type:'mysql'}],
+      '/chat/start':{id:'901',datasource:'7',brief:'测试预览'},
+      '/chat/record/902/log':history, '/chat/record/902/usage':{...history,steps:[]},
+      '/chat/list':[{id:'901',brief:'测试预览'}],
+      '/chat/901/with_data':{id:'901',records:[{id:'902',question:'样例输入',finish:true,...history}]},
+    }
+    return route.fulfill({json:{code:0,data:result[path] ?? []}})
+  })
+  await page.goto('/')
+  await page.locator('#datasource').selectOption('7')
+  await page.locator('#question').fill('样例输入')
+  await page.locator('#question').press('Control+Enter')
+  await page.waitForFunction(() => !!window.traceSend)
+  const send = value => page.evaluate(e => window.traceSend(e), {...step,...value})
+  await send({phase:'start',status:'running',preset_details:{inputs}})
+  await send({phase:'delta',reasoning})
+  const preview = page.locator('.preset-preview')
+  await expect(preview).toHaveText('第二行 第三行 第四行')
+  await page.getByRole('button',{name:'执行详情'}).click()
+  const dialog = page.locator('.execution-dialog')
+  const row = dialog.locator('[data-step-id="99"]')
+  await row.locator(':scope > summary').click()
+  await expect(row.locator('.preset-field[open]')).toHaveCount(0)
+  await row.getByText('思考过程',{exact:true}).click()
+  await expect(row.getByText(/第一行/)).toBeVisible()
+  await send({phase:'delta',reasoning:'\n'+'测试换行'.repeat(200)})
+  await expect(preview).toContainText('测试换行')
+  expect(await preview.evaluate(el => el.offsetHeight <= 3 * parseFloat(getComputedStyle(el).lineHeight) + 1)).toBe(true)
+  await send({phase:'delta',output:'["产品","日期"]'})
+  await expect(preview).toHaveCount(0)
+  await expect(row.locator('[data-field=reasoning]')).toHaveJSProperty('open',true)
+  await send({phase:'done',status:'success',preset_details})
+  await page.evaluate(() => window.traceDone())
+  await expect(row.getByText('提取的关键词',{exact:true})).toBeVisible()
+  await page.reload()
+  await page.getByRole('button',{name:'测试预览',exact:true}).click()
+  await page.getByRole('button',{name:'执行详情'}).click()
+  await dialog.locator('.trace-stage > summary').click()
+  await row.locator(':scope > summary').click()
+  await expect(row.locator('.preset-field[open]')).toHaveCount(0)
+  for (const [label,value] of [['系统提示词','测试提示词'],['输入','样例输入'],['思考过程',reasoning],
+    ['模型输出',preset_details.output],['提取的关键词','产品,日期'],['扩展关键词','产品,日期,时间']]) {
+    const field = row.locator('.preset-field').filter({has:page.getByText(label,{exact:true})})
+    await field.locator('summary').click()
+    await expect(field.locator('pre')).toHaveText(value)
+  }
+  await expect(row.locator('.preset-field[open]')).toHaveCount(6)
+  await expect(preview).toHaveCount(0)
+})

@@ -8,6 +8,7 @@ from sqlalchemy import Select, and_, select, update
 from sqlalchemy import desc, func
 from sqlalchemy.orm import aliased
 
+from apps.agent.tracing import preset_details, step_fields, token_count
 from apps.chat.models.chat_model import Chat, ChatRecord, CreateChat, ChatInfo, RenameChat, ChatQuestion, ChatLog, \
     TypeEnum, OperationEnum, ChatRecordResult, ChatLogHistory, ChatLogHistoryItem, ChatItem
 from apps.datasource.crud.datasource import get_ds
@@ -400,7 +401,8 @@ def get_chat_with_records(session: SessionDep, chart_id: int, current_user: Curr
                    ChatRecord.question, ChatRecord.sql_answer, ChatRecord.sql, ChatRecord.datasource,
                    ChatRecord.chart_answer, ChatRecord.chart, ChatRecord.analysis, ChatRecord.predict,
                    ChatRecord.datasource_select_answer, ChatRecord.analysis_record_id, ChatRecord.predict_record_id,
-                   ChatRecord.regenerate_record_id,
+                   ChatRecord.regenerate_record_id, ChatRecord.execution_mode, ChatRecord.execution_route,
+                   ChatRecord.execution_status, ChatRecord.execution_meta,
                    ChatRecord.recommended_question, ChatRecord.first_chat,
                    ChatRecord.finish, ChatRecord.error,
                    latest_sql_reasoning.label('sql_reasoning_content'),
@@ -424,7 +426,8 @@ def get_chat_with_records(session: SessionDep, chart_id: int, current_user: Curr
                       ChatRecord.question, ChatRecord.sql_answer, ChatRecord.sql, ChatRecord.datasource,
                       ChatRecord.chart_answer, ChatRecord.chart, ChatRecord.analysis, ChatRecord.predict,
                       ChatRecord.datasource_select_answer, ChatRecord.analysis_record_id, ChatRecord.predict_record_id,
-                      ChatRecord.regenerate_record_id,
+                      ChatRecord.regenerate_record_id, ChatRecord.execution_mode, ChatRecord.execution_route,
+                      ChatRecord.execution_status, ChatRecord.execution_meta,
                       ChatRecord.recommended_question, ChatRecord.first_chat,
                       ChatRecord.finish, ChatRecord.error, ChatRecord.data, ChatRecord.predict_data).where(
             and_(ChatRecord.create_by == current_user.id, ChatRecord.chat_id == chart_id)).order_by(
@@ -437,36 +440,27 @@ def get_chat_with_records(session: SessionDep, chart_id: int, current_user: Curr
     record_ids = [row.id for row in result]
     token_usage_map = {}
 
+    partial_usage = set()
     if record_ids:
         # 查询所有相关ChatLog的token_usage
-        log_stmt = select(ChatLog.pid, ChatLog.token_usage).where(
+        log_stmt = select(ChatLog.pid, ChatLog.token_usage, ChatLog.local_operation, ChatLog.step_meta).where(
             and_(
                 ChatLog.pid.in_(record_ids),
-                ChatLog.local_operation == False,
-                ChatLog.operate != OperationEnum.GENERATE_RECOMMENDED_QUESTIONS,
-                ChatLog.token_usage.is_not(None)  # 排除token_usage为空的记录
+                ChatLog.type == TypeEnum.CHAT,
+                ChatLog.operate != OperationEnum.GENERATE_RECOMMENDED_QUESTIONS
             )
         )
         log_results = session.execute(log_stmt).all()
 
         # 按pid分组计算total_tokens总和
-        for pid, token_usage in log_results:
-            if pid and token_usage is not None:
-                tokens_to_add = 0
-
-                if isinstance(token_usage, dict):
-                    # 处理字典类型: {"input_tokens": 961, "total_tokens": 1006, "output_tokens": 45}
-                    if token_usage:  # 非空字典
-                        if "total_tokens" in token_usage:
-                            token_value = token_usage["total_tokens"]
-                            if isinstance(token_value, (int, float)):
-                                tokens_to_add = int(token_value)
-                elif isinstance(token_usage, (int, float)):
-                    tokens_to_add = int(token_usage)
-                if tokens_to_add > 0:
-                    if pid not in token_usage_map:
-                        token_usage_map[pid] = 0
-                    token_usage_map[pid] += tokens_to_add
+        for pid, token_usage, local, meta in log_results:
+            if local and not (meta or {}).get("model_diagnosis"):
+                continue
+            count = token_count(token_usage)
+            if count is None:
+                partial_usage.add(pid)
+            else:
+                token_usage_map[pid] = token_usage_map.get(pid, 0) + count
 
     for row in result:
         # 计算耗时
@@ -486,7 +480,9 @@ def get_chat_with_records(session: SessionDep, chart_id: int, current_user: Curr
                 ChatRecordResult(id=row.id, chat_id=row.chat_id, ai_modal_id=row.ai_modal_id, create_time=row.create_time,
                                  finish_time=row.finish_time,
                                  duration=duration,
-                                 total_tokens=total_tokens,
+                                 total_tokens=total_tokens, usage_partial=row.id in partial_usage,
+                                 execution_mode=row.execution_mode, execution_route=row.execution_route,
+                                 execution_status=row.execution_status, execution_meta=row.execution_meta,
                                  question=row.question, sql_answer=row.sql_answer, sql=row.sql,
                                  datasource=row.datasource,
                                  chart_answer=row.chart_answer, chart=row.chart,
@@ -506,7 +502,9 @@ def get_chat_with_records(session: SessionDep, chart_id: int, current_user: Curr
                 ChatRecordResult(id=row.id, chat_id=row.chat_id, ai_modal_id=row.ai_modal_id, create_time=row.create_time,
                                  finish_time=row.finish_time,
                                  duration=duration,
-                                 total_tokens=total_tokens,
+                                 total_tokens=total_tokens, usage_partial=row.id in partial_usage,
+                                 execution_mode=row.execution_mode, execution_route=row.execution_route,
+                                 execution_status=row.execution_status, execution_meta=row.execution_meta,
                                  question=row.question, sql_answer=row.sql_answer, sql=row.sql,
                                  datasource=row.datasource,
                                  chart_answer=row.chart_answer, chart=row.chart,
@@ -606,11 +604,14 @@ def format_record(record: ChatRecordResult):
     _dict.pop('analysis_reasoning_content', None)
     _dict.pop('predict_reasoning_content', None)
 
+    if record.execution_mode:
+        _dict['sql_answer'] = None
+        _dict['chart_answer'] = None
     return _dict
 
 
 def get_chat_log_history(session: SessionDep, chat_record_id: int, current_user: CurrentUser,
-                         without_steps: bool = False) -> ChatLogHistory:
+                         without_steps: bool = False, *, public: bool = False) -> ChatLogHistory:
     """
     获取ChatRecord的详细历史记录
 
@@ -628,105 +629,52 @@ def get_chat_log_history(session: SessionDep, chat_record_id: int, current_user:
         trans = i18n(lang=current_user.language)
         raise SingleMessageError(trans('i18n_permission.permission_resource_limit'))
 
-    # 2. 查询与该ChatRecord相关的所有ChatLog记录
-    chat_logs = session.query(ChatLog).filter(
-        ChatLog.pid == chat_record_id,
-        ChatLog.operate != OperationEnum.GENERATE_RECOMMENDED_QUESTIONS
-    ).order_by(ChatLog.start_time).all()
-
-    # 3. 计算总的时间和token信息
-    total_tokens = 0
-    steps = []
-
-    for log in chat_logs:
-        # 计算单条记录的token消耗
-        log_tokens = 0
-        if log.token_usage is not None:
-            if isinstance(log.token_usage, dict):
-                if log.token_usage and "total_tokens" in log.token_usage:
-                    token_value = log.token_usage["total_tokens"]
-                    if isinstance(token_value, (int, float)):
-                        log_tokens = int(token_value)
-            elif isinstance(log.token_usage, (int, float)):
-                log_tokens = log.token_usage
-
-        # 累加到总token消耗
-        total_tokens += log_tokens
-
-        if not without_steps:
-            # 计算单条记录的耗时
-            duration = None
-            if log.start_time and log.finish_time:
-                try:
-                    time_diff = log.finish_time - log.start_time
-                    duration = round(time_diff.total_seconds(), 2)
-                except Exception:
-                    duration = None
-
-            # 获取操作类型的枚举名称
-            operate_name = None
-            message = None
-            if log.operate:
-                # 如果是OperationEnum枚举实例
-                if isinstance(log.operate, OperationEnum):
-                    operate_name = log.operate.name
-                # 如果是字符串，尝试从枚举值获取名称
-                elif isinstance(log.operate, str):
-                    try:
-                        # 通过枚举值找到对应的枚举实例
-                        for enum_item in OperationEnum:
-                            if enum_item.value == log.operate:
-                                operate_name = enum_item.name
-                                break
-                    except Exception:
-                        operate_name = log.operate
-                else:
-                    operate_name = str(log.operate)
-
-                if log.messages is not None:
-                    message = log.messages
-                    if not log.operate == OperationEnum.CHOOSE_TABLE:
-                        try:
-                            message = orjson.loads(log.messages)
-                        except Exception:
-                            pass
-
-            # 创建ChatLogHistoryItem
-            history_item = ChatLogHistoryItem(
-                summary=log.token_usage.get("summary") if isinstance(log.token_usage, dict) else None,
-                start_time=log.start_time,
-                finish_time=log.finish_time,
-                duration=duration,
-                total_tokens=log_tokens,
-                operate=operate_name,
-                local_operation=log.local_operation,
-                error=log.error,
-                message=message,
-                reasoning_content=log.reasoning_content,
-                table_count=log.token_usage.get('table_count') if isinstance(log.token_usage, dict) else None,
-            )
-
-            steps.append(history_item)
-
-    # 4. 计算总耗时（使用ChatRecord的时间）
-    total_duration = None
-    if chat_record.create_time and chat_record.finish_time:
-        try:
-            time_diff = chat_record.finish_time - chat_record.create_time
-            total_duration = round(time_diff.total_seconds(), 2)
-        except Exception:
-            total_duration = None
-
-    # 5. 创建并返回ChatLogHistory对象
-    chat_log_history = ChatLogHistory(
-        start_time=chat_record.create_time,  # 使用ChatRecord的create_time
-        finish_time=chat_record.finish_time,  # 使用ChatRecord的finish_time
-        duration=total_duration,
-        total_tokens=total_tokens,
-        steps=steps
+    query = session.query(ChatLog).filter(
+        ChatLog.type == TypeEnum.CHAT, ChatLog.pid == chat_record_id,
+        ChatLog.operate != OperationEnum.GENERATE_RECOMMENDED_QUESTIONS,
     )
-
-    return chat_log_history
+    if without_steps:
+        query = query.with_entities(ChatLog.local_operation, ChatLog.token_usage, ChatLog.step_meta)
+    else:
+        query = query.order_by(ChatLog.step_index.asc().nulls_last(), ChatLog.start_time, ChatLog.id)
+    total = 0
+    partial = False
+    steps = []
+    for log in query.all():
+        if not log.local_operation or (log.step_meta or {}).get("model_diagnosis"):
+            count = token_count(log.token_usage)
+            partial |= count is None
+            total += count or 0
+        if without_steps:
+            continue
+        fields = step_fields(log)
+        message = log.messages
+        if isinstance(message, str) and log.operate != OperationEnum.CHOOSE_TABLE:
+            try:
+                message = orjson.loads(message)
+            except orjson.JSONDecodeError:
+                pass
+        usage = log.token_usage if isinstance(log.token_usage, dict) else {}
+        # Only disclose the preset projection after the record ownership/workspace check above.
+        if public and chat_record.execution_mode == "preset" and log.step_index is not None:
+            fields["preset_details"] = preset_details(log, chat_record)
+        redact = public and (log.step_index is not None or chat_record.execution_mode is not None)
+        steps.append(ChatLogHistoryItem(
+            **fields, start_time=log.start_time, finish_time=log.finish_time,
+            local_operation=log.local_operation, error=log.error,
+            summary=None if redact else usage.get("summary"),
+            message=None if redact else message,
+            reasoning_content=None if redact else log.reasoning_content,
+        ))
+    duration = None
+    if chat_record.create_time and chat_record.finish_time:
+        duration = round((chat_record.finish_time - chat_record.create_time).total_seconds(), 2)
+    return ChatLogHistory(
+        start_time=chat_record.create_time, finish_time=chat_record.finish_time, duration=duration,
+        total_tokens=total, usage_partial=partial, steps=steps,
+        execution_mode=chat_record.execution_mode, execution_route=chat_record.execution_route,
+        execution_status=chat_record.execution_status, execution_meta=chat_record.execution_meta,
+    )
 
 
 def get_chat_brief_generate(session: SessionDep, chat_id: int):
@@ -739,7 +687,8 @@ def get_chat_brief_generate(session: SessionDep, chat_id: int):
 
 def list_generate_sql_logs(session: SessionDep, chart_id: int) -> List[ChatLog]:
     stmt = select(ChatLog).where(
-        and_(ChatLog.pid.in_(select(ChatRecord.id).where(and_(ChatRecord.chat_id == chart_id))),
+        and_(ChatLog.pid.in_(select(ChatRecord.id).where(
+            ChatRecord.chat_id == chart_id, ChatRecord.execution_status.is_distinct_from("cancelled"))),
              ChatLog.type == TypeEnum.CHAT, ChatLog.operate == OperationEnum.GENERATE_SQL)).order_by(
         ChatLog.start_time, ChatLog.id)
     latest_by_record = {}
@@ -751,7 +700,8 @@ def list_generate_sql_logs(session: SessionDep, chart_id: int) -> List[ChatLog]:
 
 def list_generate_chart_logs(session: SessionDep, chart_id: int) -> List[ChatLog]:
     stmt = select(ChatLog).where(
-        and_(ChatLog.pid.in_(select(ChatRecord.id).where(and_(ChatRecord.chat_id == chart_id))),
+        and_(ChatLog.pid.in_(select(ChatRecord.id).where(
+            ChatRecord.chat_id == chart_id, ChatRecord.execution_status.is_distinct_from("cancelled"))),
              ChatLog.type == TypeEnum.CHAT, ChatLog.operate == OperationEnum.GENERATE_CHART)).order_by(
         ChatLog.start_time)
     result = session.execute(stmt).all()
@@ -839,7 +789,7 @@ def create_chat(session: SessionDep, current_user: CurrentUser, create_chat_obj:
     return chat_info
 
 
-def save_question(session: SessionDep, current_user: CurrentUser, question: ChatQuestion) -> ChatRecord:
+def save_question(session: SessionDep, current_user: CurrentUser, question: ChatQuestion, *, trace=None) -> ChatRecord:
     if not question.chat_id:
         raise Exception("ChatId cannot be None")
     if not question.question or question.question.strip() == '':
@@ -851,6 +801,8 @@ def save_question(session: SessionDep, current_user: CurrentUser, question: Chat
         raise Exception(f"Chat with id {question.chat_id} not found")
 
     record = ChatRecord()
+    if trace:
+        record.sqlmodel_update(trace.record_fields("running"))
     record.question = question.question
     record.chat_id = chat.id
     record.create_time = datetime.datetime.now()
@@ -903,12 +855,14 @@ def save_analysis_predict_record(session: SessionDep, base_record: ChatRecord, a
 
 def start_log(session: SessionDep, ai_modal_id: int = None, ai_modal_name: str = None, operate: OperationEnum = None,
               record_id: int = None, full_message: Union[list[dict], dict] = None,
-              local_operation: bool = False) -> ChatLog:
+              local_operation: bool = False, trace=None) -> ChatLog:
     if session.get(ChatRecord, record_id, with_for_update={"read": True}) is None:
         raise SingleMessageError("Chat record has been deleted")
     log = ChatLog(type=TypeEnum.CHAT, operate=operate, pid=record_id, ai_modal_id=ai_modal_id, base_modal=ai_modal_name,
                   messages=full_message, start_time=datetime.datetime.now(), local_operation=local_operation)
 
+    if trace:
+        log.sqlmodel_update(trace.start(operate, local_operation))
     result = ChatLog(**log.model_dump())
 
     session.add(log)
@@ -925,6 +879,9 @@ def end_log(session: SessionDep, log: ChatLog, full_message: Union[list[dict], d
             token_usage=None) -> ChatLog:
     if token_usage is None:
         token_usage = {}
+    if log.step_index is not None:
+        log.status = "timeout" if (log.step_meta or {}).get("error_kind") == "timeout" else (
+            "failed" if log.error else "success")
     log.messages = full_message
     log.token_usage = token_usage
     log.finish_time = datetime.datetime.now()
@@ -934,7 +891,7 @@ def end_log(session: SessionDep, log: ChatLog, full_message: Union[list[dict], d
         messages=log.messages,
         token_usage=log.token_usage,
         finish_time=log.finish_time,
-        reasoning_content=log.reasoning_content
+        reasoning_content=log.reasoning_content, status=log.status, step_meta=log.step_meta, error=log.error
     )
     session.execute(stmt)
     session.commit()
@@ -944,8 +901,11 @@ def end_log(session: SessionDep, log: ChatLog, full_message: Union[list[dict], d
 
 def trigger_log_error(session: SessionDep, log: ChatLog) -> ChatLog:
     log.error = True
+    log.finish_time = log.finish_time or datetime.datetime.now()
+    if log.step_index is not None:
+        log.status = "timeout" if (log.step_meta or {}).get("error_kind") == "timeout" else "failed"
     stmt = update(ChatLog).where(and_(ChatLog.id == log.id)).values(
-        error=True
+        error=True, finish_time=log.finish_time, status=log.status, step_meta=log.step_meta
     )
     session.execute(stmt)
     session.commit()
@@ -1190,9 +1150,9 @@ def save_error_message(session: SessionDep, record_id: int, message: str) -> Cha
     session.commit()
 
     # log error finish
-    stmt = update(ChatLog).where(and_(ChatLog.pid == record.id, ChatLog.finish_time.is_(None))).values(
+    stmt = update(ChatLog).where(and_(ChatLog.type == TypeEnum.CHAT, ChatLog.pid == record.id, ChatLog.finish_time.is_(None))).values(
         finish_time=record.finish_time,
-        error=True
+        status="failed", error=True
     )
     session.execute(stmt)
     session.commit()
@@ -1220,19 +1180,30 @@ def save_sql_exec_data(session: SessionDep, record_id: int, data: str) -> ChatRe
     return result
 
 
-def finish_record(session: SessionDep, record_id: int) -> ChatRecord:
+def finish_record(session: SessionDep, record_id: int, *, trace=None, status=None, active_log=None) -> ChatRecord:
     if not record_id:
         raise Exception("Record id cannot be None")
     record = get_chat_record_by_id(session, record_id)
 
     record.finish = True
     record.finish_time = datetime.datetime.now()
+    fields = trace.record_fields(status or ("failed" if record.error else "success")) if trace else {}
+    if status == "cancelled":
+        unfinished = (ChatLog.pid == record_id, ChatLog.type == TypeEnum.CHAT, ChatLog.finish_time.is_(None))
+        if active_log is not None:
+            session.execute(update(ChatLog).where(*unfinished, ChatLog.id == active_log.id)
+                            .values(token_usage=active_log.token_usage, messages=active_log.messages,
+                                    reasoning_content=active_log.reasoning_content))
+        session.execute(update(ChatLog).where(*unfinished).values(
+            finish_time=record.finish_time, error=False, status="cancelled"))
+    if fields:
+        record.sqlmodel_update(fields)
 
     result = ChatRecord(**record.model_dump())
 
     stmt = update(ChatRecord).where(and_(ChatRecord.id == record.id)).values(
         finish=record.finish,
-        finish_time=record.finish_time
+        finish_time=record.finish_time, **fields
     )
 
     session.execute(stmt)

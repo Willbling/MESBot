@@ -1,3 +1,4 @@
+import { createExecutionUI } from './execution.js'
 import { resultView, tool } from './results.js'
 import { initLayout, fillPicker, profile, resetView, setChatSidebar, showPage } from './workspace.js'
 import { createFeedback } from './feedback.js'
@@ -835,238 +836,15 @@ function resetThread(...children) {
   for (const panel of $('thread').querySelectorAll('.result-panel')) panel.dispose()
   $('thread').replaceChildren(...children)
 }
-const operations = {
-  MATCH_REPORT: '匹配报表', COMPLETE_QUESTION: '问题补全', EXTRACT_KEYWORDS: '提取关键词', FILTER_TERMS: '匹配术语',
-  FILTER_SQL_EXAMPLE: '匹配 SQL 示例', FILTER_CUSTOM_PROMPT: '匹配自定义提示词',
-  CHOOSE_TABLE: '匹配数据表', CHOOSE_DATASOURCE: '选择数据源', GENERATE_SQL: '生成 SQL',
-  GENERATE_SQL_WITH_PERMISSIONS: '应用数据权限', GENERATE_DYNAMIC_SQL: '生成动态 SQL',
-  EXECUTE_SQL: '执行 SQL', GENERATE_CHART: '生成图表结构', GENERATE_PICTURE: '渲染图表',
-  ANALYSIS: '分析结果', PREDICT_DATA: '预测数据',
-}
-function stepName(step) {
-  let count = step.table_count
-  if (count == null && step.operate === 'CHOOSE_TABLE' && typeof step.message === 'string') {
-    const headers = step.message.match(/^# Table: .+/gm)
-    if (headers) count = headers.length
-  }
-  const name = operations[step.operate] || step.operate
-  if (count != null) return name + ' · ' + count + ' 张表'
-  const unit = { MATCH_REPORT: '份报表', FILTER_TERMS: '个术语', FILTER_SQL_EXAMPLE: '条示例' }[step.operate]
-  const matches = step.match_count ??
-    (step.local_operation && Array.isArray(step.message) ? step.message.length : null)
-  return unit && matches != null ? name + ' · ' + matches + ' ' + unit : name
-}
-function traceField(container, label, value) {
-  if (value == null || value === '') return
-  container.append(element('small', label, 'meta'),
-    element('pre', typeof value === 'string' ? value : JSON.stringify(value, null, 2)))
-}
-function executionStepContent(step) {
-  const content = element('div')
-  if (Array.isArray(step.message) && !step.local_operation) {
-    const messages = step.message
-    const final = messages[messages.length - 1]
-    const role = final?.type || final?.role
-    const hasOutput = role === 'ai' || role === 'assistant'
-    const inputs = hasOutput ? messages.slice(0, -1) : messages
-    const labels = {system: '系统提示词', human: '输入', user: '输入', ai: '上下文回复', assistant: '上下文回复'}
-    for (const message of inputs)
-      traceField(content, labels[message?.type || message?.role] || '消息', message?.content ?? message)
-    traceField(content, '模型推理', step.reasoning_content)
-    if (hasOutput) traceField(content, '模型输出', final.content ?? final)
-  } else {
-    traceField(content, '模型推理', step.reasoning_content)
-    traceField(content, '运行结果', step.message)
-  }
-  traceField(content, '步骤说明', step.summary)
-  if (!content.childElementCount) content.textContent = '此步骤没有记录内容。'
-  return content
-}
-const tokenFormat = new Intl.NumberFormat('en-US')
-function executionMonitor(question, saved) {
-  const bar = element('div', null, 'usage-bar')
-  const tokens = element('span')
-  const time = element('span')
-  const inspect = tool('执行详情', 'log', open)
-  inspect.append('执行详情')
-  bar.append(tokens, time, inspect)
-  const started = performance.now()
-  const events = new Map()
-  let running = !saved, recordId = saved?.id, total = saved?.total_tokens ?? 0
-  let duration = saved?.duration, drawer, timer
-  const seconds = value => value == null ? '—' : Number(value).toFixed(2) + ' s'
-  const elapsed = since => (performance.now() - since) / 1000
+const { executionMonitor, stepName } = createExecutionUI({ element, detail, tool, request })
 
-  function tick() {
-    if (running) duration = elapsed(started)
-    tokens.textContent = '消耗 Tokens ' + tokenFormat.format(total)
-    time.textContent = '耗时 ' + (duration == null ? '—' : Math.floor(duration) + ' s')
-    if (!drawer) return
-    drawer.tokens.textContent = tokenFormat.format(total)
-    drawer.time.textContent = seconds(duration)
-    for (const [key, step] of events) {
-      const row = drawer.rows.get(key)
-      if (row && step.phase === 'start') row.time.textContent = seconds(elapsed(step.started))
-    }
-  }
-
-  function paint(key, step) {
-    if (!drawer) return
-    let row = drawer.rows.get(key)
-    if (!row) {
-      const name = element('span', null, 'step-name')
-      const usage = element('span', null, 'step-usage')
-      const time = element('span')
-      const icon = element('span', null, 'step-state')
-      const content = element('div')
-      const group = detail('', content)
-      group.firstChild.append(name, usage, time, icon)
-      drawer.body.append(group)
-      row = {group, name, usage, time, icon, content}
-      drawer.rows.set(key, row)
-    }
-    row.name.textContent = stepName(step)
-    row.usage.textContent = step.total_tokens > 0 ? tokenFormat.format(step.total_tokens) + ' tokens' : ''
-    row.time.textContent = seconds(step.phase === 'start' ? elapsed(step.started) : step.duration)
-    const [symbol, state] = {done:['✓','完成'], error:['×','失败'], start:['','执行中']}[step.phase] || ['–','未完成']
-    row.icon.textContent = symbol
-    row.icon.setAttribute('role','img')
-    row.icon.setAttribute('aria-label',state)
-    row.icon.title = state
-    row.icon.dataset.phase = step.phase
-    const refresh = () => {
-      if (row.group.open) row.content.replaceChildren(executionStepContent(step.trace
-        ? {...step, reasoning_content:step.trace.thought.textContent, message:step.trace.output.textContent}
-        : step))
-    }
-    row.refresh = refresh
-    row.group.ontoggle = refresh
-    refresh()
-  }
-
-  async function loadDetails(view) {
-    if (!recordId || !view) return
-    try {
-      const log = await request('/chat/record/' + encodeURIComponent(recordId) + '/log')
-      if (drawer !== view) return
-      total = log.total_tokens ?? total
-      duration = log.duration ?? duration
-      tick()
-      view.note.textContent = log.steps?.length || events.size ? '' : '暂无步骤日志。'
-      if (!log.steps?.length) return
-      const expanded = [...view.rows.values()].map(row => row.group.open)
-      for (const row of view.rows.values()) row.group.remove()
-      view.rows.clear()
-      for (const [index, step] of log.steps.entries()) {
-        paint(index, {...step, phase:step.error ? 'error' : step.finish_time ? 'done' : 'unfinished'})
-        view.rows.get(index).group.open = Boolean(expanded[index])
-      }
-    } catch (err) {
-      if (drawer === view) view.note.textContent = err.message
-    }
-  }
-
-  function open() {
-    const dialog = element('dialog', null, 'execution-dialog')
-    dialog.setAttribute('aria-label','执行详情')
-    const header = element('header')
-    const close = element('button','关闭')
-    let closing = false
-    function dismiss() {
-      if (closing) return
-      closing = true
-      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return dialog.close()
-      const slide = dialog.animate(
-        [{transform:getComputedStyle(dialog).transform}, {transform:'translateX(100%)'}],
-        {duration:200, easing:'ease-in', fill:'forwards'},
-      )
-      slide.onfinish = slide.oncancel = () => dialog.close()
-    }
-    close.onclick = dismiss
-    dialog.oncancel = event => { event.preventDefault(); dismiss() }
-    dialog.onclick = event => {
-      if (event.target === dialog && event.clientX < dialog.getBoundingClientRect().left) dismiss()
-    }
-    header.append(element('strong','执行详情'),close)
-    const body = element('section',null,'execution-dialog-body')
-    body.tabIndex = 0
-    const stats = element('div',null,'execution-stats')
-    const note = element('p',null,'meta')
-    drawer = {body, note, rows:new Map(), tokens:element('strong'), time:element('strong')}
-    for (const [label, value] of [['消耗 Tokens',drawer.tokens],['耗时',drawer.time]]) {
-      const stat = element('div')
-      stat.append(element('small',label,'meta'),value)
-      stats.append(stat)
-    }
-    traceField(body,'本轮问题',question)
-    body.append(stats, element('strong','执行详情'), note)
-    dialog.append(header,body)
-    document.body.append(dialog)
-    dialog.onclose = () => { drawer = null; dialog.remove() }
-    dialog.showModal()
-    events.forEach((event,key) => paint(key,event))
-    tick()
-    if (!running) {
-      if (!events.size && recordId) note.textContent = '正在读取日志…'
-      loadDetails(drawer)
-    }
-  }
-
-  tick()
-  if (running) timer = setInterval(tick, 200)
-  return {
-    bar,
-    identify(id) { recordId = id },
-    update(event, trace) {
-      if (!running) return
-      const previous = events.get(event.id)
-      const step = previous || {started:performance.now(), phase:'start', operate:event.operate}
-      if (event.phase !== 'delta') {
-        total -= step.total_tokens || 0
-        Object.assign(step, event)
-        total += step.total_tokens || 0
-        step.summary = event.result
-        if (step.phase !== 'start') step.duration ??= elapsed(step.started)
-      }
-      events.set(event.id, step)
-      step.trace = trace
-      if (!previous || event.phase !== 'delta') { paint(event.id,step); tick() }
-    },
-    flush() {
-      if (!drawer) return
-      for (const [id,step] of events) {
-        if (step.phase === 'start') drawer.rows.get(id)?.refresh()
-      }
-    },
-    async stop(final) {
-      clearInterval(timer)
-      tick()
-      running = false
-      for (const [id,step] of events) {
-        if (step.phase === 'start') {
-          step.phase = 'unfinished'
-          step.duration = elapsed(step.started)
-          paint(id,step)
-        }
-      }
-      if (!recordId || !final) return
-      if (drawer) return loadDetails(drawer)
-      try {
-        const usage = await request('/chat/record/' + encodeURIComponent(recordId) + '/usage')
-        total = usage.total_tokens ?? total
-        duration = usage.duration ?? duration
-        tick()
-      } catch { /* The streamed totals remain available. */ }
-    },
-  }
-}
 function turn(question, model, saved) {
-  const monitor = executionMonitor(question, saved)
   const box = element('article', null, 'turn')
   $('thread').append(element('p', question, 'user-bubble'))
   if (model) box.append(element('small', model, 'meta'))
   const list = element('ol')
   const steps = detail('执行过程', list)
+  const monitor = executionMonitor(question, saved, steps, list)
   steps.className = 'execution-steps'
   steps.open = !saved
   box.append(steps)
@@ -1098,6 +876,10 @@ function turn(question, model, saved) {
     monitor,
     identify: monitor.identify,
     update(event) {
+      if (event.trace_version === 2) {
+        monitor.update(event)
+        return
+      }
       let row = trace.get(event.id)
       if (!row) {
         const content = element('div', null, 'trace-content')
@@ -1186,7 +968,9 @@ function savedRecord(record) {
   }
   if (record.chart) card.add('已生成图表配置')
   if (record.analysis) card.monitor.bar.before(element('p', record.analysis))
-  if (record.error) {
+  if (record.execution_status === 'cancelled') {
+    card.monitor.bar.before(element('p', '任务已停止', 'meta'))
+  } else if (record.error) {
     showQuestionError(card, record.error)
   } else card.add(record.finish ? '已结束' : '尚无完成记录')
   let loaded = false
@@ -1194,10 +978,10 @@ function savedRecord(record) {
     if (!card.steps.open || loaded) return
     loaded = true
     try {
-      const log = await request('/chat/record/' + encodeURIComponent(record.id) + '/log')
-      if (!log.steps?.length) return
+      const events = await card.monitor.loadDetails()
+      if (!events?.size || [...events.values()].some(step => step.trace_version === 2)) return
       card.steps.querySelector('ol').replaceChildren()
-      for (const [id, step] of log.steps.entries()) {
+      for (const [id, step] of events) {
         const messages = step.message
         const output = Array.isArray(messages) && !step.local_operation
           ? messages.filter(msg => ['ai', 'assistant'].includes(msg.type || msg.role)).at(-1)?.content
@@ -1294,6 +1078,35 @@ async function send() {
     recordId,
     chart,
     hasData = false
+  let cancelled = false, stopping = false, sent = false
+  const stop = $('stop')
+  const task = controller
+  function resetStop() {
+    stop.disabled = false
+    stop.title = '停止任务'
+    stop.setAttribute('aria-label', stop.title)
+  }
+  resetStop()
+  async function cancelTask() {
+    if (ended || failed || cancelled || sent) return
+    stopping = true
+    stop.disabled = true
+    stop.title = '正在停止'
+    stop.setAttribute('aria-label', stop.title)
+    card.monitor.stopping()
+    if (!recordId) return
+    sent = true
+    try {
+      await request('/mes/chat/record/' + encodeURIComponent(recordId) + '/stop', {method:'POST'})
+    } catch (err) {
+      if (controller !== task || ended || failed || cancelled) return
+      stopping = sent = false
+      resetStop()
+      card.monitor.stopping(false)
+      status('未能确认停止，请重试。' + err.message)
+    }
+  }
+  stop.onclick = cancelTask
   try {
     const stream = await request(
       '/mes/chat/question',
@@ -1308,15 +1121,19 @@ async function send() {
       ),
     )
     await consume(stream, (event) => {
+      if (event.record_id || event.type === 'id') {
+        recordId = event.record_id || event.id
+        card.identify(recordId)
+        if (stopping && !sent) void cancelTask()
+      }
       switch (event.type) {
+        case 'cancelled':
+          cancelled = true
+          break
         case 'execution-step':
-          recordId = event.record_id
-          card.identify(recordId)
           card.update(event)
           break
         case 'id': {
-          recordId = event.id
-          card.identify(recordId)
           const listed = history.find(chat => String(chat.id) === String(current.id))
           if (listed) listed.latest_record_time = new Date().toISOString()
           renderHistory()
@@ -1356,6 +1173,11 @@ async function send() {
           break
       }
     })
+    if (cancelled) {
+      card.box.querySelector('.candidate-sql')?.remove()
+      card.monitor.bar.before(element('p', '任务已停止', 'meta'))
+      return
+    }
     if (hasData && recordId) {
       const data = await request(
         '/chat/record/' + encodeURIComponent(recordId) + '/data',
@@ -1369,13 +1191,15 @@ async function send() {
     }
   } catch (err) {
     card.interrupt()
-    const stopped = err.name === 'AbortError'
-    const message = stopped ? '已停止接收，可重新打开会话查看后端结果。' : err.message
+    const message = stopping ? '连接中断，请重新打开会话确认停止状态。' : err.message
     card.add(message)
-    card.monitor.bar.before(element('p', message, stopped ? 'meta' : 'error'))
+    card.monitor.bar.before(element('p', message, 'error'))
   } finally {
     card.steps.open = false
-    void card.monitor.stop(failed || ended)
+    stop.onclick = null
+    resetStop()
+    void card.monitor.stop(cancelled || failed || ended, cancelled ? 'cancelled'
+      : failed ? 'failed' : ended ? 'success' : 'disconnected')
     if (current && recordId && (failed || ended)) feedback.attach(card.box, current.id, recordId, new Date())
     if (followStream) chatScroll.scrollTop = chatScroll.scrollHeight
     controller = null
@@ -1389,7 +1213,6 @@ $('new').onclick = $('new-compact').onclick = () => guarded(() => {
 })
 $('reload').onclick = () => guarded(refresh)
 $('logout').onclick = () => { if (feedback.close()) logout() }
-$('stop').onclick = () => controller?.abort()
 $('composer').onsubmit = (e) => {
   e.preventDefault()
   void guarded(send)

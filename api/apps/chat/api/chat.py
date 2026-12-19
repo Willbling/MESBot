@@ -123,7 +123,7 @@ async def chat_predict_data(session: SessionDep, current_user: CurrentUser, chat
 @router.get("/record/{chat_record_id}/log", summary=f"{PLACEHOLDER_PREFIX}get_record_log")
 async def chat_record_log(session: SessionDep, current_user: CurrentUser, chat_record_id: int):
     def inner():
-        return get_chat_log_history(session, chat_record_id, current_user)
+        return get_chat_log_history(session, chat_record_id, current_user, public=True)
 
     return await asyncio.to_thread(inner)
 

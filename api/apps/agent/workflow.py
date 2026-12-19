@@ -1,4 +1,5 @@
 """Bounded recovery for MES questions. Each attempt uses the base SQL and permission pipeline."""
+import asyncio
 import json
 import re
 from time import monotonic
@@ -7,6 +8,8 @@ from openai import APITimeoutError
 from sqlalchemy import select
 from sqlglot import exp, parse_one
 
+from apps.agent.cancellation import QuestionRun, register, forget, query_scope
+from apps.agent.tracing import ExecutionTrace, preset_details, step_fields
 from apps.chat.curd.chat import end_log
 from apps.chat.models.chat_model import ChatRecord, HumanPromptMessage, OperationEnum
 from apps.chat.task.llm import CandidateTablesError, LLMService, process_stream
@@ -60,18 +63,63 @@ class MESQuestionService(LLMService):
     example_questions = ()
     failure = None
 
+    def init_record(self, session):
+        self.execution_trace = ExecutionTrace()
+        return super().init_record(session)
+
+    def run_task_async(self, in_chat=True, stream=True, finish_step=None):
+        from apps.chat.models.chat_model import ChatFinishStep
+
+        self.question_run = QuestionRun(asyncio.get_running_loop())
+        key = (self.current_user.oid, self.current_user.id, self.record.id)
+        register(key, self.question_run)
+        try:
+            super().run_task_async(in_chat, stream, finish_step or ChatFinishStep.GENERATE_CHART)
+        except BaseException:
+            forget(key)
+            raise
+        self.future.add_done_callback(lambda _: forget(key))
+
+    def await_result(self):
+        if self.question_run and self.trace_steps:
+            yield "data:" + json.dumps({"type": "task", "record_id": str(self.record.id)}) + "\n\n"
+        yield from super().await_result()
+
+    def run_task_cache(self, in_chat, stream, finish_step):
+        terminal = None
+        for chunk in self.run_task(in_chat, stream, finish_step):
+            if in_chat and isinstance(chunk, str) and chunk.startswith("data:"):
+                event = json.loads(chunk[5:])
+                if event.get("type") in ("finish", "error"):
+                    terminal = chunk
+                    continue
+            if not self.question_run.stopping.is_set():
+                self.chunk_list.append(chunk)
+        if self.execution_status == "cancelled":
+            self.chunk_list.append('data:{"type":"cancelled"}\n\n')
+        elif terminal is not None:
+            self.chunk_list.append(terminal)
+
     def _emit_step(self, log, phase, **fields):
-        if phase in ("done", "error"):
-            usage = log.token_usage
-            tokens = usage.get("total_tokens") if isinstance(usage, dict) else usage
-            if isinstance(tokens, (int, float)):
-                fields["total_tokens"] = int(tokens)
-            if log.start_time and log.finish_time:
-                fields["duration"] = round((log.finish_time - log.start_time).total_seconds(), 2)
-        super()._emit_step(log, phase, **fields)
+        if phase == "delta":
+            event = {"id": str(log.id), "record_id": str(log.pid), "trace_version": 2,
+                     "execution_mode": "preset", "reasoning": fields.get("reasoning"),
+                     "output": fields.get("output")}
+        else:
+            event = step_fields(log)
+            if self.execution_trace and log.step_index is not None:
+                event["execution_mode"] = "preset"
+                event["preset_details"] = preset_details(log, starting=phase == "start")
+        if phase == "start":
+            event.pop("total_tokens", None)
+            event.pop("duration", None)
+        event.update(type="execution-step", phase=phase)
+        self.chunk_list.append("data:" + json.dumps(event, ensure_ascii=False) + "\n\n")
 
     def format_task_error(self, error, message):
         detail = self.failure
+        if isinstance(error, (APITimeoutError, TimeoutError)):
+            self.execution_status = "timeout"
         if not detail:
             if isinstance(error, SingleMessageError):
                 message = str(error)
@@ -106,10 +154,11 @@ class MESQuestionService(LLMService):
         )
         try:
             started = monotonic()
-            response = self.llm.stream([HumanPromptMessage(content=prompt)], timeout=30)
+            self.diagnostic_usage = {}
+            response = self._model_stream([HumanPromptMessage(content=prompt)], timeout=30)
             try:
                 output = "".join(chunk.get("content") or "" for chunk in
-                                 guarded_chunks(process_stream(response, {}), started))
+                                 guarded_chunks(process_stream(response, self.diagnostic_usage), started))
             finally:
                 close = getattr(response, "close", None)
                 if close:
@@ -259,13 +308,16 @@ class MESQuestionService(LLMService):
     def preprocess_stream(self, messages, usage, *, operate: OperationEnum):
         seconds = COMPLETE_QUESTION_TIMEOUT if operate == OperationEnum.COMPLETE_QUESTION else 30
         started = monotonic()
-        response = self.llm.stream(messages, timeout=seconds)
+        response = self._model_stream(messages, timeout=seconds)
         try:
             yield from guarded_chunks(self._step_stream(response, usage), started, seconds=seconds)
         except PreprocessLimit as exc:
             usage["summary"] = f"{exc}，沿用问题文本继续检索"
             raise
         except (TimeoutError, APITimeoutError):
+            if self.execution_trace and operate in self.current_logs:
+                step = self.current_logs[operate]
+                step.step_meta = {**step.step_meta, "error_kind": "timeout"}
             usage["summary"] = "预处理响应超时，沿用问题文本继续检索"
             raise
         finally:
@@ -371,7 +423,9 @@ class MESQuestionService(LLMService):
         self.executed_sql = sql
         if sql.strip() in self.failed_sql:
             raise SingleMessageError(PENDING + "修订仍生成相同的失败 SQL。请确认所需的字段或关联条件。")
-        return super().execute_sql(sql)
+        with query_scope(self.question_run):
+            self.check_stop()
+            return super().execute_sql(sql)
 
     def schema_evidence(self, session, field):
         candidates = get_table_obj_by_ds(session, self.current_user, self.ds)
@@ -405,6 +459,9 @@ class MESQuestionService(LLMService):
         original_title = self.change_title
         try:
             for attempt in range(1, 4):
+                self.check_stop()
+                if self.execution_trace:
+                    self.execution_trace.attempt = attempt
                 self.executed_sql = self.candidate_sql = ""
                 try:
                     return (yield from self.sql_attempt(session, in_chat, stream, finish_step, json_result))
@@ -448,6 +505,7 @@ class MESQuestionService(LLMService):
                     else:
                         raise
                 except SQLBotDBError as exc:
+                    self.check_stop()
                     # Use the DB driver's first line, excluding the echoed statement and parameters.
                     driver = exc.__context__
                     original = getattr(driver, "orig", driver)
@@ -460,6 +518,7 @@ class MESQuestionService(LLMService):
                     self.failed_sql.add(self.executed_sql.strip())
                     reason = f"字段引用无效：{value}" if kind == "field" else (value or "数据库执行失败")
                     advice = None
+                    self.diagnostic_usage = None
                     analysis = "数据库拒绝了本次 SQL。"
                     recommendation = "请展开执行详情核对 SQL、表结构和筛选条件。"
                     clarify = False
@@ -500,11 +559,18 @@ class MESQuestionService(LLMService):
                     message = {"attempt": attempt, "candidate_sql": self.candidate_sql, "sql": self.executed_sql,
                                "error": raw_error, "database_code": db_code, "action": decision,
                                "analysis": analysis, "advice": recommendation}
-                    end_log(session, log, full_message=message)
+                    if self.execution_trace:
+                        error_kind = kind or "database"
+                        if re.search(r"timed? out|timeout", driver_message, re.I):
+                            error_kind = "timeout"
+                            if not advice:
+                                self.execution_status = "timeout"
+                        log.step_meta = {**log.step_meta, "error_kind": error_kind,
+                                         "model_diagnosis": self.diagnostic_usage is not None}
+                    log.error = True
+                    end_log(session, log, full_message=message, token_usage=self.diagnostic_usage)
                     self._step_error(session, log)
-                    if self.trace_steps:
-                        self._emit_step(log, "error", result=f"第 {attempt} 次：{reason}。{decision}")
-                        self.active_trace_log = None
+                    self.active_trace_log = None
                     if not advice:
                         if kind == "field" and self.candidate_sql.strip() == self.executed_sql.strip():
                             question = f"无法确认字段 {value} 的正确引用。请补充字段所在表或关联条件。"

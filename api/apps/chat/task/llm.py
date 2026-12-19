@@ -25,6 +25,7 @@ from sqlbot_xpack.license.license_manage import SQLBotLicenseUtil
 from sqlglot import exp
 from sqlmodel import Session
 
+from apps.agent.cancellation import QuestionStopped
 from apps.ai_model.model_factory import LLMConfig, LLMFactory, get_default_config
 from apps.chat.curd.chat import save_question, save_sql_answer, save_sql, \
     save_error_message, save_sql_exec_data, save_chart_answer, save_chart, \
@@ -359,8 +360,23 @@ class LLMService:
                     _msg = AIMessage(content=_msg_dict.get('content'))
                     self.chart_message.append(_msg)
 
+    question_run = None
+
+    def check_stop(self):
+        if self.question_run:
+            self.question_run.check()
+
+    def _model_stream(self, *args, **kwargs):
+        if self.question_run:
+            return self.question_run.stream(self.llm, *args, **kwargs)
+        return self.llm.stream(*args, **kwargs)
+
+    execution_trace = None
+    execution_status = None
+
     def init_record(self, session: Session) -> ChatRecord:
-        self.record = save_question(session=session, current_user=self.current_user, question=self.chat_question)
+        self.record = save_question(session=session, current_user=self.current_user, question=self.chat_question,
+                                    trace=self.execution_trace)
         return self.record
 
     def get_record(self):
@@ -439,7 +455,7 @@ class LLMService:
                                                                             full_message=prompt_list)
 
     def preprocess_stream(self, messages, usage, *, operate: OperationEnum):
-        return self._step_stream(self.llm.stream(messages), usage)
+        return self._step_stream(self._model_stream(messages), usage)
 
     def complete_question(self, _session: Session) -> QuestionCompletion:
         """Prepare retrieval intent once; never replace the SQL question/history."""
@@ -632,7 +648,6 @@ class LLMService:
                     full_thinking_text += chunk.get('reasoning_content')
         except Exception:
             reason = "model_error"
-            full_text = ''
 
         result_text = full_text.strip()
         if reason != "model_error" and (not result_text or result_text == 'EMPTY'
@@ -656,6 +671,8 @@ class LLMService:
         )
 
         if reason != "extracted":
+            if self.execution_trace and reason == "model_error":
+                self._step_error(_session, self.current_logs[OperationEnum.EXTRACT_KEYWORDS])
             self.chat_question.extracted_keywords = ''
             self.chat_question.expanded_keywords = ''
             return False, ''
@@ -742,7 +759,7 @@ class LLMService:
         full_thinking_text = ''
         full_analysis_text = ''
         token_usage = {}
-        res = self._step_stream(self.llm.stream(analysis_msg), token_usage)
+        res = self._step_stream(self._model_stream(analysis_msg), token_usage)
         for chunk in res:
             if chunk.get('content'):
                 full_analysis_text += chunk.get('content')
@@ -794,7 +811,7 @@ class LLMService:
         full_thinking_text = ''
         full_predict_text = ''
         token_usage = {}
-        res = self._step_stream(self.llm.stream(predict_msg), token_usage)
+        res = self._step_stream(self._model_stream(predict_msg), token_usage)
         for chunk in res:
             if chunk.get('content'):
                 full_predict_text += chunk.get('content')
@@ -858,7 +875,7 @@ class LLMService:
         full_thinking_text = ''
         full_guess_text = ''
         token_usage = {}
-        res = self._step_stream(self.llm.stream(guess_msg), token_usage)
+        res = self._step_stream(self._model_stream(guess_msg), token_usage)
         for chunk in res:
             if chunk.get('content'):
                 full_guess_text += chunk.get('content')
@@ -951,7 +968,7 @@ class LLMService:
                                                                                          msg in datasource_msg])
 
             token_usage = {}
-            res = self._step_stream(self.llm.stream(datasource_msg), token_usage)
+            res = self._step_stream(self._model_stream(datasource_msg), token_usage)
             for chunk in res:
                 if chunk.get('content'):
                     full_text += chunk.get('content')
@@ -1072,7 +1089,7 @@ class LLMService:
         full_thinking_text = ''
         full_sql_text = ''
         token_usage = {}
-        res = self._step_stream(self.llm.stream(self.sql_message), token_usage)
+        res = self._step_stream(self._model_stream(self.sql_message), token_usage)
         for chunk in res:
             if chunk.get('content'):
                 full_sql_text += chunk.get('content')
@@ -1119,7 +1136,7 @@ class LLMService:
         full_thinking_text = ''
         full_dynamic_text = ''
         token_usage = {}
-        res = self._step_stream(self.llm.stream(dynamic_sql_msg), token_usage)
+        res = self._step_stream(self._model_stream(dynamic_sql_msg), token_usage)
         for chunk in res:
             if chunk.get('content'):
                 full_dynamic_text += chunk.get('content')
@@ -1183,7 +1200,7 @@ class LLMService:
         full_thinking_text = ''
         full_filter_text = ''
         token_usage = {}
-        res = self._step_stream(self.llm.stream(permission_sql_msg), token_usage)
+        res = self._step_stream(self._model_stream(permission_sql_msg), token_usage)
         for chunk in res:
             if chunk.get('content'):
                 full_filter_text += chunk.get('content')
@@ -1244,7 +1261,7 @@ class LLMService:
         full_thinking_text = ''
         full_chart_text = ''
         token_usage = {}
-        res = self._step_stream(self.llm.stream(self.chart_message), token_usage)
+        res = self._step_stream(self._model_stream(self.chart_message), token_usage)
         for chunk in res:
             if chunk.get('content'):
                 full_chart_text += chunk.get('content')
@@ -1443,7 +1460,15 @@ class LLMService:
             raise e
 
     def finish(self, session: Session):
-        return finish_record(session=session, record_id=self.record.id)
+        log = self.active_trace_log
+        if (self.execution_status == "cancelled" and self.execution_trace and self.trace_steps
+                and log is not None and not log.local_operation):
+            if self.trace_reasoning:
+                log.reasoning_content = ''.join(self.trace_reasoning)
+            if self.trace_output and isinstance(log.messages, list):
+                log.messages = [*log.messages, {'type': 'ai', 'content': ''.join(self.trace_output)}]
+        return finish_record(session=session, record_id=self.record.id, trace=self.execution_trace,
+                             status=self.execution_status, active_log=self.active_trace_log)
 
     def execute_sql(self, sql: str):
         """Execute SQL query
@@ -1474,15 +1499,20 @@ class LLMService:
         self.chunk_list.append("data:" + orjson.dumps(event).decode() + "\n\n")
 
     def _start_step(self, **kwargs):
-        log = start_log(**kwargs)
-        if self.trace_steps:
+        self.check_stop()
+        log = start_log(**kwargs, trace=self.execution_trace)
+        if self.trace_steps or self.execution_trace:
             self.active_trace_log = log
+        if self.trace_steps:
             self.trace_reasoning = []
             self.trace_output = []
             self._emit_step(log, "start")
         return log
 
     def _end_step(self, **kwargs):
+        self.check_stop()
+        if self.execution_trace:
+            self.execution_trace.observe(kwargs["log"])
         log = end_log(**kwargs)
         if self.trace_steps:
             usage = log.token_usage
@@ -1496,18 +1526,27 @@ class LLMService:
             elif log.operate == OperationEnum.EXECUTE_SQL and isinstance(log.messages, dict):
                 summary = f"查询返回 {log.messages.get('count', 0)} 行"
             self._emit_step(log, "done", table_count=count, match_count=match_count, result=summary)
-            self.active_trace_log = None
             self.trace_reasoning.clear()
             self.trace_output.clear()
+        if self.active_trace_log is log:
+            self.active_trace_log = None
         return log
 
     def _step_error(self, session, log):
+        if self.execution_trace:
+            if log.step_index is not None and log.id in self.execution_trace.reported_errors:
+                return log
+            self.execution_trace.reported_errors.add(log.id)
+            self.execution_trace.observe(log, failed=True)
         log = trigger_log_error(session, log)
         if self.trace_steps:
             self._emit_step(log, "error")
         return log
 
     def _step_stream(self, response, usage):
+        if self.execution_trace and self.active_trace_log is not None:
+            # process_stream updates this mapping in-place, including before a stream failure.
+            self.active_trace_log.token_usage = usage
         for chunk in process_stream(response, usage):
             if self.trace_steps and self.active_trace_log and (chunk.get("reasoning_content") or chunk.get("content")):
                 if chunk.get("reasoning_content"):
@@ -1562,7 +1601,7 @@ class LLMService:
             full_sql_text += chunk.get('content')
             if in_chat:
                 yield 'data:' + orjson.dumps(
-                    {'content': chunk.get('content'), 'reasoning_content': chunk.get('reasoning_content'),
+                    {'content': chunk.get('content'), 'reasoning_content': None if self.execution_trace else chunk.get('reasoning_content'),
                      'type': 'sql-result'}).decode() + '\n\n'
         if in_chat:
             yield 'data:' + orjson.dumps({'type': 'info', 'msg': 'sql generated'}).decode() + '\n\n'
@@ -1680,6 +1719,7 @@ class LLMService:
         _session = None
         try:
             _session = session_maker()
+            self.check_stop()
             self.complete_question(_session)
             if self.ds:
                 oid = self.ds.oid if isinstance(self.ds, CoreDatasource) else 1
@@ -1697,7 +1737,8 @@ class LLMService:
 
             # return id
             if in_chat:
-                yield 'data:' + orjson.dumps({'type': 'id', 'id': self.get_record().id}).decode() + '\n\n'
+                yield 'data:' + orjson.dumps({'type': 'id', 'id': str(self.get_record().id)
+                                                 if self.execution_trace else self.get_record().id}).decode() + '\n\n'
                 if self.get_record().regenerate_record_id:
                     yield 'data:' + orjson.dumps({'type': 'regenerate_record_id',
                                                   'regenerate_record_id': self.get_record().regenerate_record_id}).decode() + '\n\n'
@@ -1718,7 +1759,7 @@ class LLMService:
                     SQLBotLogUtil.info(chunk)
                     if in_chat:
                         yield 'data:' + orjson.dumps(
-                            {'content': chunk.get('content'), 'reasoning_content': chunk.get('reasoning_content'),
+                            {'content': chunk.get('content'), 'reasoning_content': None if self.execution_trace else chunk.get('reasoning_content'),
                              'type': 'datasource-result'}).decode() + '\n\n'
                 if in_chat:
                     yield 'data:' + orjson.dumps({'id': self.ds.id, 'datasource_name': self.ds.name,
@@ -1728,8 +1769,11 @@ class LLMService:
             else:
                 self.validate_history_ds(_session)
 
+            self.check_stop()
             catalog = self.report_lookup_result()
             if catalog is not None:
+                if self.execution_trace:
+                    self.execution_trace.route = "report_catalog"
                 self.save_sql_data(session=_session, data_obj=catalog)
                 if in_chat:
                     yield 'data:' + orjson.dumps({'type':'sql-data','content':'report-catalog'}).decode() + '\n\n'
@@ -1739,6 +1783,7 @@ class LLMService:
                 return
 
             # check connection
+            self.check_stop()
             connected = check_connection(ds=self.ds, trans=None)
             if not connected:
                 raise SQLBotDBConnectionError('Connect DB failed')
@@ -1752,6 +1797,7 @@ class LLMService:
             _data = DataFormat.normalize_qualified_sql_column_keys_in_object_array(_data)
             result["data"] = _data
 
+            self.check_stop()
             self.save_sql_data(session=_session, data_obj=result)
             if in_chat:
                 yield 'data:' + orjson.dumps({'content': 'execute-success', 'type': 'sql-data'}).decode() + '\n\n'
@@ -1799,13 +1845,14 @@ class LLMService:
                 full_chart_text += chunk.get('content')
                 if in_chat:
                     yield 'data:' + orjson.dumps(
-                        {'content': chunk.get('content'), 'reasoning_content': chunk.get('reasoning_content'),
+                        {'content': chunk.get('content'), 'reasoning_content': None if self.execution_trace else chunk.get('reasoning_content'),
                          'type': 'chart-result'}).decode() + '\n\n'
             if in_chat:
                 yield 'data:' + orjson.dumps({'type': 'info', 'msg': 'chart generated'}).decode() + '\n\n'
 
             # filter chart
             SQLBotLogUtil.info(full_chart_text)
+            self.check_stop()
             chart = self.check_save_chart(session=_session, res=full_chart_text)
             SQLBotLogUtil.info(chart)
 
@@ -1834,7 +1881,12 @@ class LLMService:
             if not stream:
                 yield json_result
 
+        except QuestionStopped:
+            self.execution_status = "cancelled"
         except Exception as e:
+            if self.question_run and self.question_run.stopping.is_set():
+                self.execution_status = "cancelled"
+                return
             traceback.print_exc()
             error_msg: str
             if isinstance(e, SingleMessageError):
@@ -1847,15 +1899,25 @@ class LLMService:
                     {'message': 'Execute SQL Failed', 'traceback': str(e), 'type': 'exec-sql-err'}).decode()
             else:
                 error_msg = orjson.dumps({'message': str(e), 'traceback': traceback.format_exc(limit=1)}).decode()
+            self.execution_status = self.execution_status or ("timeout" if isinstance(e, TimeoutError) else "failed")
             error_msg = self.format_task_error(e, error_msg)
+            if self.execution_trace and self.active_trace_log is not None and self.execution_status == "timeout":
+                log = self.active_trace_log
+                log.step_meta = {**log.step_meta, "error_kind": "timeout"}
             if _session:
                 self.save_error(session=_session, message=error_msg)
+                if self.execution_trace and not self.trace_steps and self.active_trace_log is not None:
+                    log = self.active_trace_log
+                    log.error = True
+                    end_log(_session, log, full_message=log.messages, token_usage=log.token_usage)
                 if self.trace_steps is True and self.active_trace_log is not None:
                     log = self.active_trace_log
                     messages = log.messages
                     if isinstance(messages, list):
                         messages = [*messages, {'type': 'ai', 'content': ''.join(self.trace_output)}]
-                    end_log(_session, log, full_message=messages, reasoning_content=''.join(self.trace_reasoning))
+                    log.error = True
+                    end_log(_session, log, full_message=messages, reasoning_content=''.join(self.trace_reasoning),
+                            token_usage=log.token_usage)
                     self._step_error(_session, log)
             if in_chat:
                 yield 'data:' + orjson.dumps({'content': error_msg, 'type': 'error'}).decode() + '\n\n'
@@ -1868,8 +1930,13 @@ class LLMService:
                     json_result['message'] = error_msg
                     yield json_result
         finally:
-            self.finish(_session)
-            session_maker.remove()
+            try:
+                if self.question_run and self.question_run.seal():
+                    self.execution_status = "cancelled"
+                    _session.rollback()
+                self.finish(_session)
+            finally:
+                session_maker.remove()
 
     def run_recommend_questions_task_async(self):
         self.future = executor.submit(self.run_recommend_questions_task_cache)
@@ -1912,7 +1979,8 @@ class LLMService:
         try:
             _session = session_maker()
             if in_chat:
-                yield 'data:' + orjson.dumps({'type': 'id', 'id': self.get_record().id}).decode() + '\n\n'
+                yield 'data:' + orjson.dumps({'type': 'id', 'id': str(self.get_record().id)
+                                                 if self.execution_trace else self.get_record().id}).decode() + '\n\n'
             else:
                 if stream:
                     yield '> ' + self.trans('i18n_chat.record_id_in_mcp') + str(self.get_record().id) + '\n'

@@ -1288,3 +1288,40 @@ option:checked {
   .result-tool { width: 1.8rem; }
 }
 .result-panel td.picked { background: var(--selected); box-shadow: inset 0 0 0 1px var(--muted); }
+
+.execution-steps .process-stage {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .35rem;
+  padding: .3rem 0;
+}
+.process-stage > span:nth-child(2) { color: var(--ink); }
+.preset-preview {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: 4.65em;
+  overflow: hidden;
+  margin: .4rem 0 .5rem 1.1rem;
+  padding-left: .8rem;
+  border-left: 2px solid var(--line);
+  font-size: .84rem;
+  color: var(--muted);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.preset-preview > div { flex: none; }
+.execution-dialog .preset-field { margin: .4rem 0; padding: 0 .7rem; }
+.execution-dialog .preset-field > summary { font-size: .84rem; padding: .55rem 0; }
+.execution-dialog .preset-field > pre { margin: 0 0 .7rem; max-height: min(40dvh, 24rem); overflow: auto; }
+.process-stage small, .trace-stage > summary small { font-size: .8rem; color: var(--muted); }
+.process-stage[data-phase=done] > span:first-child { color: #219653; }
+.process-stage[data-phase=error] > span:first-child { color: var(--danger, #c24540); }
+.trace-stage > summary { font-weight: 600; flex-wrap: wrap; }
+.trace-stage > summary small { margin-left: auto; font-weight: 400; }
+.trace-stage > div { border-left: 1px solid var(--line); padding-left: .8rem; margin-bottom: .7rem; }
+.trace-stage > div > details { border: 0; margin: 0; padding: 0; }
+.trace-stage > div summary { padding: .65rem 0; flex-wrap: wrap; }
+.trace-stage .step-name { overflow-wrap: anywhere; }

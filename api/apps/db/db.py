@@ -12,6 +12,7 @@ import oracledb
 import psycopg2
 import pymssql
 
+from apps.agent.cancellation import cancellable_query
 from apps.db.db_sql import get_table_sql, get_field_sql, get_version_sql
 from common.error import ParseSQLResultError
 
@@ -927,7 +928,7 @@ def exec_sql(ds: CoreDatasource | AssistantOutDsSchema, sql: str, origin_column=
             # 获取当前数据库方言
             dialect_name = session.bind.dialect.name
 
-            with session.execute(text(sql)) as result:
+            with cancellable_query(session, sqlalchemy=True), session.execute(text(sql)) as result:
                 try:
                     columns = result.keys()._keys if origin_column else [item.lower() for item in result.keys()._keys]
 
@@ -968,7 +969,7 @@ def exec_sql(ds: CoreDatasource | AssistantOutDsSchema, sql: str, origin_column=
         conf = DatasourceConf(**json.loads(aes_decrypt(ds.configuration)))
         # extra_config_dict = get_extra_config(conf)
         if equals_ignore_case(ds.type, 'dm'):
-            with get_driver_pool(ds).connection() as conn, conn.cursor() as cursor:
+            with get_driver_pool(ds).connection() as conn, conn.cursor() as cursor, cancellable_query(conn):
                 try:
                     cursor.execute(sql, timeout=conf.timeout)
                     res = cursor.fetchall()
@@ -985,7 +986,7 @@ def exec_sql(ds: CoreDatasource | AssistantOutDsSchema, sql: str, origin_column=
                 except Exception as ex:
                     raise ParseSQLResultError(str(ex))
         elif equals_ignore_case(ds.type, 'doris', 'starrocks'):
-            with get_driver_pool(ds).connection() as conn, conn.cursor() as cursor:
+            with get_driver_pool(ds).connection() as conn, conn.cursor() as cursor, cancellable_query(conn):
                 try:
                     cursor.execute(sql)
                     res = cursor.fetchall()
@@ -1002,7 +1003,7 @@ def exec_sql(ds: CoreDatasource | AssistantOutDsSchema, sql: str, origin_column=
                 except Exception as ex:
                     raise ParseSQLResultError(str(ex))
         elif equals_ignore_case(ds.type, 'redshift'):
-            with get_driver_pool(ds).connection() as conn, conn.cursor() as cursor:
+            with get_driver_pool(ds).connection() as conn, conn.cursor() as cursor, cancellable_query(conn):
                 try:
                     cursor.execute(sql)
                     res = cursor.fetchall()
@@ -1019,7 +1020,7 @@ def exec_sql(ds: CoreDatasource | AssistantOutDsSchema, sql: str, origin_column=
                 except Exception as ex:
                     raise ParseSQLResultError(str(ex))
         elif equals_ignore_case(ds.type, 'kingbase'):
-            with get_driver_pool(ds).connection() as conn, conn.cursor() as cursor:
+            with get_driver_pool(ds).connection() as conn, conn.cursor() as cursor, cancellable_query(conn):
                 try:
                     cursor.execute(sql)
                     res = cursor.fetchall()
@@ -1052,7 +1053,7 @@ def exec_sql(ds: CoreDatasource | AssistantOutDsSchema, sql: str, origin_column=
             except Exception as ex:
                 raise Exception(str(ex))
         elif equals_ignore_case(ds.type, 'hive', 'impala'):
-            with get_driver_pool(ds).connection() as conn, conn.cursor() as cursor:
+            with get_driver_pool(ds).connection() as conn, conn.cursor() as cursor, cancellable_query(conn):
                 try:
                     # Hive uses backticks for identifiers; normalize quoted identifiers as a compatibility fallback.
                     hive_sql = re.sub(r'"([A-Za-z_][A-Za-z0-9_]*)"', r'`\1`', sql)
