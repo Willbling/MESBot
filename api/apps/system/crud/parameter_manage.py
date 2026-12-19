@@ -7,6 +7,7 @@ from sqlbot_xpack.config.arg_manage import get_group_args, save_group_args
 from sqlbot_xpack.config.model import SysArgModel
 from sqlbot_xpack.file_utils import SQLBotFileUtils
 
+from apps.agent.config import PREFIX, parse_option, preset_args
 from common.core.deps import SessionDep
 from common.core.embedding_config import (
     EDITABLE_FIELDS,
@@ -25,8 +26,8 @@ PARAMETER_SAVE_LOCK_KEY = 14030001
 async def get_parameter_args(session: SessionDep) -> list[SysArgModel]:
     group_args = await get_group_args(session=session)
     return [
-        x for x in group_args if not x.pkey.startswith(("appearance.", "embedding."))
-    ] + effective_parameter_args(session)
+        x for x in group_args if not x.pkey.startswith(("appearance.", "embedding.", PREFIX))
+    ] + effective_parameter_args(session) + preset_args(session)
 
 
 async def get_groups(session: SessionDep, flag: str) -> list[SysArgModel]:
@@ -62,7 +63,15 @@ async def save_parameter_args(session: SessionDep, request: Request):
                     "i18n_parameter.invalid_embedding_parameter", key="pkey"
                 )
             )
-        if key.startswith("embedding."):
+        if key.startswith(PREFIX):
+            try:
+                if key in seen:
+                    raise ValueError(key)
+                value = parse_option(key.removeprefix(PREFIX), item.get("pval"))
+            except (ValueError, TypeError, OverflowError):
+                raise SingleMessageError(I18n()(request)("i18n_parameter.invalid_embedding_parameter", key=key))
+            item = {"pkey": key, "pval": str(value).lower()}
+        elif key.startswith("embedding."):
             field = key.removeprefix("embedding.")
             try:
                 if field not in EDITABLE_FIELDS or key in seen:

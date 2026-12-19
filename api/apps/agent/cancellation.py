@@ -2,7 +2,8 @@
 import asyncio
 from contextlib import contextmanager, aclosing
 from contextvars import ContextVar
-from queue import SimpleQueue
+from queue import Empty, SimpleQueue
+from time import monotonic
 from threading import Event, Lock
 
 
@@ -53,6 +54,8 @@ class QuestionRun:
         """Drive one cancellable HTTP stream, without closing the cached model's client."""
         self.check()
         chunks = SimpleQueue()
+        timeout = kwargs.get("timeout")
+        deadline = monotonic() + timeout if isinstance(timeout, (float, int)) and timeout > 0 else None
         done = object()
         stopped = Event()
         task = None
@@ -77,8 +80,16 @@ class QuestionRun:
             future = asyncio.run_coroutine_threadsafe(produce(), self.loop)
             future.add_done_callback(lambda _: chunks.put(done))
             try:
-                while (chunk := chunks.get()) is not done:
+                while True:
                     self.check()
+                    try:
+                        chunk = chunks.get(timeout=max(0, deadline - monotonic()) if deadline else None)
+                    except Empty as exc:
+                        self.check()
+                        raise TimeoutError from exc
+                    self.check()
+                    if chunk is done:
+                        break
                     yield chunk
             finally:
                 if not future.done():

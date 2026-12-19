@@ -50,7 +50,7 @@ export function resultView({element, data, chart, sql, excel, status}) {
     .map(field => ({...field, type, name:field.name || field.value,
       'multi-quota': Array.isArray(multi) && multi.includes(field.value)})))
   const names = new Map()
-  for (const field of [...(Array.isArray(chart?.columns) ? chart.columns : []), ...axes]) {
+  for (const field of [...(Array.isArray(chart?.columns) ? chart.columns : []), ...(chart?.schema_version ? [] : axes)]) {
     if (typeof field?.value === 'string' && field.name?.trim?.()) names.set(field.value, field.name)
   }
   const keys = rows.length ? Object.keys(rows[0]) : (data.fields || []).filter(k => typeof k === 'string')
@@ -70,7 +70,7 @@ export function resultView({element, data, chart, sql, excel, status}) {
   const types = chart?.type === 'pie' ? {pie:'饼图'} : {column:'柱状图',bar:'条形图',line:'折线图'}
   const canPlot = rows.length && axes.some(a => a.type === 'y') &&
     axes.some(a => a.type === (chart?.type === 'pie' ? 'series' : 'x'))
-  let type = canPlot && Object.hasOwn(types, chart?.type) ? chart.type : 'table'
+  let type = 'table'
 
   function tableView() {
     const wrap = element('div', null, 'table-wrap')
@@ -207,6 +207,8 @@ export function resultView({element, data, chart, sql, excel, status}) {
     return trigger
   }
 
+  const tableButton = tool('表格','table',() => { type = 'table'; render() })
+  toolbar.append(tableButton)
   let chartButton
   if (canPlot && chart?.type !== 'table') chartButton = menu('图表类型','chart',(popup,hide) => {
     for (const [kind,label] of Object.entries(types)) {
@@ -215,9 +217,8 @@ export function resultView({element, data, chart, sql, excel, status}) {
       popup.append(button)
     }
   })
-  const tableButton = tool('表格','table',() => { type = 'table'; render() })
   const toggle = tool('显示标签','label',() => { labels = !labels; render() })
-  toolbar.append(tableButton, toggle)
+  toolbar.append(toggle)
   menu('千分位设置',',000',popup => {
     popup.append(element('strong','千分位显示'))
     if (!numeric.length) popup.append(element('span','无数值列','meta'))

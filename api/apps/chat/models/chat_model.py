@@ -50,6 +50,7 @@ class OperationEnum(Enum):
     EXTRACT_KEYWORDS = '14'
     COMPLETE_QUESTION = '15'
     MATCH_REPORT = '16'
+    BUILD_RESULT_SCHEMA = '17'
 
 
 class ChatFinishStep(Enum):

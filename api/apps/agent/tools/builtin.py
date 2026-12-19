@@ -112,6 +112,22 @@ def diagnose_unknown_error(ctx, *, error: str):
     return ctx.service.diagnose_unknown(error)
 
 
+@registry.register("build_result_schema", operation="BUILD_RESULT_SCHEMA", source=True)
+def build_result_schema(ctx, *, keys: list[str]) -> dict:
+    from apps.db.db import get_sqlglot_dialect
+    from .result_schema import direct_comments, result_schema
+
+    service = ctx.service
+    state = service.workflow_state
+    log = service._start_step(session=ctx.session, operate=OperationEnum.BUILD_RESULT_SCHEMA,
+                              record_id=service.record.id, local_operation=True)
+    comments = direct_comments(service.executed_sql, get_sqlglot_dialect(service.ds.type), state.comments)
+    schema = result_schema(keys, state.proposal, comments, service.preset.headers)
+    state.schema = schema
+    service._end_step(session=ctx.session, log=log, full_message=schema["columns"])
+    return schema
+
+
 @registry.register("generate_chart", operation="GENERATE_CHART", source=True)
 def generate_chart(ctx, *, chart_type: str | None, schema: str):
     yield from ctx.service.generate_chart(ctx.session, chart_type, schema)

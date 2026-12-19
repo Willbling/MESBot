@@ -138,6 +138,9 @@ class LLMService:
                  embedding: bool = False, config: LLMConfig = None):
         self.question_completion: QuestionCompletion | None = None
         self.embedding_config = load_embedding_config(session)
+        if getattr(type(self), "workflow_type", None):
+            from apps.agent.config import load_preset
+            self.preset = load_preset(session)
         self.sql_message = []
         self.chart_message = []
         self.generate_sql_logs = []
@@ -281,6 +284,8 @@ class LLMService:
             return True
 
     def history_messages(self, kind):
+        if getattr(self, "preset", None) and not self.preset.history:
+            return []
         logs = self.generate_sql_logs if kind == "sql" else self.generate_chart_logs
         log = logs[-1] if logs else None
         regenerate = self.chat_question.regenerate_record_id
@@ -468,6 +473,8 @@ class LLMService:
             if match and match.group(1).strip():
                 questions.append(match.group(1).strip())
         count = self.base_message_round_count_limit
+        if getattr(self, "preset", None) and not self.preset.history:
+            count = 0
         questions = questions[-count:] if count > 0 else []
         messages = [SystemPromptMessage(content=self.chat_question.complete_question_sys_prompt())]
         messages.append(HumanMessage(content=json.dumps({
@@ -584,8 +591,11 @@ class LLMService:
                 self.chat_question.extracted_keywords = kw_result
                 SQLBotLogUtil.info(f"提取的关键词: {kw_result}")
                 # 术语同义词扩展（用于表匹配，不用于术语模板查询）
-                expanded = (flow.tools.call("expand_keywords", keywords=kw_result).data if flow
-                            else self.expand_keywords(_session, kw_result, oid, ds_id))
+                if flow:
+                    expanded = (flow.tools.call("expand_keywords", keywords=kw_result).data
+                                if self.preset.synonyms else kw_result)
+                else:
+                    expanded = self.expand_keywords(_session, kw_result, oid, ds_id)
                 self.chat_question.expanded_keywords = expanded
                 SQLBotLogUtil.info(f"扩展后的关键词: {expanded}")
                 # 持久化到 record，供后续独立接口（如 generate_analysis）使用
@@ -698,7 +708,8 @@ class LLMService:
             ds=self.ds,
             question=self.chat_question.question,
             keywords=keywords, config=self.embedding_config, retrieval_question=retrieval_question,
-            **({"table_ranker": ranker} if ranker else {}))
+            **({"table_ranker": ranker} if ranker else {}),
+            **({"on_schema": flow.remember_fields} if flow else {}))
 
         SQLBotLogUtil.info(
             f"[embedding] stage=table_context chat_id={self.chat_question.chat_id} "
@@ -1424,6 +1435,10 @@ class LLMService:
         if error:
             raise SingleMessageError(message)
 
+        if _preset(self, session) and self.workflow_state.schema:
+            schema = self.workflow_state.schema
+            chart.update(columns=schema["columns"], schema_version=1,
+                         title=schema["title"] or chart.get("title"))
         save_chart(session=session, chart=orjson.dumps(chart).decode(), record_id=self.record.id)
 
         return chart
@@ -1723,6 +1738,26 @@ class LLMService:
 
         return result, chart_type, tables
 
+    def _chart_events(self, session, flow, tables, chart_type, in_chat):
+        if flow:
+            chunks = flow.chart(tables, chart_type)
+        else:
+            schema, _ = LLMService.chart_schema(self, session, tables)
+            chunks = self.generate_chart(session, chart_type, schema)
+        text = ''
+        for chunk in chunks:
+            text += chunk.get('content')
+            if in_chat:
+                yield 'data:' + orjson.dumps({
+                    'content': chunk.get('content'), 'type': 'chart-result',
+                    'reasoning_content': None if self.execution_trace else chunk.get('reasoning_content')
+                }).decode() + '\n\n'
+        if in_chat:
+            yield 'data:' + orjson.dumps({'type': 'info', 'msg': 'chart generated'}).decode() + '\n\n'
+        self.check_stop()
+        return (flow.tools.call("validate_chart", candidate=text).data if flow
+                else self.check_save_chart(session=session, res=text))
+
     def chart_schema(self, session, tables):
         return (self.out_ds_instance.get_db_schema(
             self.ds.id, self.chat_question.question, embedding=False, table_list=tables)
@@ -1855,28 +1890,16 @@ class LLMService:
                     yield json_result
                 return
 
-            # generate chart
+            # Table metadata is independent of the optional chart model. Preserve the
+            # existing chart envelope so old clients, history and exports share the mapping.
             if flow:
-                chart_res = flow.chart(tables, chart_type)
+                schema = flow.build_table(result)
+                self.check_stop()
+                save_chart(session=_session, chart=orjson.dumps(schema).decode(), record_id=self.record.id)
+            if flow and not self.preset.auto_chart:
+                chart = schema
             else:
-                used_tables_schema, _ = LLMService.chart_schema(self, _session, tables)
-                chart_res = self.generate_chart(_session, chart_type, used_tables_schema)
-            full_chart_text = ''
-            for chunk in chart_res:
-                full_chart_text += chunk.get('content')
-                if in_chat:
-                    yield 'data:' + orjson.dumps(
-                        {'content': chunk.get('content'), 'reasoning_content': None if self.execution_trace else chunk.get('reasoning_content'),
-                         'type': 'chart-result'}).decode() + '\n\n'
-            if in_chat:
-                yield 'data:' + orjson.dumps({'type': 'info', 'msg': 'chart generated'}).decode() + '\n\n'
-
-            # filter chart
-            SQLBotLogUtil.info(full_chart_text)
-            self.check_stop()
-            chart = (flow.tools.call("validate_chart", candidate=full_chart_text).data if flow
-                     else self.check_save_chart(session=_session, res=full_chart_text))
-            SQLBotLogUtil.info(chart)
+                chart = yield from self._chart_events(_session, flow, tables, chart_type, in_chat)
 
             if not stream:
                 json_result['chart'] = chart

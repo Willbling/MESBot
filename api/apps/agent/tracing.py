@@ -16,6 +16,7 @@ STAGES = {
     "GENERATE_SQL_WITH_PERMISSIONS": "query",
     "EXECUTE_SQL": "query",
     "GENERATE_CHART": "chart",
+    "BUILD_RESULT_SCHEMA": "report",
     "GENERATE_PICTURE": "chart",
 }
 TOOLS = {
@@ -29,6 +30,7 @@ TOOLS = {
 @dataclass
 class ExecutionTrace:
     active_tool: object = field(default=None, init=False, repr=False)
+    options: dict = field(default_factory=dict, repr=False)
     index: int = 0
     attempt: int = 0
     executions: int = 0
@@ -67,7 +69,8 @@ class ExecutionTrace:
     def record_fields(self, status):
         return dict(execution_mode="preset", execution_route=self.route, execution_status=status,
                     execution_meta={"trace_version": 2, "retry_count": max(0, self.attempt - 1),
-                                    "sql_execution_count": self.executions})
+                                    "sql_execution_count": self.executions,
+                                    **({"preset": self.options} if self.options else {})})
 
 
 def token_count(usage):

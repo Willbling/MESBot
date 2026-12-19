@@ -966,7 +966,10 @@ function savedRecord(record) {
       )
     }
   }
-  if (record.chart) card.add('已生成图表配置')
+  if (record.chart) {
+    const config = typeof record.chart === 'string' ? parse(record.chart) : record.chart
+    card.add(config?.schema_version && config.type === 'table' ? '已整理结果字段' : '已生成图表配置')
+  }
   if (record.analysis) card.monitor.bar.before(element('p', record.analysis))
   if (record.execution_status === 'cancelled') {
     card.monitor.bar.before(element('p', '任务已停止', 'meta'))

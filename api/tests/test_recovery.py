@@ -174,6 +174,8 @@ class RecoveryTests(unittest.TestCase):
         from apps.agent.tracing import ExecutionTrace
 
         s = self.service
+        from apps.agent.config import PresetConfig
+        s.preset = PresetConfig(auto_chart=True)
         s.chat_question.chat_id = 1
         s.out_ds_instance = None
         for stop in (ChatFinishStep.GENERATE_SQL, ChatFinishStep.QUERY_DATA, ChatFinishStep.GENERATE_CHART):

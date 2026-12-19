@@ -6,6 +6,11 @@ template:
     
     {data_training}
   sql:
+    result_schema: |
+      【结果表头】仅在成功的 JSON 对象中追加 result_title 和 columns，不改变原 SQL 规则、真实标识符、业务口径及已有字段。
+      result_title 是简短的中文报表标题。columns 按最终 SELECT 顺序列出每个返回列，格式为 [{"value":"英文别名","name":"中文表头"}]。
+      value 对应实际返回列（有别名用别名，去掉标识符外层引号），不要为翻译表头修改 SQL。
+      name 优先采用明确的业务术语、字段备注，聚合和计算列按实际统计口径命名。含义无法确认时使用大写英文别名，禁止猜测。
     complete_question: |
       结合相关历史提问，补全当前数据问题，使其完整表达本轮有效的分析意图。
 

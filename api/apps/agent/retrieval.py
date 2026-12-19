@@ -73,13 +73,21 @@ def rank_tables(tables, question, *, keywords=None, retrieval_question=None, **o
 PREPROCESS_CHAR_LIMIT = 16384
 
 
-def guarded_chunks(response, started, *, seconds=30, characters=PREPROCESS_CHAR_LIMIT):
+def guarded_chunks(response, started, *, seconds=30, characters=PREPROCESS_CHAR_LIMIT,
+                   thinking=0, output=0):
+    # Approximate streamed text only. Never report these counters as provider usage.
+    spent = {"reasoning_content": 0, "content": 0}
     recent = deque(maxlen=12)
     pending = ""
     total = 0
     for chunk in response:
         text = (chunk.get("reasoning_content") or "") + (chunk.get("content") or "")
         total += len(text)
+        for key, limit in (("reasoning_content", thinking), ("content", output)):
+            if limit:
+                spent[key] += sum(1 if c.isascii() else 4 for c in (chunk.get(key) or ""))
+                if spent[key] > limit * 4:
+                    raise PreprocessLimit("达到思考预算" if key == "reasoning_content" else "达到输出预算")
         if monotonic() - started >= seconds or total > characters:
             raise PreprocessLimit("达到预处理预算")
         lines = (pending + text).split("\n")

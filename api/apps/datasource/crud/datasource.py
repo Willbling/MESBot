@@ -611,7 +611,7 @@ def get_tables_sample_data(session: SessionDep, current_user: CurrentUser, ds: C
 def get_table_schema(session: SessionDep, current_user: CurrentUser, ds: CoreDatasource, question: str,
                      embedding: bool = True, table_list: list[str] = None,
                      keywords: str = None, *, config: EmbeddingConfig = None,
-                     retrieval_question: str = None, table_ranker=None) -> tuple[str, list]:
+                     retrieval_question: str = None, table_ranker=None, on_schema=None) -> tuple[str, list]:
     schema_str = ""
     table_objs = get_table_obj_by_ds(session=session, current_user=current_user, ds=ds)
     if len(table_objs) == 0:
@@ -729,6 +729,9 @@ def get_table_schema(session: SessionDep, current_user: CurrentUser, ds: CoreDat
                 schema_str += (f"{eligible[source[0]]['table_name']}.{visible_fields[source]}="
                                f"{eligible[target[0]]['table_name']}.{visible_fields[target]}\n")
 
+    if on_schema:
+        selected_names = set(table_name_list)
+        on_schema(t for t in all_tables if t["table_name"] in selected_names)
     return schema_str, table_name_list
 
 

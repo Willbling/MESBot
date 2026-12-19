@@ -1,5 +1,51 @@
 import { test, expect } from '@playwright/test'
 
+test('预设工作流默认关闭图表，预算折叠，保存后保留检索配置', async ({page}) => {
+  const initial = {enabled:true, keyword_enabled:true, table_enabled:true,
+    terminology_similarity:0.4, terminology_top_count:10, data_training_similarity:0.4,
+    data_training_top_count:10, report_similarity:0.4, report_top_count:10,
+    report_reference_count:3, table_count:17, datasource_count:2, table_alpha:0.6}
+  let values = Object.entries(initial).map(([key,v]) => ({pkey:'embedding.'+key,pval:String(v)}))
+  await page.addInitScript(() => sessionStorage.setItem('mesbot.session', 'fixture-token'))
+  await page.route('**/xpack_static/license-generator.umd.js*', route => route.fulfill({
+    contentType:'application/javascript',
+    body:'window.LicenseGenerator={init:async()=>{},generateRouters:()=>{},getLicense:()=>({}),generate:()=>""}'
+  }))
+  await page.route('**/api/v1/**', route => {
+    const req = route.request()
+    const path = new URL(req.url()).pathname.split('/api/v1')[1]
+    const reply = data => route.fulfill({json:{code:0,data}})
+    if (path === '/user/info') return reply({id:'1',oid:'1',account:'admin',name:'Admin',weight:1,language:'zh-CN',isAdmin:true})
+    if (path === '/system/parameter') {
+      if (req.method() === 'POST') values = JSON.parse(req.postData().match(/\[\{"pkey".*?\}\]/s)[0])
+      return reply(values)
+    }
+    return reply([])
+  })
+  const open = async () => {
+    await page.goto('/')
+    await page.getByRole('button',{name:'参数配置',exact:true}).click()
+  }
+  await open()
+  const frame = page.frameLocator('#admin-frame')
+  const chart = frame.locator('input[aria-label="自动生成图表"]')
+  await expect(chart).not.toBeChecked()
+  const timeout = frame.getByText('关键词提取超时（秒）',{exact:false}).first()
+  await expect(timeout).toBeHidden()
+  await frame.locator('summary').filter({hasText:'详细参数'}).click()
+  await expect(timeout).toBeVisible()
+  await frame.locator('summary').filter({hasText:'参数模板'}).click()
+  await frame.getByText('快速问数',{exact:true}).click()
+  await chart.locator('..').locator('.ed-switch__core').click()
+  await expect(chart).toHaveAttribute('aria-checked','true')
+  await frame.locator('.save button').click()
+  await expect.poll(() => values.find(v => v.pkey === 'workflow.auto_chart')?.pval).toBe('true')
+  expect(values).toEqual(expect.arrayContaining([{pkey:'embedding.table_count',pval:'17'},
+    {pkey:'workflow.completion',pval:'false'},{pkey:'embedding.keyword_enabled',pval:'false'}]))
+  await open()
+  await expect(chart).toHaveAttribute('aria-checked','true')
+})
+
 test('管理卡片可启停数据源和模型，默认停用后聊天提示选择模型', async ({page}) => {
   const source = {id:'42', name:'测试产线', type:'oracle', type_name:'Oracle', num:'1/1', enabled:true}
   const model = {id:'20', name:'可选模型', supplier:15, model_type:0, base_model:'test', enabled:true}
@@ -134,7 +180,7 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
             ({type:'execution-step',id:operate,record_id:'902',operate,phase:'done',match_count})),
           {type:'execution-step',id:'2',record_id:'902',operate:'GENERATE_SQL',phase:'delta',reasoning:'核对工单字段'},
           {type:'execution-step',id:'2',record_id:'902',operate:'GENERATE_SQL',phase:'done'},{type:'sql',content:'SELECT 7 AS qty'},
-          {type:'sql-data'},{type:'chart',content:JSON.stringify({title:'测试统计',axis:{x:{value:'line',name:'产线'},y:{value:'qty',name:'数量'}}})},{type:'finish'}]
+          {type:'sql-data'},{type:'chart',content:JSON.stringify({title:'测试统计',type:'line',axis:{x:{value:'line',name:'产线'},y:{value:'qty',name:'数量'}}})},{type:'finish'}]
         : [{type:'error',content:JSON.stringify({message:'ORA-00937: not a single-group group function',
           analysis:'查询混用了聚合函数和未分组的表达式。',advice:'请按工单号和月份分组。'})}]
       return route.fulfill({contentType:'text/event-stream',body:events.map(e=>'data:'+JSON.stringify(e)+'\n\n').join('')})
@@ -254,6 +300,8 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
   await button('全屏').click()
   await expect(page.locator('.result-full table')).toBeVisible()
   await button('退出全屏').click()
+  await expect(button('表格')).toHaveAttribute('aria-pressed','true')
+  await expect(page.locator('.result-tools button').first()).toHaveAccessibleName('表格')
   await button('图表类型').click()
   await button('柱状图').click()
   await expect(page.locator('.result-plot canvas').first()).toBeVisible()
@@ -1061,6 +1109,11 @@ test('饼图保留原色，切换表格仅高亮工具图标', async ({page}) =>
   await page.goto('/')
   await page.getByRole('button',{name:'占比测试',exact:true}).click()
   const plot = page.locator('.result-plot')
+  await expect(page.locator('.result-tools button').first()).toHaveAccessibleName('表格')
+  await expect(page.getByRole('table',{name:'分组占比 · 4 行'})).toBeVisible()
+  await expect(plot).toHaveCount(0)
+  await page.getByRole('button',{name:'图表类型',exact:true}).click()
+  await page.getByRole('button',{name:'饼图',exact:true}).click()
   await expect(plot).toHaveCSS('filter','none')
   await expect.poll(() => plot.locator('canvas').first().evaluate(canvas => {
     const {width,height} = canvas
@@ -1093,7 +1146,7 @@ test('饼图保留原色，切换表格仅高亮工具图标', async ({page}) =>
 })
 test('新版步骤跨重试、重放和历史重新打开保持一致，旧对话无日志仍保留结果', async ({page}) => {
   const meta = {execution_mode:'preset',execution_status:'success',execution_route:'standard_query',
-    execution_meta:{trace_version:2,retry_count:1,sql_execution_count:2},total_tokens:300,duration:5}
+    execution_meta:{trace_version:2,retry_count:1,sql_execution_count:2,preset:{headers:'auto',auto_chart:false}},total_tokens:300,duration:5}
   const steps = ['COMPLETE_QUESTION','MATCH_REPORT','GENERATE_SQL','EXECUTE_SQL','GENERATE_SQL','EXECUTE_SQL'].map((operate,i) => ({
     id:String(9007199254740992n + BigInt(i)),record_id:'902',trace_version:2,step_index:i+1,operate,
     stage:i===0?'understand':i===1?'knowledge':'query',attempt_no:i<2?null:i<4?1:2,
@@ -1102,6 +1155,8 @@ test('新版步骤跨重试、重放和历史重新打开保持一致，旧对�
     total_tokens:i===2?100:i===4?200:0,
   }))
   const data = {fields:['qty'],data:[{qty:17}]}
+  const schema = {schema_version:1,type:'table',columns:[{value:'qty',name:'合计数量'}],
+    axis:{y:{value:'qty',name:'旧轴名'}}}
   await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
   await page.route('**/api/v1/**', route => {
     const path = new URL(route.request().url()).pathname.slice(7)
@@ -1110,7 +1165,7 @@ test('新版步骤跨重试、重放和历史重新打开保持一致，旧对�
         {...s,type:'execution-step',phase:'start',status:'running',total_tokens:0},
         {...s,type:'execution-step',phase:s.error?'error':'done'},
       ])
-      frames.push(frames.at(-1), frames.at(-2), {type:'sql-data'}, {type:'finish'})
+      frames.push(frames.at(-1), frames.at(-2), {type:'sql-data'}, {type:'chart',content:JSON.stringify(schema)}, {type:'finish'})
       return route.fulfill({contentType:'text/event-stream',body:frames.map(e=>'data:'+JSON.stringify(e)+'\n\n').join('')})
     }
     const results = {
@@ -1119,7 +1174,7 @@ test('新版步骤跨重试、重放和历史重新打开保持一致，旧对�
       '/chat/start':{id:'901',datasource:'7',brief:'测试问数'},
       '/chat/list':[{id:'903',brief:'重新打开记录'}],
       '/chat/903/with_data':{id:'903',records:[
-        {...meta,id:'902',question:'测试重试',finish:true,data},
+        {...meta,id:'902',question:'测试重试',finish:true,data,chart:schema},
         {id:'905',question:'旧版结果',finish:true,data},
       ]},
       '/chat/record/902/data':data, '/chat/record/902/usage':meta,
@@ -1138,6 +1193,7 @@ test('新版步骤跨重试、重放和历史重新打开保持一致，旧对�
     }
     const turn = page.locator('.turn').first()
     await expect(turn.locator('.result-panel td')).toHaveText('17')
+    await expect(turn.locator('.result-panel th')).toHaveText('合计数量')
     const summary = turn.locator('.execution-steps > summary')
     await expect(summary).toContainText('已完成 · 修正 1 次')
     await summary.click()
@@ -1147,6 +1203,8 @@ test('新版步骤跨重试、重放和历史重新打开保持一致，旧对�
     const dialog = page.getByRole('dialog',{name:'执行详情'})
     await expect(dialog.locator('.execution-stats strong').first()).toHaveText('300')
     await expect(dialog.locator('[data-step-id]')).toHaveCount(6)
+    await dialog.getByText('本轮工作流配置').click()
+    await expect(dialog.getByText(/自动生成图表 · 关闭/)).toBeVisible()
     const failure = dialog.locator('[data-step-id="9007199254740995"]')
     await failure.locator('summary').click()
     await expect(failure).toContainText('SQL 语法或分组错误')

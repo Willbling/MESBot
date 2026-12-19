@@ -487,7 +487,6 @@ async def export_excel(session: SessionDep, current_user: CurrentUser, chat_reco
 
     _origin_data = format_json_data(get_chat_chart_data(chat_record_id=chat_record_id, session=session))
 
-    _base_field = _origin_data.get('fields')
     _data = _origin_data.get('data')
 
     if not _data:
@@ -497,33 +496,26 @@ async def export_excel(session: SessionDep, current_user: CurrentUser, chat_reco
         )
 
     chart_info = get_chart_config(session, chat_record_id)
+    if not isinstance(chart_info, dict):
+        chart_info = {}
 
     _title = chart_info.get('title') if chart_info.get('title') else 'Excel'
 
-    fields = []
-    if chart_info.get('columns') and len(chart_info.get('columns')) > 0:
-        for column in chart_info.get('columns'):
-            fields.append(AxisObj(name=column.get('name'), value=column.get('value')))
-    # 处理 axis
-    if axis := chart_info.get('axis'):
-        # 处理 x 轴
-        if x_axis := axis.get('x'):
-            if 'name' in x_axis or 'value' in x_axis:
-                fields.append(AxisObj(name=x_axis.get('name'), value=x_axis.get('value')))
-
-        # 处理 y 轴 - 兼容数组和对象格式
-        if y_axis := axis.get('y'):
-            if isinstance(y_axis, list):
-                for column in y_axis:
-                    if 'name' in column or 'value' in column:
-                        fields.append(AxisObj(name=column.get('name'), value=column.get('value')))
-            elif isinstance(y_axis, dict) and ('name' in y_axis or 'value' in y_axis):
-                fields.append(AxisObj(name=y_axis.get('name'), value=y_axis.get('value')))
-
-        # 处理 series
-        if series := axis.get('series'):
-            if 'name' in series or 'value' in series:
-                fields.append(AxisObj(name=series.get('name'), value=series.get('value')))
+    # Match the workbench, including legacy tables, axis-only charts and records
+    # without chart metadata. Never drop unplotted columns or duplicate an axis.
+    axis = chart_info.get("axis")
+    labels = {}
+    columns = chart_info.get("columns")
+    candidates = list(columns) if isinstance(columns, list) else []
+    if not chart_info.get("schema_version") and isinstance(axis, dict):
+        for kind in ("x", "y", "series"):
+            item = axis.get(kind)
+            candidates.extend(item if isinstance(item, list) else [item])
+    for item in candidates:
+        if (isinstance(item, dict) and isinstance(item.get("value"), str)
+                and isinstance(item.get("name"), str) and item["name"].strip()):
+            labels[item["value"]] = item["name"]
+    fields = [AxisObj(name=labels.get(key, key), value=key) for key in _data[0]]
 
     _predict_data = []
     if is_predict_data:
@@ -543,7 +535,7 @@ async def export_excel(session: SessionDep, current_user: CurrentUser, chat_reco
         buffer = io.BytesIO()
 
         with pd.ExcelWriter(buffer, engine='xlsxwriter',
-                            engine_kwargs={'options': {'strings_to_numbers': False}}) as writer:
+                            engine_kwargs={'options': {'strings_to_numbers': False, 'strings_to_formulas': False, 'strings_to_urls': False}}) as writer:
             df.to_excel(writer, sheet_name='Sheet1', index=False)
 
             # 获取 xlsxwriter 的工作簿和工作表对象

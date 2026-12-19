@@ -19,7 +19,7 @@ async def get_login_args(session: SessionDep) -> list[SysArgModel]:
 async def get_args(session: SessionDep, current_user: CurrentUser) -> list[SysArgModel]:
     args = await get_parameter_args(session)
     if current_user.mes_reviewer:
-        return [arg for arg in args if arg.pkey.startswith(("chat.", "embedding."))]
+        return [arg for arg in args if arg.pkey.startswith(("chat.", "embedding.", "workflow."))]
     return args
 
 

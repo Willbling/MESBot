@@ -35,6 +35,7 @@ def parameter_app(database, monkeypatch):
         if role != "anonymous":
             request.state.current_user = SimpleNamespace(
                 isAdmin=role == "admin",
+                mes_reviewer=False,
                 weight=1 if role == "workspace-admin" else 0,
                 id=1,
                 oid=1,

@@ -1,6 +1,6 @@
 export function createExecutionUI({element, detail, tool, request}) {
   const stages = {
-    understand:'理解问题', knowledge:'检索业务知识', query:'查询数据', chart:'生成图表', other:'其他操作',
+    understand:'理解问题', knowledge:'检索业务知识', query:'查询数据', chart:'生成图表', report:'整理报表', other:'其他操作',
   }
   const states = {
     running:'执行中', failed:'失败', success:'已完成', timeout:'超时', interrupted:'已中断',
@@ -19,6 +19,7 @@ export function createExecutionUI({element, detail, tool, request}) {
     if (last.phase === 'start') return stepName(last) + ' · 执行中'
     if (last.phase === 'unfinished') return states[last.status] || '状态待确认'
     if (last.phase === 'error') return stepName(last) + (last.status === 'timeout' ? ' · 超时' : ' · 失败')
+    if (last.stage === 'report') return stepName(last)
     if (last.stage === 'knowledge') {
       return rows.filter(r => r.table_count != null || r.match_count > 0).map(stepName).join('，') || '已完成'
     }
@@ -87,7 +88,7 @@ export function createExecutionUI({element, detail, tool, request}) {
     FILTER_SQL_EXAMPLE: '匹配 SQL 示例', FILTER_CUSTOM_PROMPT: '匹配自定义提示词',
     CHOOSE_TABLE: '匹配数据表', CHOOSE_DATASOURCE: '选择数据源', GENERATE_SQL: '生成 SQL',
     GENERATE_SQL_WITH_PERMISSIONS: '应用数据权限', GENERATE_DYNAMIC_SQL: '生成动态 SQL',
-    EXECUTE_SQL: '执行 SQL', GENERATE_CHART: '生成图表结构', GENERATE_PICTURE: '渲染图表',
+    BUILD_RESULT_SCHEMA: '整理结果字段', EXECUTE_SQL: '执行 SQL', GENERATE_CHART: '生成图表结构', GENERATE_PICTURE: '渲染图表',
     ANALYSIS: '分析结果', PREDICT_DATA: '预测数据',
   }
   function stepName(step) {
@@ -98,7 +99,7 @@ export function createExecutionUI({element, detail, tool, request}) {
     }
     const name = operations[step.operate] || step.operate || '历史步骤'
     if (count != null) return name + ' · ' + count + ' 张表'
-    const unit = { MATCH_REPORT: '份报表', FILTER_TERMS: '个术语', FILTER_SQL_EXAMPLE: '条示例' }[step.operate]
+    const unit = { BUILD_RESULT_SCHEMA: '个字段', MATCH_REPORT: '份报表', FILTER_TERMS: '个术语', FILTER_SQL_EXAMPLE: '条示例' }[step.operate]
     const matches = step.match_count ??
       (step.local_operation && Array.isArray(step.message) ? step.message.length : null)
     return unit && matches != null ? name + ' · ' + matches + ' ' + unit : name
@@ -188,13 +189,35 @@ export function createExecutionUI({element, detail, tool, request}) {
     if (!content.childElementCount) content.textContent = '此步骤没有记录内容。'
     return content
   }
+  function describePreset(p) {
+    const flags = {auto_chart:'自动生成图表',completion:'问题补全',keywords:'提取关键词',synonyms:'扩展同义词',
+      reports:'报表辅助问数',catalog:'报表目录查询',terms:'匹配术语',examples:'匹配 SQL 示例',
+      history:'对话历史',supplement:'补充表结构',diagnosis:'错误诊断'}
+    const labels = {auto:'中文优先',comments:'字段备注优先',raw:'大写英文'}
+    const lines = ['表头命名 · ' + (labels[p.headers] || '未记录')]
+    for (const [key,title] of Object.entries(flags)) {
+      if (typeof p[key] === 'boolean') lines.push(title + ' · ' + (p[key] ? '开启' : '关闭'))
+    }
+    if (p.attempts) lines.push('SQL 最多尝试 ' + p.attempts + ' 次，诊断超时 ' + p.diagnosis_seconds + ' 秒')
+    for (const key of ['completion','keywords']) {
+      if (p[key + '_seconds']) lines.push(flags[key] + ' · ' + p[key + '_seconds'] +
+        ' 秒，估算 Token 预算（思考 / 输出）' + (p[key + '_thinking'] || '不限') + ' / ' + (p[key + '_output'] || '不限'))
+    }
+    return lines.join('\n')
+  }
   const tokenFormat = new Intl.NumberFormat('en-US')
   function executionMonitor(question, saved, steps, list) {
     const info = {execution_meta:saved?.execution_meta, execution_route:saved?.execution_route,
       usage_partial:saved?.usage_partial, execution_status:saved?.execution_status || (saved ? null : 'running')}
     function sync() {
       renderProcess(steps, list, events, info)
-      if (!drawer || !drawer.stages.size) return
+      if (!drawer) return
+      const preset = info.execution_meta?.preset
+      if (preset) {
+        if (!drawer.config.parentNode) drawer.stats.after(drawer.config)
+        drawer.options.textContent = describePreset(preset)
+      } else drawer.config.remove()
+      if (!drawer.stages.size) return
       const count = [...events.values()].filter(s => s.operate === 'EXECUTE_SQL').length
       drawer.note.textContent = ['预设工作流', info.execution_route === 'report_catalog' ? '报表目录' : '',
         executionStatus(info, events), count ? '执行 SQL ' + count + ' 次' : ''].filter(Boolean).join(' · ')
@@ -403,7 +426,10 @@ export function createExecutionUI({element, detail, tool, request}) {
       body.tabIndex = 0
       const stats = element('div',null,'execution-stats')
       const note = element('p',null,'meta')
-      drawer = {body, note, stages:new Map(), rows:new Map(), tokens:element('strong'), time:element('strong')}
+      const options = element('pre')
+      const config = detail('本轮工作流配置', options)
+      config.className = 'preset-field'
+      drawer = {body, note, stats, options, config, stages:new Map(), rows:new Map(), tokens:element('strong'), time:element('strong')}
       for (const [label, value] of [['消耗 Tokens',drawer.tokens],['耗时',drawer.time]]) {
         const stat = element('div')
         stat.append(element('small',label,'meta'),value)

@@ -70,11 +70,39 @@ const state = reactive({
   }),
 })
 provide('parameterForm', state.parameterForm)
+const workflowDefaults = {
+  mode: 'preset', headers: 'auto', auto_chart: false,
+  completion: true, history: true, synonyms: true, reports: true, catalog: true,
+  terms: true, examples: true, supplement: true, diagnosis: true,
+  attempts: 3, completion_seconds: 60, keywords_seconds: 30, diagnosis_seconds: 30,
+  completion_thinking: 0, completion_output: 0, keywords_thinking: 0, keywords_output: 0,
+}
+const workflow = reactive<Record<string, string | number | boolean>>({ ...workflowDefaults })
+const enrich = ['completion', 'history', 'synonyms', 'reports', 'catalog', 'terms', 'examples']
+const limits = ['attempts', 'completion_seconds', 'keywords_seconds', 'diagnosis_seconds']
+const budgets = ['completion_thinking', 'completion_output', 'keywords_thinking', 'keywords_output']
+function useTemplate(template: string) {
+  if (mesReview) return
+  Object.assign(workflow, workflowDefaults)
+  const quick = template === 'quick'
+  embeddingForm['embedding.keyword_enabled'] = !quick
+  if (quick || template === 'reportFirst') {
+    workflow.terms = false
+    workflow.examples = false
+    workflow.reports = !quick
+    workflow.completion = !quick
+  }
+}
 const loadData = () => {
   request.get('/system/parameter').then((res: ParameterValue[]) => {
     if (res) {
       res.forEach((item) => {
-        if (isBooleanParameter(item.pkey)) {
+        const key = item.pkey.slice('workflow.'.length)
+        if (item.pkey.startsWith('workflow.') && Object.prototype.hasOwnProperty.call(workflowDefaults, key)) {
+          const kind = typeof workflow[key]
+          workflow[key] = kind === 'boolean' ? String(item.pval) === 'true'
+            : kind === 'number' ? Number(item.pval) : String(item.pval)
+        } else if (isBooleanParameter(item.pkey)) {
           embeddingForm[item.pkey] = item.pval === true || item.pval === 'true'
         } else if (isNumericParameter(item.pkey)) {
           embeddingForm[item.pkey] = Number(item.pval)
@@ -127,6 +155,9 @@ const buildParam = () => {
       pval: String(pval),
     })
   )
+  for (const [key, value] of Object.entries(workflow)) {
+    changedItemArray.push({pkey: 'workflow.' + key, pval: String(value)})
+  }
   const formData = new FormData()
   formData.append('data', JSON.stringify(unref(changedItemArray)))
   return formData
@@ -140,6 +171,10 @@ const saveHandler = () => {
       (integer ? !Number.isInteger(value) || value <= 0 : value < 0 || value > 1)
     )
   })
+  if ([...limits, ...budgets].some(key => !Number.isInteger(workflow[key]))) {
+    ElMessage.error(t('parameter.invalid_embedding_parameter'))
+    return
+  }
   if (invalid || booleanFields.some((key) => typeof embeddingForm[key] !== 'boolean')) {
     ElMessage.error(t('parameter.invalid_embedding_parameter'))
     return
@@ -167,6 +202,18 @@ onMounted(() => {
       {{ t('parameter.parameter_configuration') }}
     </div>
     <div class="card-container">
+      <section class="card">
+        <div class="card-title">{{ t('workflow.mode') }}</div>
+        <el-radio-group v-model="workflow.mode" :disabled="mesReview" class="mode-row">
+          <el-radio value="preset" border>{{ t('workflow.preset') }}</el-radio>
+          <el-radio v-for="item in ['hybrid','react']" :key="item" :value="item" disabled border>
+            {{ t('workflow.' + item) }} · {{ t('workflow.soon') }}
+          </el-radio>
+        </el-radio-group>
+        <p class="hint">{{ t('workflow.policy') }}</p>
+      </section>
+      <details class="fold">
+        <summary>{{ t('parameter.question_count_settings') }}</summary>
       <div class="card">
         <div class="card-title">
           {{ t('parameter.question_count_settings') }}
@@ -265,6 +312,75 @@ onMounted(() => {
         </div>
       </div>
 
+      </details>
+      <section class="card workflow-settings">
+        <div class="card-title">{{ t('workflow.settings') }}</div>
+        <div class="option-group">
+          <strong>{{ t('workflow.result') }}</strong>
+          <div class="option-grid">
+            <label>{{ t('workflow.headers') }}
+              <el-select data-mes-write v-model="workflow.headers" :disabled="mesReview" style="width: 230px">
+                <el-option v-for="value in ['auto','comments','raw']" :key="value"
+                  :label="t('workflow.' + value)" :value="value" />
+              </el-select>
+            </label>
+            <div>{{ t('workflow.auto_chart') }}
+              <el-switch data-mes-write v-model="workflow.auto_chart" :disabled="mesReview"
+                :aria-label="t('workflow.auto_chart')" />
+            </div>
+          </div>
+          <p class="hint">{{ t('workflow.chartHint') }}</p>
+        </div>
+        <div class="option-group">
+          <strong>{{ t('workflow.enrich') }}</strong>
+          <div class="option-grid">
+            <div>{{ t('workflow.keywords') }}
+              <el-switch data-mes-write v-model="embeddingForm['embedding.keyword_enabled']"
+                :disabled="mesReview" :aria-label="t('parameter.keyword_enabled')" />
+            </div>
+            <div v-for="key in enrich" :key="key">{{ t('workflow.' + key) }}
+              <el-switch data-mes-write v-model="workflow[key]" :aria-label="t('workflow.' + key)"
+                :disabled="mesReview || (key === 'synonyms' && !embeddingForm['embedding.keyword_enabled'])" />
+            </div>
+          </div>
+        </div>
+        <div class="option-group">
+          <strong>{{ t('workflow.recovery') }}</strong>
+          <div class="option-grid">
+            <div v-for="key in ['supplement','diagnosis']" :key="key">{{ t('workflow.' + key) }}
+              <el-switch data-mes-write v-model="workflow[key]" :aria-label="t('workflow.' + key)"
+                :disabled="mesReview || workflow.attempts === 1" />
+            </div>
+          </div>
+        </div>
+        <details class="fold">
+          <summary>{{ t('workflow.advanced') }}</summary>
+          <div class="option-grid">
+            <label v-for="key in limits" :key="key">{{ t('workflow.' + key) }}
+              <el-input-number data-mes-write v-model="workflow[key]" :aria-label="t('workflow.' + key)"
+                :min="1" :max="key === 'attempts' ? 3 : 600" :precision="0" :disabled="mesReview" />
+            </label>
+          </div>
+          <h4>{{ t('workflow.tokens') }}</h4>
+          <p class="hint">{{ t('workflow.budgetHint') }}</p>
+          <div class="option-grid">
+            <label v-for="key in budgets" :key="key">{{ t('workflow.' + key) }}
+              <el-input-number data-mes-write v-model="workflow[key]" :aria-label="t('workflow.' + key)"
+                :min="0" :max="65536" :step="128" :precision="0" :disabled="mesReview" />
+            </label>
+          </div>
+        </details>
+        <details class="fold" v-if="!mesReview">
+          <summary>{{ t('workflow.templates') }}</summary>
+          <p class="hint">{{ t('workflow.templateHint') }}</p>
+          <div class="mode-row">
+            <el-button v-for="key in ['defaults','quick','reportFirst']" :key="key" data-mes-write
+              @click="useTemplate(key)">{{ t('workflow.' + key) }}</el-button>
+          </div>
+        </details>
+      </section>
+      <details class="fold">
+        <summary>{{ t('workflow.retrieval') }}</summary>
       <p class="embedding-scope hint">{{ t('parameter.embedding_scope_hint') }}</p>
       <div class="card embedding-card">
         <div class="embedding-header">
@@ -372,13 +488,7 @@ onMounted(() => {
       <div class="card embedding-card">
         <div class="embedding-header">
           <div class="card-title">{{ t('parameter.keyword_and_hybrid_matching') }}</div>
-          <div class="embedding-toggle">
-            <span>{{ t('parameter.keyword_enabled') }}</span>
-            <el-switch data-mes-write
-              v-model="embeddingForm['embedding.keyword_enabled']"
-              :aria-label="t('parameter.keyword_enabled')"
-            />
-          </div>
+          <span class="hint">{{ t('workflow.keywordHint') }}</span>
         </div>
         <p class="hint">{{ t('parameter.keyword_enabled_hint') }}</p>
         <div class="table-matching" aria-live="polite">
@@ -412,6 +522,7 @@ onMounted(() => {
           </div>
         </div>
       </div>
+      </details>
       <platform-param v-if="!mesReview" />
     </div>
     <div class="save">
@@ -442,6 +553,27 @@ onMounted(() => {
     font-size: 20px;
     line-height: 28px;
     margin-bottom: 16px;
+  }
+  .mode-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+  .fold {
+    margin-top: 16px;
+    border: 1px solid var(--ed-border-color-lighter);
+    border-radius: 10px;
+    padding: 12px 16px;
+    summary { cursor: pointer; font-size: 14px; font-weight: 500; }
+  }
+  .option-group {
+    padding-top: 16px;
+    margin-top: 16px;
+    border-top: 1px solid var(--ed-border-color-lighter);
+    strong { font-size: 14px; font-weight: 500; }
+  }
+  .option-grid {
+    margin-top: 12px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit,minmax(min(100%,340px),1fr));
+    gap: 12px 36px;
+    label, > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; }
   }
   .embedding-grid {
     display: grid;
@@ -582,7 +714,7 @@ onMounted(() => {
     }
   }
   @media (max-width: 960px) {
-    .embedding-grid {
+      .embedding-grid {
       grid-template-columns: 1fr;
     }
     .embedding-header {
