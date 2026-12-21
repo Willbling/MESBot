@@ -1331,27 +1331,13 @@ $('composer').onsubmit = (e) => {
   void guarded(send)
 }
 const questionInput = $('question')
-let newlinePending = false
-const modifier = key => key === 'Shift' || key === 'Control'
 questionInput.onkeydown = e => {
-  newlinePending = false
   if (e.isComposing || e.keyCode === 229) return
-  if (modifier(e.key) && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey) {
-    // Commit on release so Ctrl+Shift+V and other chords still work.
-    newlinePending = true
-  } else if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.metaKey) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.metaKey) {
     e.preventDefault()
     if (!e.repeat && !$('send').disabled) $('composer').requestSubmit()
   }
 }
-questionInput.onkeyup = e => {
-  if (!newlinePending || !modifier(e.key)) return
-  newlinePending = false
-  if (e.isComposing) return
-  questionInput.setRangeText('\n', questionInput.selectionStart, questionInput.selectionEnd, 'end')
-  questionInput.dispatchEvent(new Event('input', {bubbles:true}))
-}
-questionInput.addEventListener('blur', () => { newlinePending = false })
 window.addEventListener('storage', (event) => {
   if (event.storageArea !== sessionStorage || event.key !== storageKey) return
   if (!event.newValue) return logout()
