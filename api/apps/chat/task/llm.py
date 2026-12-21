@@ -1859,6 +1859,11 @@ class LLMService:
             result["data"] = _data
 
             self.check_stop()
+            if (flow and in_chat and self.preset.mode == "preset_roles"
+                    and finish_step.value > ChatFinishStep.QUERY_DATA.value):
+                report = flow.tools.call("report_details", rows=_data or []).data
+                result["report"] = {"version": 1, **report}
+                self.check_stop()
             self.save_sql_data(session=_session, data_obj=result)
             if in_chat:
                 yield 'data:' + orjson.dumps({'content': 'execute-success', 'type': 'sql-data'}).decode() + '\n\n'

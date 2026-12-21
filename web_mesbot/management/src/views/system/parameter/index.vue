@@ -71,7 +71,7 @@ const state = reactive({
 })
 provide('parameterForm', state.parameterForm)
 const workflowDefaults = {
-  mode: 'preset', headers: 'auto', auto_chart: false,
+  mode: 'preset_roles', headers: 'auto', auto_chart: false,
   completion: true, history: true, synonyms: true, reports: true, catalog: true,
   terms: true, examples: true, supplement: true, diagnosis: true,
   attempts: 3, completion_seconds: 60, keywords_seconds: 30, diagnosis_seconds: 30,
@@ -83,7 +83,7 @@ const limits = ['attempts', 'completion_seconds', 'keywords_seconds', 'diagnosis
 const budgets = ['completion_thinking', 'completion_output', 'keywords_thinking', 'keywords_output']
 function useTemplate(template: string) {
   if (mesReview) return
-  Object.assign(workflow, workflowDefaults)
+  Object.assign(workflow, workflowDefaults, { mode: workflow.mode })
   const quick = template === 'quick'
   embeddingForm['embedding.keyword_enabled'] = !quick
   if (quick || template === 'reportFirst') {
@@ -205,12 +205,14 @@ onMounted(() => {
       <section class="card">
         <div class="card-title">{{ t('workflow.mode') }}</div>
         <el-radio-group v-model="workflow.mode" :disabled="mesReview" class="mode-row">
-          <el-radio value="preset" border>{{ t('workflow.preset') }}</el-radio>
+          <el-radio value="preset_roles" border>{{ t('workflow.preset') }}</el-radio>
+          <el-radio value="preset" border>{{ t('workflow.legacy') }}</el-radio>
           <el-radio v-for="item in ['hybrid','react']" :key="item" :value="item" disabled border>
             {{ t('workflow.' + item) }} · {{ t('workflow.soon') }}
           </el-radio>
         </el-radio-group>
         <p class="hint">{{ t('workflow.policy') }}</p>
+        <p class="hint">{{ t('workflow.versionHint') }}</p>
       </section>
       <details class="fold">
         <summary>{{ t('parameter.question_count_settings') }}</summary>

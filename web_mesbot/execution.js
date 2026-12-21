@@ -1,6 +1,6 @@
 export function createExecutionUI({element, detail, tool, request}) {
   const stages = {
-    understand:'理解问题', knowledge:'检索业务知识', query:'查询数据', chart:'生成图表', report:'整理报表', other:'其他操作',
+    understand:'理解问题', knowledge:'检索业务知识', query:'查询数据', chart:'生成图表', report:'整理报表', details:'查询报表明细', other:'其他操作',
   }
   const states = {
     running:'执行中', failed:'失败', success:'已完成', timeout:'超时', interrupted:'已中断',
@@ -19,6 +19,7 @@ export function createExecutionUI({element, detail, tool, request}) {
     if (last.phase === 'start') return stepName(last) + ' · 执行中'
     if (last.phase === 'unfinished') return states[last.status] || '状态待确认'
     if (last.phase === 'error') return stepName(last) + (last.status === 'timeout' ? ' · 超时' : ' · 失败')
+    if (last.stage === 'details' && last.row_count > 100) return '返回超过 100 行，已截断'
     if (last.stage === 'report') return stepName(last)
     if (last.stage === 'knowledge') {
       return rows.filter(r => r.table_count != null || r.match_count > 0).map(stepName).join('，') || '已完成'
@@ -92,6 +93,7 @@ export function createExecutionUI({element, detail, tool, request}) {
     ANALYSIS: '分析结果', PREDICT_DATA: '预测数据',
   }
   function stepName(step) {
+    if (step.tool_name === 'report_details') return '查询报表明细'
     let count = step.table_count
     if (count == null && step.operate === 'CHOOSE_TABLE' && typeof step.message === 'string') {
       const headers = step.message.match(/^# Table: .+/gm)
@@ -195,6 +197,9 @@ export function createExecutionUI({element, detail, tool, request}) {
       history:'对话历史',supplement:'补充表结构',diagnosis:'错误诊断'}
     const labels = {auto:'中文优先',comments:'字段备注优先',raw:'大写英文'}
     const lines = ['表头命名 · ' + (labels[p.headers] || '未记录')]
+    if (p.mode === 'preset' || p.mode === 'preset_roles') {
+      lines.unshift('工作模式 · ' + (p.mode === 'preset' ? '预设工作流（旧）' : '预设工作流'))
+    }
     for (const [key,title] of Object.entries(flags)) {
       if (typeof p[key] === 'boolean') lines.push(title + ' · ' + (p[key] ? '开启' : '关闭'))
     }
@@ -219,7 +224,8 @@ export function createExecutionUI({element, detail, tool, request}) {
       } else drawer.config.remove()
       if (!drawer.stages.size) return
       const count = [...events.values()].filter(s => s.operate === 'EXECUTE_SQL').length
-      drawer.note.textContent = ['预设工作流', info.execution_route === 'report_catalog' ? '报表目录' : '',
+      const mode = preset?.mode === 'preset' ? '预设工作流（旧）' : '预设工作流'
+      drawer.note.textContent = [mode, info.execution_route === 'report_catalog' ? '报表目录' : '',
         executionStatus(info, events), count ? '执行 SQL ' + count + ' 次' : ''].filter(Boolean).join(' · ')
       for (const [stage, view] of drawer.stages) {
         const rows = [...events.values()].filter(s => (s.stage || 'other') === stage)

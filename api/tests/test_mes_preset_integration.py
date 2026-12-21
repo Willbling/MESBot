@@ -18,6 +18,11 @@ from apps.chat.models.chat_model import ChatFinishStep, ChatLog, ChatRecord
 @pytest.mark.parametrize("keywords,mode", [(False,"query"), (True,"query"), (True,"table"),
                                            (False,"quick"), (False,"chart"), (False,"empty")])
 def test_fixed_mes_prompt_and_execution(table_environment, monkeypatch, keywords, mode):
+    original = run_preset(table_environment, monkeypatch, keywords, mode, "preset")
+    assert original == run_preset(table_environment, monkeypatch, keywords, mode, "preset_roles")
+
+
+def run_preset(table_environment, monkeypatch, keywords, mode, version):
     class FixedTime(datetime):
         @classmethod
         def now(cls, tz=None):
@@ -28,6 +33,8 @@ def test_fixed_mes_prompt_and_execution(table_environment, monkeypatch, keywords
     database, client, ds_id = table_environment
     questions.configure(client, enabled=False, table_enabled=True, keyword_enabled=keywords, table_count=3)
     monkeypatch.setattr(questions, "LLMService", MESQuestionService)
+    assert save(client, [{"pkey":"workflow.mode", "pval":version},
+                         {"pkey":"workflow.auto_chart", "pval":False}]).status_code == 200
     quick = mode == "quick"
     if quick:
         assert save(client, [{"pkey": "workflow."+key, "pval":False}
@@ -42,7 +49,9 @@ def test_fixed_mes_prompt_and_execution(table_environment, monkeypatch, keywords
 
     if mode == "table":
         # A later save must not change a question already in progress.
-        assert save(client, [{"pkey":"workflow.auto_chart", "pval": True}]).status_code == 200
+        other = "preset" if version == "preset_roles" else "preset_roles"
+        assert save(client, [{"pkey":"workflow.auto_chart", "pval": True},
+                             {"pkey":"workflow.mode", "pval":other}]).status_code == 200
 
     def stream(messages, **options):
         requests.append([(m.type, m.content) for m in messages])
@@ -89,6 +98,7 @@ def test_fixed_mes_prompt_and_execution(table_environment, monkeypatch, keywords
             assert schema["title"] == "测试明细"
             assert schema["columns"][0]["value"] == "id"
             assert schema["columns"][0]["name"] == "编号"
+            assert record.execution_meta["preset"]["mode"] == version
             assert record.execution_meta["preset"]["auto_chart"] == (mode == "chart")
             assert len([event for event in result if '"type":"chart"' in event]) == 1
         assert names.count("EXTRACT_KEYWORDS") == int(keywords)
@@ -96,3 +106,59 @@ def test_fixed_mes_prompt_and_execution(table_environment, monkeypatch, keywords
         assert all(step.finish_time for step in steps)
         events = [json.loads(line[5:]) for line in service.chunk_list]
         assert [event["id"] for event in events if event.get("phase") == "start"] == [str(step.id) for step in steps]
+        data = json.loads(record.data)
+        report = data.pop("report", None)
+        assert bool(report) == (version == "preset_roles" and mode != "query")
+        return requests, names, driver.call_args.kwargs["sql"], data
+
+
+def test_detail_roundtrip(table_environment, monkeypatch):
+    import sqlite3
+    from apps.chat.curd.chat import get_chat_with_records_with_data
+    from apps.datasource.models.datasource import CoreField
+
+    database, client, ds_id = table_environment
+    questions.configure(client, enabled=False, table_enabled=True, keyword_enabled=False, table_count=3)
+    monkeypatch.setattr(questions, "LLMService", MESQuestionService)
+    service = questions.task(database, ds_id, question="sales_alpha")
+    service.chunk_list = []
+    service.trace_steps = True
+    sql = "SELECT id, COUNT(*) AS total FROM sales_alpha WHERE id > 0 GROUP BY id"
+    answers = iter([{"question":"sales_alpha"}, {"success":True,"sql":sql,"tables":["sales_alpha"]}])
+
+    def stream(*args, **kw):
+        yield AIMessageChunk(content=json.dumps(next(answers)))
+
+    queries = []
+
+    def execute(ds, sql, origin_column):
+        queries.append(sql)
+        with sqlite3.connect(":memory:") as db:
+            db.row_factory = sqlite3.Row
+            db.executescript("CREATE TABLE sales_alpha(id); INSERT INTO sales_alpha VALUES (0),(1),(1),(2);")
+            rows = [dict(row) for row in db.execute(sql)]
+            return {"fields":list(rows[0]),"data":rows}
+
+    service.llm = Mock(stream=stream)
+    monkeypatch.setattr("apps.chat.task.llm.exec_sql", execute)
+    list(service.run_task(in_chat=True,stream=True,finish_step=ChatFinishStep.GENERATE_CHART))
+    with Session(database) as session:
+        record = session.get(ChatRecord,service.record.id)
+        saved = json.loads(record.data)
+        assert record.execution_status == "success"
+        assert saved["data"] == [{"id":1,"total":2},{"id":2,"total":1}]
+        assert saved["report"]["rows"] == [[1],[1],[2]], saved["report"]
+        assert len(queries) == 2 and queries[0] == sql and service.executed_sql == sql
+        log = session.exec(select(ChatLog).where(ChatLog.pid == record.id,
+                                                 ChatLog.tool_name == "report_details")).one()
+        assert log.step_meta["stage"] == "details"
+        def history():
+            chat = get_chat_with_records_with_data(session,record.chat_id,service.current_user,None)
+            return chat.records[-1]["data"]["report"]
+        assert history()["count"] == 3
+        assert "scope" not in history()
+        for field in session.exec(select(CoreField)).all():
+            field.checked = False
+        session.commit()
+        assert "rows" not in history()
+        assert len(queries) == 2

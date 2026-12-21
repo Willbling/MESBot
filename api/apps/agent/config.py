@@ -10,7 +10,7 @@ PREFIX = "workflow."
 class PresetConfig(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
 
-    mode: Literal["preset"] = "preset"
+    mode: Literal["preset", "preset_roles"] = "preset_roles"
     auto_chart: bool = False
     headers: Literal["auto", "comments", "raw"] = "auto"
     completion: bool = True

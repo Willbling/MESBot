@@ -36,7 +36,69 @@ def test_verified_aliases_aggregates_and_missing_fields():
     assert result_schema(["empty"], {"columns": None}, {}, "auto")["columns"][0]["name"] == "EMPTY"
 
 
+PROCESS_SQL = """
+SELECT n."PROCESS_NAME" AS "qty", p."PROCESS_NAME" AS "wo"
+FROM "SAJET"."G_SN_STATUS" s
+LEFT JOIN "SAJET"."SYS_PROCESS" p ON s.PROCESS_ID=p.PROCESS_ID
+LEFT JOIN "SAJET"."SYS_PROCESS" n ON n.PROCESS_ID=s.NEXT_PROCESS
+"""
+
+
+def process_schema(version):
+    from apps.agent.tools.builtin import build_result_schema
+    service = Mock(executed_sql=PROCESS_SQL)
+    service.ds.type = "oracle"
+    service.preset.mode = version
+    service.preset.headers = "auto"
+    service.workflow_state.comments = {("sys_process", "process_name"): ("工序名称", "custom_comment")}
+    service.workflow_state.proposal = {}
+    return build_result_schema(Mock(service=service), keys=["wo", "qty", "info"])
+
+
+def test_process_schema_and_modes():
+    old = process_schema("preset")["columns"]
+    new = process_schema("preset_roles")["columns"]
+    assert [c["name"] for c in old] == ["工序名称", "工序名称 (2)", "INFO"]
+    assert [c["name"] for c in new] == ["当前工序名称", "下一工序名称", "INFO"]
+    assert new[1]["via"] == "G_SN_STATUS.NEXT_PROCESS"
+    assert new[1]["origin"] == "SYS_PROCESS.PROCESS_NAME"
+    for mode in ("comments", "raw"):
+        args = (["QTY"], {}, {"qty": ("工序名称", "field_comment")}, mode)
+        assert result_schema(*args, role_sql=PROCESS_SQL) == result_schema(*args)
+    assert result_schema(["QTY"], {}, {}, "auto", role_sql=PROCESS_SQL)["columns"][0]["name"] == "下一工序名称"
+    assert result_schema(["qty", "QTY"], {}, {}, "auto", role_sql=PROCESS_SQL)["columns"][0]["source"] == "raw"
+
+
+@pytest.mark.parametrize("sql,key,expected", [
+    (PROCESS_SQL.replace('"qty"', '"下站"'), "下站", "下站"),
+    (PROCESS_SQL.replace('"qty"', '"current_process_name"'), "current_process_name", "CURRENT_PROCESS_NAME"),
+    (PROCESS_SQL + " AND n.PROCESS_ID=s.PROCESS_ID", "qty", "QTY"),
+    (PROCESS_SQL + " OR s.id=1", "qty", "QTY"),
+    (PROCESS_SQL.replace('"wo"', '"qty"'), "qty", "QTY"),
+    ("SELECT (", "qty", "QTY"),
+    ("WITH x AS (SELECT * FROM sys_process) SELECT x.process_name AS next_process_name FROM x",
+     "next_process_name", "NEXT_PROCESS_NAME"),
+    ("SELECT MAX(process_name) AS next_process_name FROM sys_process", "next_process_name", "NEXT_PROCESS_NAME"),
+    ("SELECT process_name AS next_process_name FROM sys_process", "next_process_name", "下一工序名称"),
+    ("SELECT e.emp_name AS a FROM t, sys_emp e WHERE t.test_emp_id=e.emp_id", "a", "测试人员"),
+    ("SELECT b.part_no AS a FROM t JOIN sys_part b ON b.part_id=t.item_part_id", "a", "组件料号"),
+])
+def test_role_evidence(sql, key, expected):
+    assert result_schema([key], {}, {}, "auto", role_sql=sql, dialect="oracle")["columns"][0]["name"] == expected
+
+
+def test_distinct_suggestions_only_for_repeated_sources():
+    sql = "SELECT a.name AS x, b.name AS y FROM t JOIN d a ON a.id=t.a JOIN d b ON b.id=t.b"
+    comments = {k: ("名称", "field_comment") for k in ("x", "y")}
+    for label, expected in [("目的地", "出发地"), ("出发地", "名称"), ("名称 (2)", "名称"), ("=表达式", "名称")]:
+        proposal = {"columns": [{"value":"y", "name":label}, {"value":"x", "name":"出发地"}]}
+        columns = result_schema(["x","y"], proposal, comments, "auto", role_sql=sql)["columns"]
+        assert columns[0]["name"] == expected
+
+
 @pytest.mark.parametrize("chart,expected", [
+    (process_schema("preset_roles"), ("当前工序名称", "下一工序名称", "INFO")),
+    (process_schema("preset"), ("工序名称", "工序名称 (2)", "INFO")),
     ({"type":"table", "columns":[{"value":"wo","name":"工单号"}]}, ("工单号", "qty", "info")),
     ({"type":"line", "axis":{"x":{"value":"wo","name":"工单号"}, "y":{"value":"qty","name":"数量"}}},
      ("工单号", "数量", "info")),
@@ -53,16 +115,20 @@ def test_workbook_headers_match_table_without_losing_data(chart, expected):
 
     row = {"wo": "000123", "qty": 7, "info": "=1+2"}
     with patch("apps.chat.api.chat.get_chat_record_for_user", return_value=SimpleNamespace(predict_record_id=None)), \
-         patch("apps.chat.api.chat.get_chat_chart_data", return_value={"data": [row]}), \
+         patch("apps.chat.api.chat.get_chat_chart_data", return_value={"data": [row, {"wo":"000234","qty":0,"info":None}]}), \
          patch("apps.chat.api.chat.get_chart_config", return_value=chart):
         sheet = load_workbook(BytesIO(asyncio.run(download()))).active
-        assert list(sheet.values) == [expected, tuple(row.values())]
+        assert list(sheet.values) == [expected, tuple(row.values()), ("000234", 0, None)]
         assert sheet["C2"].data_type == "s"
 
 
 def test_parameter_snapshot_and_validation(parameter_client):
     client = parameter_client
     before = values(client)
+    assert before["workflow.mode"] == "preset_roles"
+    for version in ("preset", "preset_roles"):
+        assert save(client, [{"pkey":"workflow.mode","pval":version}]).status_code == 200
+        assert values(client)["workflow.mode"] == version
     assert before["workflow.auto_chart"] == "false"
     for name, value in (("mode", "react"), ("attempts", 4), ("completion_seconds", 0),
                         ("headers", "bad"), ("keywords_output", -1), ("bypass", True)):

@@ -43,7 +43,7 @@ def direct_comments(sql, dialect, comments):
         return {}
 
 
-def result_schema(keys, proposal, comments, mode):
+def result_schema(keys, proposal, comments, mode, *, role_sql=None, dialect=None):
     suggested = {}
     columns = proposal.get("columns")
     if isinstance(columns, list):
@@ -51,15 +51,22 @@ def result_schema(keys, proposal, comments, mode):
             if isinstance(item, dict) and isinstance(item.get("value"), str):
                 key = item["value"].strip().strip('"\x60[]').casefold()
                 suggested[key] = "" if key in suggested else chinese(item.get("name"))
+    roles = {}
+    if role_sql and mode == "auto":
+        from .field_roles import resolve_field_roles
+        roles = resolve_field_roles(role_sql, dialect, suggested)
     counts = Counter(key.casefold() for key in keys)
     used = set()
     labels = []
     for key in keys:
         normalized = key.casefold()
+        info = {}
         label, source = key.upper(), "raw"
         if mode != "raw" and counts[normalized] == 1:
             if chinese(key):
                 label, source = key, "alias"
+            elif normalized in roles:
+                label, source, info = roles[normalized]
             elif normalized in comments:
                 label, source = comments[normalized]
             elif mode == "auto" and suggested.get(normalized):
@@ -69,7 +76,7 @@ def result_schema(keys, proposal, comments, mode):
             suffix += 1
             label = f"{base} ({suffix})"
         used.add(label)
-        labels.append({"value": key, "name": label, "source": source})
+        labels.append({"value": key, "name": label, "source": source, **info})
     return {"type": "table", "title": chinese(proposal.get("result_title"), 80),
             "columns": labels, "schema_version": 1}
 

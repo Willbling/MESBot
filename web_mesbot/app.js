@@ -1,5 +1,5 @@
 import { createExecutionUI } from './execution.js'
-import { resultView, tool } from './results.js'
+import { reportViews, resultView, tool } from './results.js'
 import { initLayout, fillPicker, profile, resetView, setChatSidebar, showPage } from './workspace.js'
 import { createFeedback } from './feedback.js'
 initLayout()
@@ -934,7 +934,10 @@ function addResult(card, data, chart, recordId) {
     '/chat/record/' + encodeURIComponent(recordId) + '/excel/export/' + encodeURIComponent(chatId),
     { download: true },
   ))
+  const {summary, details} = reportViews({element, data, chart, status, showSql:!!card.sql})
+  if (summary) card.monitor.bar.before(summary)
   card.monitor.bar.before(resultView({element, data, chart, sql:card.sql, excel, status}))
+  if (details) card.monitor.bar.before(details)
 }
 function savedRecord(record) {
   const name = models.find(

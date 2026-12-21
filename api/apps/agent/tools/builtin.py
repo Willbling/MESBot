@@ -112,6 +112,58 @@ def diagnose_unknown_error(ctx, *, error: str):
     return ctx.service.diagnose_unknown(error)
 
 
+@registry.register("report_details", operation="EXECUTE_SQL", source=True)
+def report_details(ctx, *, rows: list[dict]):
+    """Only derive from the executed SQL and the server's authorized question scope."""
+    from apps.datasource.crud.datasource import get_table_obj_by_ds
+    from common.utils.data_format import DataFormat
+    from common.utils.utils import prepare_for_orjson
+    from .report_details import DIALECTS, plan_details, pack_details, scope_stamp
+
+    service = ctx.service
+    if not rows or service.current_assistant or service.preset.mode != "preset_roles":
+        return {}
+    dialect = DIALECTS.get(service.ds.type.lower())
+    if not dialect:
+        return {"notice": "当前数据源仅展示主表。"}
+    log = None
+    try:
+        allowed = set(service.table_name_list)
+        tables = {}
+        for item in get_table_obj_by_ds(ctx.session, service.current_user, service.ds):
+            name = item.table.table_name
+            if name in allowed:
+                if name.casefold() in tables:
+                    return {"notice": "数据表名称有歧义，仅展示主表。"}
+                tables[name.casefold()] = item
+        plan = plan_details(service.executed_sql, dialect, tables, len(rows), service.preset.headers, service.ds)
+        if not plan:
+            return {"notice": "无法可靠展开当前查询的明细，仅展示主表。"}
+        try:
+            stamp = scope_stamp(ctx.session, service.current_user, service.ds, tables, plan.names)
+        except ValueError:
+            return {"notice": "当前权限范围不支持展开明细，仅展示主表。"}
+        log = service._start_step(session=ctx.session, operate=OperationEnum.EXECUTE_SQL,
+                                  record_id=service.record.id, local_operation=True)
+        original = service.executed_sql
+        try:
+            result = service.execute_sql(plan.sql)
+        finally:
+            service.executed_sql = original
+        service.check_stop()
+        details = prepare_for_orjson(DataFormat.convert_large_numbers_in_object_array(result["data"]))
+        report = pack_details(plan, details, rows)
+        report['scope'] = [service.ds.id, plan.names, stamp]
+    except Exception:
+        service.check_stop()
+        if log is not None:
+            service._step_error(ctx.session, log)
+        return {"notice": "明细未能加载，主表结果已保留。"}
+    service._end_step(session=ctx.session, log=log,
+                      full_message={"sql": plan.sql, "count": len(details), "action": "查询报表明细"})
+    return report
+
+
 @registry.register("build_result_schema", operation="BUILD_RESULT_SCHEMA", source=True)
 def build_result_schema(ctx, *, keys: list[str]) -> dict:
     from apps.db.db import get_sqlglot_dialect
@@ -121,8 +173,11 @@ def build_result_schema(ctx, *, keys: list[str]) -> dict:
     state = service.workflow_state
     log = service._start_step(session=ctx.session, operate=OperationEnum.BUILD_RESULT_SCHEMA,
                               record_id=service.record.id, local_operation=True)
-    comments = direct_comments(service.executed_sql, get_sqlglot_dialect(service.ds.type), state.comments)
-    schema = result_schema(keys, state.proposal, comments, service.preset.headers)
+    dialect = get_sqlglot_dialect(service.ds.type)
+    comments = direct_comments(service.executed_sql, dialect, state.comments)
+    schema = result_schema(keys, state.proposal, comments, service.preset.headers,
+                           role_sql=service.executed_sql if service.preset.mode == "preset_roles" else None,
+                           dialect="oracle" if service.ds.type == "oracle" else dialect)
     state.schema = schema
     service._end_step(session=ctx.session, log=log, full_message=schema["columns"])
     return schema

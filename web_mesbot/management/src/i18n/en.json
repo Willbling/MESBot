@@ -1,5 +1,7 @@
 {
   "workflow": {
+    "legacy": "Preset workflow (legacy)",
+    "versionHint": "The new version summarizes results and can run one extra query for up to 100 detail rows. Legacy shows only the main result. Both versions share settings. With Chinese-first headers, the new version uses joins and aliases to distinguish columns. The legacy version keeps the original names. Save to switch.",
     "mode": "Mode",
     "preset": "Preset workflow",
     "hybrid": "Hybrid",

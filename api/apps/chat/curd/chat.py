@@ -234,13 +234,16 @@ def get_last_execute_sql_error(session: SessionDep, chart_id: int):
     return None
 
 
-def format_json_data(origin_data: dict):
+def format_json_data(origin_data: dict, session=None, user=None, cache=None, record_id=None):
     result = {'fields': origin_data.get('fields') if origin_data.get('fields') else [],
               'fields_info': origin_data.get('fields_info') if origin_data.get('fields_info') else None}
     _list = origin_data.get('data') if origin_data.get('data') else []
     data = format_json_list_data(_list)
     result['data'] = data
-
+    report = origin_data.get("report")
+    if isinstance(report, dict) and report.get("version") == 1:
+        from apps.agent.tools.report_details import visible_report
+        result["report"] = visible_report(report, session, user, cache, record_id)
     return result
 
 
@@ -516,12 +519,13 @@ def get_chat_with_records(session: SessionDep, chart_id: int, current_user: Curr
                                  finish=row.finish, error=row.error, data=row.data, predict_data=row.predict_data))
 
     result = list(map(format_record, record_list))
+    report_cache = {}
 
     for row in result:
         try:
             data_value = row.get('data')
             if data_value is not None:
-                row['data'] = format_json_data(data_value)
+                row['data'] = format_json_data(data_value, session, current_user, report_cache, row['id'])
         except Exception:
             pass
 

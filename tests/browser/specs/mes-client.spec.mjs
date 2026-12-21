@@ -29,6 +29,13 @@ test('预设工作流默认关闭图表，预算折叠，保存后保留检索�
   await open()
   const frame = page.frameLocator('#admin-frame')
   const chart = frame.locator('input[aria-label="自动生成图表"]')
+  const legacy = frame.locator('input[type=radio][value=preset]')
+  const current = frame.locator('input[type=radio][value=preset_roles]')
+  await expect(current).toBeChecked()
+  await frame.getByText('预设工作流（旧）',{exact:true}).click()
+  await expect(legacy).toBeChecked()
+  await frame.getByText('预设工作流',{exact:true}).click()
+  await expect(current).toBeChecked()
   await expect(chart).not.toBeChecked()
   const timeout = frame.getByText('关键词提取超时（秒）',{exact:false}).first()
   await expect(timeout).toBeHidden()
@@ -42,8 +49,13 @@ test('预设工作流默认关闭图表，预算折叠，保存后保留检索�
   await expect.poll(() => values.find(v => v.pkey === 'workflow.auto_chart')?.pval).toBe('true')
   expect(values).toEqual(expect.arrayContaining([{pkey:'embedding.table_count',pval:'17'},
     {pkey:'workflow.completion',pval:'false'},{pkey:'embedding.keyword_enabled',pval:'false'}]))
+  expect(values).toContainEqual({pkey:'workflow.mode',pval:'preset_roles'})
   await open()
   await expect(chart).toHaveAttribute('aria-checked','true')
+  await expect(current).toBeChecked()
+  await frame.getByText('预设工作流（旧）',{exact:true}).click()
+  await frame.locator('.save button').click()
+  await expect.poll(() => values.find(v => v.pkey === 'workflow.mode')?.pval).toBe('preset')
 })
 
 test('管理卡片可启停数据源和模型，默认停用后聊天提示选择模型', async ({page}) => {
@@ -290,7 +302,7 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
   await expect(page.locator('.result-panel th button')).toHaveText(['产线','数量'])
   await page.getByRole('button',{name:'查看 SQL'}).click()
   await expect(page.getByText('SELECT 7 AS qty',{exact:true})).toBeVisible()
-  await page.locator('.result-sql').getByText('关闭').click()
+  await page.locator('.result-sql:popover-open').getByRole('button',{name:'关闭'}).click()
   const button = name => page.getByRole('button',{name,exact:true})
   await button('千分位设置').click()
   await page.getByRole('checkbox',{name:'数量'}).check()
@@ -299,6 +311,10 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
   await expect(page.locator('.table-wrap tbody tr').first()).toContainText('1,234')
   await button('全屏').click()
   await expect(page.locator('.result-full table')).toBeVisible()
+  await button('查看 SQL').click()
+  await expect(page.locator('.result-sql:popover-open').getByRole('button',{name:'复制 SQL'})).toBeVisible()
+  await button('查看 SQL').click()
+  await expect(page.locator('.result-sql:popover-open')).toHaveCount(0)
   await button('退出全屏').click()
   await expect(button('表格')).toHaveAttribute('aria-pressed','true')
   await expect(page.locator('.result-tools button').first()).toHaveAccessibleName('表格')
@@ -1144,9 +1160,103 @@ test('饼图保留原色，切换表格仅高亮工具图标', async ({page}) =>
   await expect(table).toHaveCSS('color','rgb(28, 186, 144)')
   await expect(page.locator('.result-panel th').first()).toHaveCSS('background-color','rgb(234, 234, 236)')
 })
+test('明细显示形状和原列名，合计核对、截断和回退分别展示', async ({page}) => {
+  const report = {version:1,aggregate:true,count:2,count_key:"total",truncated:false,
+    sql:'SELECT detail_field FROM detail_source',
+    columns:[{value:'d0',name:'编号',raw:'ID'},{value:'d1',name:'工序名称',raw:'PROCESS_NAME'}],
+    groups:[{title:'记录',start:0,end:1},{title:'工序',start:1,end:2}],
+    rows:[['0001','<b>值</b>'],['0002',null]]}
+  const records = [report,{...report,truncated:true},{version:1,notice:'明细未能加载'}].map((item,i) => ({
+    id:String(301+i),question:'统计',sql:'SELECT COUNT(*) FROM detail_source',finish:true,data:{fields:['total'],data:i === 0 ? [{total:1},{total:1}] : [{total:2}],report:item},
+    chart:{type:'table',schema_version:1,columns:[{value:'total',name:'总次数'}]},
+  }))
+  await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
+  await page.route('**/api/v1/**', route => {
+    const path = new URL(route.request().url()).pathname.slice(7)
+    const results = {'/user/info':{account:'tester'},'/chat/list':[{id:'300',brief:'统计明细历史'}],
+      '/chat/300/with_data':{id:'300',records}}
+    return route.fulfill({json:{code:0,data:results[path] ?? []}})
+  })
+  await page.goto('/')
+  await page.getByRole('button',{name:'统计明细历史',exact:true}).click()
+  const turns = page.locator('.turn')
+  const first = turns.first()
+  await expect(first.locator('.report-summary')).toContainText('主表各组计数合计 2，最高为 1（2 组并列）')
+  const panel = first.locator('.report-details')
+  await expect(panel).toContainText('明细行数与统计合计一致')
+  await expect(panel.locator('details')).toHaveCount(3)
+  await panel.getByText(/全部关联字段/).click()
+  await expect(panel.locator('tbody tr').first().locator('td')).toHaveText(['0001','<b>值</b>'])
+  await expect(panel.locator('b')).toHaveCount(0)
+  await expect(panel.locator('.result-shape')).toHaveText('2 行 × 2 列')
+  const main = first.locator('.result-panel').first()
+  const col = main.locator('th').first()
+  await col.hover()
+  const hint = main.getByRole('tooltip')
+  await expect(hint).toContainText('总次数')
+  await expect(hint).toContainText('TOTAL')
+  const bounds = await hint.boundingBox()
+  expect(bounds.y + bounds.height).toBeLessThan((await col.boundingBox()).y)
+  await main.getByRole('button',{name:'切换为英文表头'}).click()
+  await expect(col).toHaveText('TOTAL')
+  const outside = first.locator('.report-summary')
+  for (const [name,selector] of [['导出','.result-options'],['千分位设置','.result-options'],['查看 SQL','.result-sql']]) {
+    const trigger = main.getByRole('button',{name,exact:true})
+    const popup = main.locator(selector+':visible')
+    await trigger.click()
+    await expect(popup).toHaveCount(1)
+    await trigger.click()
+    await expect(popup).toHaveCount(0)
+    await trigger.click()
+    await outside.click()
+    await expect(popup).toHaveCount(0)
+  }
+  await panel.locator('th').first().hover()
+  await expect(panel.getByRole('tooltip')).toContainText('ID')
+  await panel.getByRole('button',{name:'切换为英文表头'}).click()
+  await expect(panel.locator('th')).toHaveText(['ID','PROCESS_NAME'])
+  await panel.getByRole('button',{name:'切换为中文表头'}).click()
+  await expect(panel.locator('th')).toHaveText(['记录 · 编号','工序 · 工序名称'])
+  await panel.getByRole('button',{name:'查看 SQL'}).click()
+  await expect(page.locator('.result-sql:popover-open pre')).toHaveText(report.sql)
+  await page.locator('.result-sql:popover-open').getByRole('button',{name:'关闭'}).click()
+  await expect(panel.locator('summary').first()).toHaveCSS('font-weight','400')
+  await panel.getByText(/关联表 · 工序/).click()
+  await expect(panel.locator('details').last().locator('th')).toHaveText(['工序名称'])
+  await expect(turns.nth(1).locator('.report-details')).toContainText('已截断')
+  await expect(turns.nth(1).locator('.report-details')).not.toContainText('合计一致')
+  await expect(turns.last().locator('.report-details')).toContainText('明细未能加载')
+  await expect(turns.last().locator('.result-panel td')).toHaveText('2')
+})
+
+test('新旧工序表头按历史快照显示，仅有 SQL 时展示来源标识', async ({page}) => {
+  const fields = ['current_process_name','next_process_name']
+  const data = {fields,data:[{current_process_name:'A',next_process_name:'B'}]}
+  const records = ['preset','preset_roles'].map((mode,i) => ({
+    id:String(201+i),question:'工序对照',finish:true,data,sql:'SELECT 1',
+    execution_mode:'preset',execution_meta:{preset:{mode}},
+    chart:{schema_version:1,type:'table',columns:fields.map((value,j) => i ?
+      {value,name:['当前工序名称','下一工序名称'][j],source:'role_join',origin:'SYS_PROCESS.PROCESS_NAME',
+        via:['G_SN_STATUS.PROCESS_ID','G_SN_STATUS.NEXT_PROCESS'][j]} :
+      {value,name:['工序名称','工序名称 (2)'][j],source:'field_comment'})},
+  }))
+  await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
+  await page.route('**/api/v1/**', route => {
+    const path = new URL(route.request().url()).pathname.slice(7)
+    const results = {'/user/info':{account:'tester'},'/chat/list':[{id:'200',brief:'工序对照历史'}],
+      '/chat/200/with_data':{id:'200',records}}
+    return route.fulfill({json:{code:0,data:results[path] ?? []}})
+  })
+  await page.goto('/')
+  await page.getByRole('button',{name:'工序对照历史',exact:true}).click()
+  await expect(page.locator('.result-panel th')).toHaveText(['工序名称','工序名称 (2)','当前工序名称','下一工序名称'])
+  await expect(page.locator('.result-panel td')).toHaveText(['A','B','A','B'])
+  await expect(page.locator('.result-panel th button').last()).toHaveAttribute('aria-description', /关联字段 · G_SN_STATUS\.NEXT_PROCESS/)
+})
+
 test('新版步骤跨重试、重放和历史重新打开保持一致，旧对话无日志仍保留结果', async ({page}) => {
   const meta = {execution_mode:'preset',execution_status:'success',execution_route:'standard_query',
-    execution_meta:{trace_version:2,retry_count:1,sql_execution_count:2,preset:{headers:'auto',auto_chart:false}},total_tokens:300,duration:5}
+    execution_meta:{trace_version:2,retry_count:1,sql_execution_count:2,preset:{mode:'preset_roles',headers:'auto',auto_chart:false}},total_tokens:300,duration:5}
   const steps = ['COMPLETE_QUESTION','MATCH_REPORT','GENERATE_SQL','EXECUTE_SQL','GENERATE_SQL','EXECUTE_SQL'].map((operate,i) => ({
     id:String(9007199254740992n + BigInt(i)),record_id:'902',trace_version:2,step_index:i+1,operate,
     stage:i===0?'understand':i===1?'knowledge':'query',attempt_no:i<2?null:i<4?1:2,
@@ -1154,8 +1264,8 @@ test('新版步骤跨重试、重放和历史重新打开保持一致，旧对�
     match_count:i===1?2:null,row_count:i===5?1:null,finish_time:'now',duration:.5,
     total_tokens:i===2?100:i===4?200:0,
   }))
-  const data = {fields:['qty'],data:[{qty:17}]}
-  const schema = {schema_version:1,type:'table',columns:[{value:'qty',name:'合计数量'}],
+  const data = {fields:['qty'],data:[{qty:17}],report:{version:1}}
+  const schema = {schema_version:1,type:'table',columns:[{value:'qty',name:'合计数量',source:'role_alias',origin:'T.QTY'}],
     axis:{y:{value:'qty',name:'旧轴名'}}}
   await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
   await page.route('**/api/v1/**', route => {
@@ -1194,6 +1304,9 @@ test('新版步骤跨重试、重放和历史重新打开保持一致，旧对�
     const turn = page.locator('.turn').first()
     await expect(turn.locator('.result-panel td')).toHaveText('17')
     await expect(turn.locator('.result-panel th')).toHaveText('合计数量')
+    await expect(turn.locator('.report-summary')).toContainText('合计数量 17')
+    await expect(turn.locator('.result-panel th button')).toHaveAttribute('aria-description', /命名依据 · 结果别名/)
+    await expect(turn.locator('.result-panel th button')).not.toHaveAttribute('aria-description', /T\.QTY/)
     const summary = turn.locator('.execution-steps > summary')
     await expect(summary).toContainText('已完成 · 修正 1 次')
     await summary.click()
@@ -1205,6 +1318,7 @@ test('新版步骤跨重试、重放和历史重新打开保持一致，旧对�
     await expect(dialog.locator('[data-step-id]')).toHaveCount(6)
     await dialog.getByText('本轮工作流配置').click()
     await expect(dialog.getByText(/自动生成图表 · 关闭/)).toBeVisible()
+    await expect(dialog.getByText(/工作模式 · 预设工作流(?!（旧）)/)).toHaveCount(1)
     const failure = dialog.locator('[data-step-id="9007199254740995"]')
     await failure.locator('summary').click()
     await expect(failure).toContainText('SQL 语法或分组错误')

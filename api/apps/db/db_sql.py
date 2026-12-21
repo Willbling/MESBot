@@ -258,7 +258,7 @@ def get_field_sql(ds: CoreDatasource, conf: DatasourceConf, table_name: str = No
                     col.OWNER = :param1
                 """
         sql2 = " AND col.TABLE_NAME = :param2" if table_name is not None and table_name != "" else ""
-        return sql1 + sql2, conf.dbSchema, table_name
+        return sql1 + sql2 + " ORDER BY col.TABLE_NAME, col.COLUMN_ID", conf.dbSchema, table_name
     elif equals_ignore_case(ds.type, "ck"):
         sql1 = """
                 SELECT 

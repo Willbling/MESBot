@@ -47,6 +47,8 @@ class ExecutionTrace:
         if name == "EXECUTE_SQL":
             self.executions += 1
         spec = self.active_tool
+        if spec and spec.name == "report_details":
+            stage = "details"
         tool_name = TOOLS.get(name, name.lower())
         meta = {"stage": stage}
         if spec and spec.operation == name:

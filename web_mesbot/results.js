@@ -1,4 +1,6 @@
 const paths = {
+  copy:'M9 9h11v12H9z M15 6V3H4v12h2',
+  close:'M6 6l12 12M6 18L18 6',
   table:'M3 4h18v16H3z M3 9h18M3 14h18M9 9v11M15 9v11',
   chart:'M3 3v18h18M7 17v-6m5 6V5m5 12V8',
   export:'M13 4H4v16h9m-2-8h10m-4-4 4 4-4 4',
@@ -41,7 +43,69 @@ function formatted(value) {
     sign + digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (fraction || ''))
 }
 
-export function resultView({element, data, chart, sql, excel, status}) {
+// All panels share a single immutable row order. Each table sorts a private copy.
+export function reportViews({element, data, chart, status, showSql}) {
+  const {report, data: rows} = data
+  if (report?.version !== 1 || !Array.isArray(rows)) return {}
+  const names = new Map((Array.isArray(chart?.columns) ? chart.columns : []).map(c => [c.value, c.name]))
+  const keyFacts = rows.slice(0, 2).map(row => Object.entries(row)
+    .filter(([,v]) => v != null && v !== '').slice(0,4)
+    .map(([key,v]) => (names.get(key) || key) + ' ' + String(v).slice(0,64)).join('，')).filter(Boolean)
+  let text = rows.length ? '主表返回 ' + rows.length + ' 行。' : '本次查询没有返回记录。'
+  if (keyFacts.length) text += (rows.length > 2 ? '前两行分别为 ' : '') + keyFacts.join('；') + '。'
+  const summary = element('p', text, 'report-summary')
+  const details = element('section', null, 'report-details')
+  if (report.notice) details.append(element('p',report.notice,'meta'))
+  if (!Array.isArray(report.groups) || !Array.isArray(report.rows) || !Array.isArray(report.columns)) {
+    return {summary, details}
+  }
+  const n = report.rows.length
+  const joined = report.groups.length > 1
+  let scope = report.aggregate ? '按原筛选条件另查的分组前记录' : '按原筛选条件另查的记录'
+  scope += report.truncated ? '，仅展示前 ' + n + ' 行，结果已截断。' : '，共 ' + n + ' 行。'
+  if (Number.isSafeInteger(report.count) && report.count_key) {
+    const key = Object.keys(rows[0] || {}).find(k => k.toLowerCase() === report.count_key)
+    if (rows.length > 1 && key) {
+      const largest = rows.reduce((max,row) => Math.max(max,Number(row[key])),0)
+      const top = rows.filter(row => Number(row[key]) === largest)
+      summary.textContent += '主表各组计数合计 ' + report.count + '，最高为 ' + largest +
+        (top.length > 1 ? '（' + top.length + ' 组并列）' : '') + '。'
+    }
+  }
+  if (Number.isSafeInteger(report.count) && !report.truncated) {
+    scope += report.count === n ? '明细行数与统计合计一致。' : '明细行数与统计合计不一致，请核对查询时间与范围。'
+  }
+  if (joined) scope += '各表初始行序一致，重复记录已保留。'
+  details.append(element('p', scope, 'meta'))
+  if (!n) return {summary, details}
+  const panels = report.groups.map((g,i) => ({...g,title:(i ? '关联表 · ' : '主对象 · ') + g.title}))
+  if (joined) panels.unshift({start:0,end:report.columns.length,title:'全部关联字段',combined:true})
+  panels.forEach((panel,i) => {
+    const block = element('details')
+    const title = panel.title
+    const columns = report.columns.slice(panel.start,panel.end).map((c,index) => {
+      if (!panel.combined) return c
+      const source = report.groups.find(g => index >= g.start && index < g.end)
+      return {...c,name:source.title + ' · ' + c.name,zh:source.title + ' · ' + (c.zh || c.name),
+        raw:c.raw && source.table ? source.title + ' · ' + c.raw : c.raw}
+    })
+    block.append(element('summary', title + ' · ' + columns.length + ' 列'))
+    const show = () => {
+      if (!block.open || block.querySelector('.result-panel')) return
+      const items = report.rows.map(values => Object.fromEntries(
+        columns.map((c,j) => [c.value,values[panel.start+j]])))
+      const config = {type:'table',title,schema_version:1,columns}
+      block.append(resultView({element,data:{data:items},chart:config,status,detail:true,sql:showSql && report.sql}))
+    }
+    block.ontoggle = show
+    block.open = !i && report.aggregate && !joined
+    details.append(block)
+    show()
+  })
+  return {summary, details}
+}
+
+export function resultView({element, data, chart, sql, excel, status, detail=false}) {
   const rows = data.data || []
   const axis = chart?.axis || {}
   const multi = axis['multi-quota']?.value
@@ -50,10 +114,23 @@ export function resultView({element, data, chart, sql, excel, status}) {
     .map(field => ({...field, type, name:field.name || field.value,
       'multi-quota': Array.isArray(multi) && multi.includes(field.value)})))
   const names = new Map()
+  const origins = new Map()
+  const sources = {role_join:'关联字段', role_alias:'结果别名', role_model:'模型区分同源字段'}
   for (const field of [...(Array.isArray(chart?.columns) ? chart.columns : []), ...(chart?.schema_version ? [] : axes)]) {
     if (typeof field?.value === 'string' && field.name?.trim?.()) names.set(field.value, field.name)
+    if (chart?.schema_version && Object.hasOwn(sources, field?.source)) {
+      const lines = ['命名依据 · ' + sources[field.source]]
+      if (sql && field.origin) lines.push('来源字段 · ' + field.origin)
+      if (sql && field.via) lines.push('关联字段 · ' + field.via)
+      origins.set(field.value, lines)
+    }
   }
+  const fields = new Map(detail ? chart.columns.map(c => [c.value,c]) : [])
   const keys = rows.length ? Object.keys(rows[0]) : (data.fields || []).filter(k => typeof k === 'string')
+  if (!detail) for (const key of keys) {
+    const label = names.get(key) || key
+    fields.set(key, {name:label,zh:label,raw:key.toUpperCase()})
+  }
   const title = chart?.title || '查询结果'
   const group = element('section', null, 'result-panel')
   const header = element('div', null, 'result-header')
@@ -61,6 +138,7 @@ export function resultView({element, data, chart, sql, excel, status}) {
   header.append(element('strong', title), toolbar)
   const display = element('div', null, 'result-display')
   group.append(header, display)
+  group.append(element('small', rows.length + ' 行 × ' + keys.length + ' 列', 'result-shape'))
   const formats = new Set()
   const numeric = keys.filter(key => {
     const sample = rows.find(row => row[key] != null && row[key] !== '')?.[key]
@@ -114,7 +192,38 @@ export function resultView({element, data, chart, sql, excel, status}) {
     for (const key of keys) {
       const th = element('th')
       const sort = element('button', names.get(key) || key)
-      sort.title = '排序 · ' + key
+      const field = fields.get(key)
+      const hint = [...new Set([field?.zh || field?.name, field?.raw || key, ...(origins.get(key) || [])])].filter(Boolean).join('\n')
+      sort.setAttribute('aria-description',hint)
+      const hideHint = () => {
+        document.removeEventListener('scroll',moveHint,true)
+        const tip = group.querySelector('.column-hint')
+        tip?.hidePopover()
+        tip?.remove()
+      }
+      const showHint = () => {
+        hideHint()
+        const tip = element('div',hint,'column-hint')
+        tip.popover = 'manual'
+        tip.setAttribute('role','tooltip')
+        group.append(tip)
+        tip.showPopover()
+        document.addEventListener('scroll',moveHint,true)
+        moveHint()
+      }
+      const moveHint = () => {
+        const tip = group.querySelector('.column-hint')
+        if (!tip || !group.isConnected) return hideHint()
+        const rect = th.getBoundingClientRect()
+        const x = rect.left + (rect.width - tip.offsetWidth) / 2
+        tip.style.left = Math.max(6,Math.min(x,innerWidth - tip.offsetWidth - 6)) + 'px'
+        tip.style.top = (rect.top > tip.offsetHeight + 8 ? rect.top - tip.offsetHeight - 7 : rect.bottom + 7) + 'px'
+      }
+      th.onpointerenter = showHint
+      th.onpointerleave = sort.onblur = sort.onpointerdown = hideHint
+      sort.onfocus = () => { if (sort.matches(':focus-visible')) showHint() }
+      sort.onkeydown = e => { if (e.key === 'Escape') hideHint() }
+      wrap.onscroll = hideHint
       sort.setAttribute('aria-label', sort.textContent)
       sort.onclick = () => {
         direction = sorted !== key || !direction ? -1 : direction === -1 ? 1 : 0
@@ -187,18 +296,24 @@ export function resultView({element, data, chart, sql, excel, status}) {
     const box = element('div',null,'result-menu')
     const popup = element('div',null,'result-options')
     popup.hidden = true
-    const hide = () => { popup.hidden = true; trigger.setAttribute('aria-expanded','false') }
+    const outside = e => { if (!box.contains(e.target)) hide() }
+    const hide = () => {
+      document.removeEventListener('pointerdown',outside,true)
+      popup.hidden = true
+      trigger.setAttribute('aria-expanded','false')
+    }
     const trigger = tool(label, icon, () => {
       if (!popup.hidden) return hide()
       popup.replaceChildren()
       fill(popup, hide)
       popup.hidden = false
+      document.addEventListener('pointerdown',outside,true)
       trigger.setAttribute('aria-expanded','true')
       popup.style.right = '0'
       const left = popup.getBoundingClientRect().left
       if (left < 12) popup.style.right = (left - 12) + 'px'
     })
-    box.onfocusout = event => { if (!box.contains(event.relatedTarget)) hide() }
+    box.onfocusout = event => { if (event.relatedTarget && !box.contains(event.relatedTarget)) hide() }
     box.onkeydown = event => {
       if (event.key === 'Escape') { event.preventDefault(); hide(); trigger.focus() }
     }
@@ -209,6 +324,31 @@ export function resultView({element, data, chart, sql, excel, status}) {
 
   const tableButton = tool('表格','table',() => { type = 'table'; render() })
   toolbar.append(tableButton)
+  const headers = [...fields.values()]
+  if (headers.length && headers.every(c => c.raw)) {
+    let english = headers.every(c => c.name === c.raw) && headers.some(c => c.zh && c.zh !== c.raw)
+    const switcher = tool('切换表头','EN',() => {
+      english = !english
+      const buttons = display.querySelectorAll('thead th button')
+      keys.forEach((key,i) => {
+        const button = buttons[i]
+        const c = fields.get(keys[i])
+        const label = english ? c.raw : c.zh || c.name
+        names.set(keys[i], label)
+        if (!button) return
+        button.textContent = label
+        button.setAttribute('aria-label',label)
+      })
+      updateSwitch()
+    })
+    function updateSwitch() {
+      switcher.title = english ? '切换为中文表头' : '切换为英文表头'
+      switcher.setAttribute('aria-label',switcher.title)
+      switcher.querySelector('text').textContent = english ? '中' : 'EN'
+    }
+    updateSwitch()
+    toolbar.append(switcher)
+  }
   let chartButton
   if (canPlot && chart?.type !== 'table') chartButton = menu('图表类型','chart',(popup,hide) => {
     for (const [kind,label] of Object.entries(types)) {
@@ -236,22 +376,39 @@ export function resultView({element, data, chart, sql, excel, status}) {
       popup.append(label)
     }
   })
-  if (sql) toolbar.append(tool('查看 SQL','SQL',() => {
-    const dialog = element('dialog',null,'result-sql')
-    const close = element('button','关闭')
-    const copy = element('button','复制 SQL')
-    close.onclick = () => dialog.close()
-    copy.onclick = async () => {
-      try { await navigator.clipboard.writeText(sql); copy.textContent = '已复制' }
-      catch { copy.textContent = '请手动复制' }
+  if (sql) {
+    const trigger = tool('查看 SQL','SQL',null)
+    const dialog = element('section',null,'result-sql')
+    dialog.popover = 'auto'
+    dialog.setAttribute('role','dialog')
+    dialog.setAttribute('aria-label','查看 SQL')
+    trigger.popoverTargetElement = dialog
+    const bar = element('div',null,'sql-actions')
+    const feedback = element('small',null,'meta')
+    feedback.setAttribute('role','status')
+    const close = tool('关闭','close',() => dialog.hidePopover())
+    const copy = tool('复制 SQL','copy',async () => {
+      try { await navigator.clipboard.writeText(sql); feedback.textContent = '已复制' }
+      catch { feedback.textContent = '请手动复制' }
+    })
+    bar.append(element('strong',detail ? '明细 SQL（各详情表共用）' : '查看 SQL'),feedback,copy,close)
+    dialog.append(bar,element('pre',sql))
+    group.append(dialog)
+    toolbar.append(trigger)
+    dialog.onbeforetoggle = e => {
+      if (e.newState !== 'open') return
+      feedback.textContent = ''
+      const rect = trigger.getBoundingClientRect()
+      const below = rect.bottom < innerHeight / 2
+      dialog.style.top = below ? rect.bottom + 6 + 'px' : 'auto'
+      dialog.style.bottom = below ? 'auto' : innerHeight - rect.top + 6 + 'px'
+      dialog.style.maxHeight = (below ? innerHeight - rect.bottom : rect.top) - 16 + 'px'
+      const width = Math.min(768, innerWidth - 24)
+      dialog.style.left = Math.max(12, Math.min(rect.right, innerWidth - 12) - width) + 'px'
     }
-    dialog.append(element('strong','查看 SQL'),element('pre',sql),copy,close)
-    document.body.append(dialog)
-    dialog.onclose = () => dialog.remove()
-    dialog.showModal()
-  }))
+  }
   if (excel) menu('导出','export',(popup,hide) => {
-    const download = element('button','导出 Excel')
+    const download = element('button',data.report?.rows?.length ? '导出 Excel（含明细）' : '导出 Excel')
     download.onclick = async () => {
       download.disabled = true
       try { save(await excel(), title + '.xlsx') }

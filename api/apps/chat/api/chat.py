@@ -1,5 +1,6 @@
 import asyncio
 import io
+import re
 import traceback
 from typing import Optional, List
 
@@ -95,7 +96,7 @@ async def chat_predict_data(session: SessionDep, chat_record_id: int):
 async def chat_record_data(session: SessionDep, current_user: CurrentUser, chat_record_id: int):
     def inner():
         data = get_chart_data_with_user(chat_record_id=chat_record_id, session=session, current_user=current_user)
-        return format_json_data(data)
+        return format_json_data(data, session, current_user, record_id=chat_record_id)
 
     return await asyncio.to_thread(inner)
 
@@ -485,7 +486,8 @@ async def export_excel(session: SessionDep, current_user: CurrentUser, chat_reco
         )
     is_predict_data = chat_record.predict_record_id is not None
 
-    _origin_data = format_json_data(get_chat_chart_data(chat_record_id=chat_record_id, session=session))
+    _origin_data = format_json_data(get_chat_chart_data(chat_record_id=chat_record_id, session=session),
+                                    session, current_user, record_id=chat_record_id)
 
     _data = _origin_data.get('data')
 
@@ -537,6 +539,33 @@ async def export_excel(session: SessionDep, current_user: CurrentUser, chat_reco
         with pd.ExcelWriter(buffer, engine='xlsxwriter',
                             engine_kwargs={'options': {'strings_to_numbers': False, 'strings_to_formulas': False, 'strings_to_urls': False}}) as writer:
             df.to_excel(writer, sheet_name='Sheet1', index=False)
+            report = _origin_data.get("report") or {}
+            if report.get("rows"):
+                if len(report["groups"]) > 1:
+                    headings = []
+                    for source in report["groups"]:
+                        for column in report["columns"][source["start"]:source["end"]]:
+                            headings.append(source["title"] + " · " + column.get("raw", column["name"]))
+                    values = report["rows"]
+                    joined = pd.DataFrame(values, columns=headings, dtype=object)
+                    joined.to_excel(writer, sheet_name="全部关联字段" + ("_截断" if report["truncated"] else ""),
+                                    index=False, freeze_panes=(1, 0))
+                used = {name.casefold() for name in writer.sheets} | {"history"}
+                for i, group in enumerate(report["groups"]):
+                    start, end = group["start"], group["end"]
+                    headings = [c.get("raw", c["name"]) for c in report["columns"][start:end]]
+                    values = [row[start:end] for row in report["rows"]]
+                    base = re.sub(r"[\[\]:*?/\\']", "_", group.get("table") or f"明细{i+1}")
+                    title, number = base[:31], 1
+                    while title.casefold() in used:
+                        number += 1
+                        suffix = f"_{number}"
+                        title = base[:31-len(suffix)] + suffix
+                    used.add(title.casefold())
+                    sheet = pd.DataFrame(values, columns=headings, dtype=object)
+                    sheet.to_excel(writer, sheet_name=title, index=False, freeze_panes=(1, 0))
+                    note = group["title"] + ("（明细已截断）" if report["truncated"] else "")
+                    writer.sheets[title].write_comment(0, 0, note)
 
             # 获取 xlsxwriter 的工作簿和工作表对象
             # workbook = writer.book
