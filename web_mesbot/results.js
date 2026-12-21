@@ -1,4 +1,5 @@
 const paths = {
+  multi:'M9 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0M9 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0M13 7h8m-8 10h8',
   copy:'M9 9h11v12H9z M15 6V3H4v12h2',
   close:'M6 6l12 12M6 18L18 6',
   table:'M3 4h18v16H3z M3 9h18M3 14h18M9 9v11M15 9v11',
@@ -48,14 +49,46 @@ export function reportViews({element, data, chart, status, showSql}) {
   const {report, data: rows} = data
   if (report?.version !== 1 || !Array.isArray(rows)) return {}
   const names = new Map((Array.isArray(chart?.columns) ? chart.columns : []).map(c => [c.value, c.name]))
-  const keyFacts = rows.slice(0, 2).map(row => Object.entries(row)
-    .filter(([,v]) => v != null && v !== '').slice(0,4)
-    .map(([key,v]) => (names.get(key) || key) + ' ' + String(v).slice(0,64)).join('，')).filter(Boolean)
-  let text = rows.length ? '主表返回 ' + rows.length + ' 行。' : '本次查询没有返回记录。'
-  if (keyFacts.length) text += (rows.length > 2 ? '前两行分别为 ' : '') + keyFacts.join('；') + '。'
-  const summary = element('p', text, 'report-summary')
+  const fmt = n => Number(n).toLocaleString('zh-CN',{maximumFractionDigits:2})
+  const reached = report.reached || (report.shown == null && rows.length === 1000)
+  const known = Number.isSafeInteger(report.total) && report.total >= rows.length
+  let text = rows.length ? '主表返回 ' + fmt(rows.length) + ' 行。' : '本次查询没有返回记录。'
+  if (known) {
+    text = '共匹配 ' + fmt(report.total) + ' 行。' + (report.total > rows.length
+      ? '当前仅展示前 ' + fmt(rows.length) + ' 行，另有 ' + fmt(report.total - rows.length) + ' 行未展示。'
+      : '已全部展示。')
+  } else if (reached) {
+    const reasons = {timeout:'总数查询超时',failed:'总数查询未成功',disabled:'未开启总数查询',
+      limited:'保留原查询范围，未额外统计'}
+    text += (reasons[report.reason] || '此记录未保存总数') + '，无法确认是否还有更多记录。'
+  }
+  if (rows.length === 1 && !reached) {
+    const facts = Object.entries(rows[0]).filter(([,v]) => v != null && v !== '').slice(0,4)
+      .map(([k,v]) => (names.get(k) || k) + ' ' + String(v).slice(0,64))
+    if (facts.length) text += facts.join('，') + '。'
+  }
+  if (report.metrics && rows.length > 1) {
+    const stats = report.statistics || {}
+    const pieces = []
+    for (const [key,label,aliases] of [['n_wo','个工单',['work_order']],['n_sn','个不同的 SN',['serial_number','sn']],
+      ['n_process','个工序',['process_id']]]) {
+      const field = Object.keys(rows[0]).find(k => aliases.includes(k.toLowerCase()))
+      const count = stats[key] ?? (!reached && field ? new Set(rows.map(r => r[field]).filter(v => v != null)).size : 0)
+      if (+count) pieces.push(fmt(count) + ' ' + label)
+    }
+    if (pieces.length) text += (known ? '全部匹配记录' : '返回记录') + '涉及 ' + pieces.join('、') + '。'
+    for (const [unit,label] of [['minutes','分钟'],['seconds','秒']]) {
+      const field = Object.keys(rows[0]).find(k => ['elapsed_'+unit,'duration_'+unit].includes(k.toLowerCase()))
+      const values = !reached && field ? rows.map(r => r[field]).filter(v => v != null && v !== '').map(Number).filter(Number.isFinite) : []
+      const mean = stats['avg_'+unit] ?? (values.length ? values.reduce((a,b)=>a+b,0)/values.length : null)
+      const max = stats['max_'+unit] ?? values.reduce((a,b)=>Math.max(a,b),-Infinity)
+      if (mean != null && Number.isFinite(+max)) text += '平均耗时 ' + fmt(mean) + ' ' + label + '，最长 ' + fmt(max) + ' ' + label + '。'
+    }
+  }
+  const summary = element('p',text,'report-summary')
+  summary.hidden = report.summary === false && !reached
   const details = element('section', null, 'report-details')
-  if (report.notice) details.append(element('p',report.notice,'meta'))
+  if (report.notice && !(reached && report.shown == null)) details.append(element('p',report.notice,'meta'))
   if (!Array.isArray(report.groups) || !Array.isArray(report.rows) || !Array.isArray(report.columns)) {
     return {summary, details}
   }
@@ -63,7 +96,7 @@ export function reportViews({element, data, chart, status, showSql}) {
   const joined = report.groups.length > 1
   let scope = report.aggregate ? '按原筛选条件另查的分组前记录' : '按原筛选条件另查的记录'
   scope += report.truncated ? '，仅展示前 ' + n + ' 行，结果已截断。' : '，共 ' + n + ' 行。'
-  if (Number.isSafeInteger(report.count) && report.count_key) {
+  if (report.metrics !== false && Number.isSafeInteger(report.count) && report.count_key) {
     const key = Object.keys(rows[0] || {}).find(k => k.toLowerCase() === report.count_key)
     if (rows.length > 1 && key) {
       const largest = rows.reduce((max,row) => Math.max(max,Number(row[key])),0)
@@ -138,7 +171,8 @@ export function resultView({element, data, chart, sql, excel, status, detail=fal
   header.append(element('strong', title), toolbar)
   const display = element('div', null, 'result-display')
   group.append(header, display)
-  group.append(element('small', rows.length + ' 行 × ' + keys.length + ' 列', 'result-shape'))
+  group.append(element('small', rows.length + ' 行 × ' + keys.length + ' 列' +
+    (Number.isSafeInteger(data.report?.total) ? ' · 共 ' + data.report.total.toLocaleString('zh-CN') + ' 行' : ''), 'result-shape'))
   const formats = new Set()
   const numeric = keys.filter(key => {
     const sample = rows.find(row => row[key] != null && row[key] !== '')?.[key]

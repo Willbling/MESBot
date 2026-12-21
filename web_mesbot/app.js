@@ -86,6 +86,7 @@ function logout() {
   $('spaces').hidePopover()
   resetView()
   current = null
+  endSelection()
   history = []
   pinnedChats = new Set()
   pinStorageKey = undefined
@@ -268,6 +269,7 @@ $('question').addEventListener('input', updateSendButton)
 
 function lock(value) {
   busy = value
+  updateSelection()
   for (const id of ['new', 'new-compact', 'reload', 'space-toggle', 'logout', 'model'])
     $(id).disabled = value
   updateSendButton()
@@ -436,6 +438,78 @@ function openHistoryMenu(trigger, chat) {
   trigger.setAttribute('aria-expanded', 'true')
   pin.focus()
 }
+let selection = null
+function updateSelection() {
+  const n = selection?.size || 0
+  $('new').hidden = $('search-open').hidden = !!selection
+  $('select-header').hidden = $('select-actions').hidden = !selection
+  $('select-count').textContent = n ? '已选 ' + n + ' 个会话' : '选择会话'
+  $('select-pin').disabled = $('select-delete').disabled = !n || busy
+  $('select-exit').disabled = busy
+  $('select-pin-text').textContent = n && [...selection].every(id => pinnedChats.has(id)) ? '取消置顶' : '置顶'
+}
+function endSelection() {
+  selection = null
+  updateSelection()
+}
+$('select-exit').onclick = () => {
+  endSelection()
+  renderHistory()
+  $('select-start')?.focus()
+}
+document.addEventListener('keydown', e => {
+  if (selection && !busy && e.key === 'Escape' && !document.querySelector('dialog[open]'))
+    $('select-exit').click()
+})
+$('select-pin').onclick = () => {
+  if (!selection?.size || busy) return
+  const unpin = [...selection].every(id => pinnedChats.has(id))
+  for (const id of selection) {
+    if (unpin) pinnedChats.delete(id)
+    else pinnedChats.add(id)
+  }
+  savePins()
+  endSelection()
+  renderHistory()
+}
+$('select-delete').onclick = () => {
+  if (!selection?.size || busy) return
+  const chosen = history.filter(chat => selection.has(String(chat.id)))
+  const batch = selection
+  const dialog = deleteChatDialog
+  $('chat-delete-name').textContent = '选中的 ' + chosen.length + ' 个会话'
+  dialog.returnValue = ''
+  dialog.onclose = () => {
+    if (dialog.returnValue !== 'delete' || selection !== batch || busy) return
+    if (batch.has(String(current?.id)) && !feedback.close()) return
+    void guarded(async () => {
+      const memory = modelMemory()
+      let cleared = false
+      for (const chat of chosen) {
+        if (selection !== batch) return
+        try {
+          await request('/chat/' + encodeURIComponent(chat.id), post({id:chat.id, brief:chat.brief || ''}, {method:'DELETE'}))
+        } catch {
+          continue
+        }
+        const id = String(chat.id)
+        batch.delete(id)
+        pinnedChats.delete(id)
+        delete memory[id]
+        history = history.filter(item => String(item.id) !== id)
+        if (id === String(current?.id)) cleared = true
+      }
+      if (selection !== batch) return
+      if (!batch.size) endSelection()
+      if (cleared) welcome()
+      renderHistory()
+      savePins()
+      sessionStorage.setItem('mesbot.models',JSON.stringify(memory))
+      if (batch.size) status(batch.size + ' 个会话删除失败，已保留勾选，可重试。')
+    })
+  }
+  dialog.showModal()
+}
 function activity(chat) {
   return new Date(chat.latest_record_time || chat.create_time || NaN)
 }
@@ -480,6 +554,21 @@ function renderHistory(focusChatId) {
     button.disabled = busy
     button.onclick = () => openHistoryChat(chat.id)
     const row = element('div', null, 'history-row')
+    if (selection) {
+      button.removeAttribute('aria-current')
+      button.setAttribute('role','checkbox')
+      button.setAttribute('aria-label',chatTitle(chat))
+      button.setAttribute('aria-checked',selection.has(id))
+      button.onclick = () => {
+        if (!selection || busy) return
+        if (!selection.delete(id)) selection.add(id)
+        button.setAttribute('aria-checked',selection.has(id))
+        updateSelection()
+      }
+      row.append(button)
+      groups.get(label).append(row)
+      continue
+    }
     const more = element('button', '···', 'history-more')
     more.title = '会话操作'
     more.setAttribute('aria-label', '会话操作：' + chatTitle(chat))
@@ -492,6 +581,19 @@ function renderHistory(focusChatId) {
   }
   nav.append(...groups.values())
   if (groups.has('置顶')) nav.prepend(groups.get('置顶'))
+  if (!selection && history.length) {
+    const start = tool('多选','multi',() => {
+      if (busy) return
+      selection = new Set()
+      updateSelection()
+      renderHistory()
+      $('select-exit').focus({preventScroll:true})
+    })
+    start.id = 'select-start'
+    start.className = 'chat-icon-button'
+    start.disabled = busy
+    nav.querySelector('h3').after(start)
+  }
   if (!history.length) nav.append(element('p', '暂无会话', 'history-empty'))
   nav.scrollTop = scrollTop
   focusTarget?.focus()
@@ -523,6 +625,7 @@ function renderChatSearch() {
   if (!results.childElementCount) results.append(element('p', '没有匹配的会话标题。'))
 }
 function openChatSearch() {
+  if (selection) { endSelection(); renderHistory() }
   closeHistoryMenu()
   $('chat-search-input').value = ''
   renderChatSearch()
@@ -637,6 +740,7 @@ async function refresh(switchedSpace) {
     refreshChoices(),
   ])
   if (switchedSpace && String(user.oid) !== String(switchedSpace.id)) throw Error('空间切换尚未生效')
+  endSelection()
   history = chats
   activeSpace = String(user.oid)
   loadPins(user)
@@ -844,7 +948,7 @@ function turn(question, model, saved) {
   if (model) box.append(element('small', model, 'meta'))
   const list = element('ol')
   const steps = detail('执行过程', list)
-  const monitor = executionMonitor(question, saved, steps, list)
+  const monitor = executionMonitor(question, saved, steps, list, current?.id)
   steps.className = 'execution-steps'
   steps.open = !saved
   box.append(steps)
@@ -934,6 +1038,7 @@ function addResult(card, data, chart, recordId) {
     '/chat/record/' + encodeURIComponent(recordId) + '/excel/export/' + encodeURIComponent(chatId),
     { download: true },
   ))
+  if (data.report?.notice) card.monitor.detailNotice(data.report.notice)
   const {summary, details} = reportViews({element, data, chart, status, showSql:!!card.sql})
   if (summary) card.monitor.bar.before(summary)
   card.monitor.bar.before(resultView({element, data, chart, sql:card.sql, excel, status}))
@@ -1052,6 +1157,7 @@ async function consume(response, receive) {
   }
 }
 async function send() {
+  if (selection) { endSelection(); renderHistory() }
   const question = $('question').value.trim()
   if (!question) return
   if (!current && !$('datasource').value) {
@@ -1213,6 +1319,7 @@ async function send() {
 }
 $('new').onclick = $('new-compact').onclick = () => guarded(() => {
   if (!feedback.close()) return
+  if (selection) endSelection()
   welcome()
   closeMobileSidebar()
   $('question').focus()

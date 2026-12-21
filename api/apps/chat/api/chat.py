@@ -540,6 +540,10 @@ async def export_excel(session: SessionDep, current_user: CurrentUser, chat_reco
                             engine_kwargs={'options': {'strings_to_numbers': False, 'strings_to_formulas': False, 'strings_to_urls': False}}) as writer:
             df.to_excel(writer, sheet_name='Sheet1', index=False)
             report = _origin_data.get("report") or {}
+            if report.get("reached"):
+                total = report.get("total")
+                scope = f"共匹配 {total} 行" if total is not None else "总数未确认"
+                writer.sheets["Sheet1"].write_comment(0, 0, f"{scope}，本页导出 {len(_data)} 行。")
             if report.get("rows"):
                 if len(report["groups"]) > 1:
                     headings = []

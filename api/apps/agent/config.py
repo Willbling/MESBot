@@ -12,6 +12,14 @@ class PresetConfig(BaseModel):
 
     mode: Literal["preset", "preset_roles"] = "preset_roles"
     auto_chart: bool = False
+    main_rows: int = Field(default=1000, ge=1, le=10000)
+    count_total: bool = True
+    count_seconds: int = Field(default=30, ge=1, le=300)
+    summary: bool = True
+    metrics: bool = True
+    details: bool = True
+    detail_rows: int = Field(default=100, ge=1, le=1000)
+    detail_mb: int = Field(default=1, ge=1, le=10)
     headers: Literal["auto", "comments", "raw"] = "auto"
     completion: bool = True
     synonyms: bool = True

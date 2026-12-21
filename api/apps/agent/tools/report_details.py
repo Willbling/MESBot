@@ -25,13 +25,70 @@ class Plan:
     names: list[str]
 
 
-def _select(sql, dialect, size):
+def _unwrap(tree, size):
+    """Discard only row-preserving projections. Never lift filters across aggregation."""
+    depth = 0
+    while True:
+        base = tree.args.get("from_") or tree.args.get("from")
+        source = base.this if base else None
+        ctes = tree.args.get("with_") or tree.args.get("with")
+        if not ctes and not isinstance(source, exp.Subquery):
+            return tree, None
+        if depth >= 8:
+            return None, "查询嵌套超过 8 层"
+        allowed = {"from", "from_", "expressions", "order", "with", "with_", "limit"}
+        if any(value and key not in allowed for key, value in tree.args.items()):
+            return None, "外层查询含筛选、关联或分组，无法保留原始范围"
+        if tree.args.get("limit"):
+            limit = tree.args["limit"]
+            n = limit.args.get("count") or limit.expression
+            options = limit.args.get("limit_options")
+            if (depth or not isinstance(n, exp.Literal) or not n.is_int or size >= int(n.this)
+                    or options and (options.args.get("percent") or options.args.get("with_ties"))):
+                return None, "查询存在可能截断结果的行数限制"
+        if any(not isinstance(node, (exp.Column, exp.Star, exp.Identifier))
+               for col in tree.expressions for node in col.walk()):
+            return None, "外层查询含计算或重命名字段，无法直接追溯"
+        order = tree.args.get("order")
+        if order and any(not isinstance(item.this, (exp.Column, exp.Literal)) for item in order.expressions):
+            return None, "外层排序包含复杂表达式"
+        if ctes:
+            if (ctes.args.get("recursive") or len(ctes.expressions) != 1 or not isinstance(source, exp.Table)
+                    or source.db or source.catalog or source.name != ctes.expressions[0].alias
+                    or any(v and k not in {"this", "alias"} for k, v in source.args.items())):
+                return None, "公共表表达式包含递归或多个来源"
+            wrapper = ctes.expressions[0]
+            if any(not t.db and t.name.casefold() == source.name.casefold()
+                   for t in wrapper.this.find_all(exp.Table)):
+                return None, "公共表表达式存在同名引用"
+        else:
+            wrapper = source
+        if (any(v and k not in {"this", "alias"} for k, v in wrapper.args.items())
+                or not isinstance(wrapper.this, exp.Select)):
+            return None, "子查询含集合运算或特殊限定"
+        tree = wrapper.this
+        if tree.args.get("limit") or tree.args.get("offset"):
+            return None, "内层查询存在分页或限行"
+        depth += 1
+
+
+def _select(sql, dialect, size, reasons=None):
     statements = parse(sql, read=dialect)
     if len(statements) != 1 or not isinstance(statements[0], exp.Select):
         return
-    tree = statements[0]
-    if (len(list(tree.find_all(exp.Select))) != 1 or tree.find(exp.Window)
-            or tree.find(exp.Pivot) or tree.find(exp.TableSample) or tree.find(exp.GroupingSets)
+    tree, reason = _unwrap(statements[0], size)
+    if tree is not None:
+        if len(list(tree.find_all(exp.Select))) != 1:
+            reason = "筛选条件、字段或关联中含子查询"
+        elif tree.find(exp.Window):
+            reason = "查询使用窗口函数"
+        elif tree.args.get("having") or tree.args.get("qualify"):
+            reason = "查询包含分组后或窗口筛选"
+    if reason:
+        if reasons is not None:
+            reasons.append(reason)
+        return
+    if (tree.find(exp.Pivot) or tree.find(exp.TableSample) or tree.find(exp.GroupingSets)
             or any(tree.args.get(key) for key in ("with", "with_", "having", "qualify", "offset",
                                                   "locks", "into", "connect", "match", "sample"))):
         return
@@ -74,9 +131,12 @@ def source_info(tree, source):
     title = name
     links = []
     for join in tree.args.get("joins") or []:
-        if join.this is not source or not join.args.get("on"):
+        if join.this is not source:
             continue
-        for eq in join.args["on"].find_all(exp.EQ):
+        condition = join.args.get("on") or tree.args.get("where")
+        if not condition:
+            continue
+        for eq in condition.find_all(exp.EQ):
             left, right = eq.this, eq.expression
             if not isinstance(left, exp.Column) or not isinstance(right, exp.Column):
                 continue
@@ -89,8 +149,8 @@ def source_info(tree, source):
     return {"table": name, "alias": alias, "title": title}
 
 
-def plan_details(sql, dialect, tables, size, headers, ds=None):
-    tree = _select(sql, dialect, size)
+def plan_details(sql, dialect, tables, size, headers, ds=None, max_rows=MAX_ROWS, reasons=None):
+    tree = _select(sql, dialect, size, reasons)
     if tree is None:
         return
     aggregate = bool(tree.args.get("group") or tree.find(exp.AggFunc) or tree.args.get("distinct"))
@@ -163,16 +223,16 @@ def plan_details(sql, dialect, tables, size, headers, ds=None):
     tree.set("expressions", expressions)
     for key in ("group", "distinct", "order", "limit", "hint"):
         tree.set(key, None)
-    query = tree.limit(MAX_ROWS + 1).sql(dialect=dialect, comments=False, pretty=True)
+    query = tree.limit(max_rows + 1).sql(dialect=dialect, comments=False, pretty=True)
     return Plan(query, columns, groups, aggregate, counts[0] if len(counts) == 1 else None,
                 sorted({tables[s.name.casefold()].table.table_name for s in sources}))
 
 
-def pack_details(plan, rows, primary):
+def pack_details(plan, rows, primary, max_rows=MAX_ROWS, max_bytes=MAX_BYTES):
     keys = [column["value"] for column in plan.columns]
     detail = []
-    remaining = MAX_BYTES
-    for row in rows[:MAX_ROWS]:
+    remaining = max_bytes
+    for row in rows[:max_rows]:
         values = [row[key] for key in keys]
         remaining -= len(orjson.dumps(values))
         if remaining < 0:

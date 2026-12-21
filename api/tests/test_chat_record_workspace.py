@@ -52,7 +52,10 @@ def chat_app(monkeypatch):
     for model in (Chat, ChatRecord, ChatLog):
         # Adapt PostgreSQL JSONB only in the temporary database schema.
         table = model.__table__.to_metadata(meta)
+        if model is ChatRecord:
+            table.c.execution_meta.type = JSON()
         if model is ChatLog:
+            table.c.step_meta.type = JSON()
             table.c.messages.type = JSON()
             table.c.token_usage.type = JSON()
         table.create(database)

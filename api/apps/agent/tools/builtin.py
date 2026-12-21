@@ -112,6 +112,35 @@ def diagnose_unknown_error(ctx, *, error: str):
     return ctx.service.diagnose_unknown(error)
 
 
+@registry.register("count_result", operation="EXECUTE_SQL", source=True)
+def count_result(ctx, *, shown: int):
+    from apps.agent.cancellation import query_timeout
+    from apps.db.db import exec_sql as driver
+    from apps.agent.cancellation import query_scope
+
+    s = ctx.service
+    sql = s.workflow_state.count_sql
+    if not sql or s.current_assistant or s.preset.mode != "preset_roles" or not s.preset.count_total:
+        return {"reason": "disabled"}
+    log = s._start_step(session=ctx.session, operate=OperationEnum.EXECUTE_SQL,
+                        record_id=s.record.id, local_operation=True)
+    try:
+        with query_scope(s.question_run), query_timeout(s.preset.count_seconds):
+            row = driver(ds=s.ds, sql=sql, origin_column=False)["data"][0]
+        s.check_stop()
+        total = int(row["result_total"])
+        if total < shown or total > 9007199254740991:
+            raise ValueError("inconsistent count")
+        values = {k: str(v) for k, v in row.items() if k != "result_total" and v is not None}
+    except Exception as exc:
+        s.check_stop()
+        s._step_error(ctx.session, log)
+        return {"reason": "timeout" if isinstance(exc, TimeoutError) else "failed"}
+    s._end_step(session=ctx.session, log=log, full_message={"sql": sql, "count": 1,
+                "action": f"匹配 {total} 条记录"})
+    return {"total": total, "statistics": values}
+
+
 @registry.register("report_details", operation="EXECUTE_SQL", source=True)
 def report_details(ctx, *, rows: list[dict]):
     """Only derive from the executed SQL and the server's authorized question scope."""
@@ -136,9 +165,16 @@ def report_details(ctx, *, rows: list[dict]):
                 if name.casefold() in tables:
                     return {"notice": "数据表名称有歧义，仅展示主表。"}
                 tables[name.casefold()] = item
-        plan = plan_details(service.executed_sql, dialect, tables, len(rows), service.preset.headers, service.ds)
+        detail_sql = getattr(service.workflow_state, "detail_sql", "")
+        max_rows = getattr(service.preset, "detail_rows", 100)
+        max_bytes = getattr(service.preset, "detail_mb", 1) * 1024 * 1024
+        reasons = []
+        plan = plan_details(detail_sql if isinstance(detail_sql, str) and detail_sql else service.executed_sql,
+                            dialect, tables, len(rows), service.preset.headers, service.ds, max_rows, reasons)
         if not plan:
-            return {"notice": "无法可靠展开当前查询的明细，仅展示主表。"}
+            if reasons:
+                return {"notice": reasons[0] + "，未追加原表明细。"}
+            return {"notice": "当前查询包含不支持展开的结构或范围限制，未追加原表明细。"}
         try:
             stamp = scope_stamp(ctx.session, service.current_user, service.ds, tables, plan.names)
         except ValueError:
@@ -152,7 +188,7 @@ def report_details(ctx, *, rows: list[dict]):
             service.executed_sql = original
         service.check_stop()
         details = prepare_for_orjson(DataFormat.convert_large_numbers_in_object_array(result["data"]))
-        report = pack_details(plan, details, rows)
+        report = pack_details(plan, details, rows, max_rows, max_bytes)
         report['scope'] = [service.ds.id, plan.names, stamp]
     except Exception:
         service.check_stop()

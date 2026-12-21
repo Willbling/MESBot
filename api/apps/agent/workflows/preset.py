@@ -13,6 +13,8 @@ class WorkflowState:
     schema: dict = field(default_factory=dict)
     attempt: int = 0
     supplemented: bool = False
+    count_sql: str = ""
+    detail_sql: str = ""
     model_diagnosed: bool = False
 
 

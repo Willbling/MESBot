@@ -71,6 +71,8 @@ const state = reactive({
 })
 provide('parameterForm', state.parameterForm)
 const workflowDefaults = {
+  main_rows: 1000, count_total: true, count_seconds: 30, summary: true, metrics: true,
+  details: true, detail_rows: 100, detail_mb: 1,
   mode: 'preset_roles', headers: 'auto', auto_chart: false,
   completion: true, history: true, synonyms: true, reports: true, catalog: true,
   terms: true, examples: true, supplement: true, diagnosis: true,
@@ -78,6 +80,7 @@ const workflowDefaults = {
   completion_thinking: 0, completion_output: 0, keywords_thinking: 0, keywords_output: 0,
 }
 const workflow = reactive<Record<string, string | number | boolean>>({ ...workflowDefaults })
+const reportLimits = {main_rows:10000, count_seconds:300, detail_rows:1000, detail_mb:10}
 const enrich = ['completion', 'history', 'synonyms', 'reports', 'catalog', 'terms', 'examples']
 const limits = ['attempts', 'completion_seconds', 'keywords_seconds', 'diagnosis_seconds']
 const budgets = ['completion_thinking', 'completion_output', 'keywords_thinking', 'keywords_output']
@@ -133,10 +136,10 @@ const onContextRecordCountChange = (count: number) => {
 
 const beforeChange = (): Promise<boolean> => {
   return new Promise((resolve) => {
-    if (!state.parameterForm['chat.rows_of_data']) {
+    if (!state.parameterForm['chat.limit_rows']) {
       return resolve(true)
     }
-    ElMessageBox.confirm(t('parameter.excessive_data_volume'), t('parameter.prompt'), {
+    ElMessageBox.confirm(t('workflow.limit_warning'), t('parameter.prompt'), {
       confirmButtonType: 'primary',
       confirmButtonText: t('common.confirm2'),
       cancelButtonText: t('common.cancel'),
@@ -171,7 +174,7 @@ const saveHandler = () => {
       (integer ? !Number.isInteger(value) || value <= 0 : value < 0 || value > 1)
     )
   })
-  if ([...limits, ...budgets].some(key => !Number.isInteger(workflow[key]))) {
+  if ([...limits, ...budgets, ...Object.keys(reportLimits)].some(key => !Number.isInteger(workflow[key]))) {
     ElMessage.error(t('parameter.invalid_embedding_parameter'))
     return
   }
@@ -212,7 +215,7 @@ onMounted(() => {
           </el-radio>
         </el-radio-group>
         <p class="hint">{{ t('workflow.policy') }}</p>
-        <p class="hint">{{ t('workflow.versionHint') }}</p>
+        <p class="hint">{{ t('workflow.result_hint') }}</p>
       </section>
       <details class="fold">
         <summary>{{ t('parameter.question_count_settings') }}</summary>
@@ -255,10 +258,10 @@ onMounted(() => {
           </div>
           <div class="card-item">
             <div class="label">
-              {{ t('parameter.rows_of_data') }}
+              {{ t('workflow.limit_switch') }}
               <el-tooltip
                 effect="dark"
-                :content="t('parameter.excessive_data_volume')"
+                :content="t('workflow.limit_warning')"
                 placement="top"
               >
                 <el-icon size="16">
@@ -357,6 +360,22 @@ onMounted(() => {
         </div>
         <details class="fold">
           <summary>{{ t('workflow.advanced') }}</summary>
+          <template v-if="workflow.mode === 'preset_roles'">
+            <div class="option-grid">
+              <div v-for="key in ['count_total','summary','metrics','details']" :key="key">{{ t('workflow.' + key) }}
+                <el-switch data-mes-write v-model="workflow[key]" :aria-label="t('workflow.' + key)"
+                  :disabled="mesReview || (key === 'metrics' && !workflow.summary) || (key === 'count_total' && !state.parameterForm['chat.limit_rows'])" />
+              </div>
+            </div>
+            <div class="option-grid">
+              <label v-for="(maximum,key) in reportLimits" :key="key">{{ t('workflow.' + key) }}
+                <el-input-number data-mes-write v-model="workflow[key]" :aria-label="t('workflow.' + key)"
+                  :min="1" :max="maximum" :precision="0" :disabled="mesReview ||
+                  (key.startsWith('detail') ? !workflow.details : !state.parameterForm['chat.limit_rows'] ||
+                  (key === 'count_seconds' && !workflow.count_total))" />
+              </label>
+            </div>
+          </template>
           <div class="option-grid">
             <label v-for="key in limits" :key="key">{{ t('workflow.' + key) }}
               <el-input-number data-mes-write v-model="workflow[key]" :aria-label="t('workflow.' + key)"

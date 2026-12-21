@@ -4,7 +4,7 @@ from contextlib import contextmanager, aclosing
 from contextvars import ContextVar
 from queue import Empty, SimpleQueue
 from time import monotonic
-from threading import Event, Lock
+from threading import Event, Lock, Timer
 
 
 class QuestionStopped(asyncio.CancelledError):
@@ -132,14 +132,50 @@ def query_scope(run):
 
 
 @contextmanager
+def query_timeout(seconds):
+    token = _timeout.set(seconds)
+    try:
+        yield
+    finally:
+        _timeout.reset(token)
+
+
+_timeout = ContextVar("count_timeout", default=None)
+
+
+@contextmanager
 def cancellable_query(connection, *, sqlalchemy=False):
     run = _query_run.get()
-    if not run:
+    seconds = _timeout.get()
+    if not run and not seconds:
         yield
         return
-    run.check()
+    if run:
+        run.check()
     if sqlalchemy:
         connection = connection.connection().connection.driver_connection
     cancel = getattr(connection, "cancel", None)
-    with run.lease(cancel if callable(cancel) else None):
-        yield
+    from contextlib import nullcontext
+    with run.lease(cancel if callable(cancel) else None) if run else nullcontext():
+        if not seconds:
+            yield
+            return
+        if not callable(cancel):
+            raise NotImplementedError("count cancellation unavailable")
+        expired = Event()
+
+        def abort():
+            expired.set()
+            cancel()
+
+        timer = Timer(seconds, abort)
+        timer.start()
+        try:
+            yield
+        finally:
+            timer.cancel()
+            timer.join()
+            if run:
+                run.check()
+            if expired.is_set():
+                raise TimeoutError("count timeout")

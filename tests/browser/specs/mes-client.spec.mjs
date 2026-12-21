@@ -41,6 +41,8 @@ test('预设工作流默认关闭图表，预算折叠，保存后保留检索�
   await expect(timeout).toBeHidden()
   await frame.locator('summary').filter({hasText:'详细参数'}).click()
   await expect(timeout).toBeVisible()
+  await expect(frame.getByText('主表最大行数',{exact:false}).first()).toBeVisible()
+  await expect(frame.locator('input[aria-label="自动查询关联明细"]')).toBeChecked()
   await frame.locator('summary').filter({hasText:'参数模板'}).click()
   await frame.getByText('快速问数',{exact:true}).click()
   await chart.locator('..').locator('.ed-switch__core').click()
@@ -488,6 +490,55 @@ test('消息独立滚动，输入框始终贴底且不遮挡长回答末行', as
     expect(geometry.contentGap).toBeGreaterThan(0)
     expect(geometry.composerGap).toBeGreaterThanOrEqual(0)
   }
+})
+
+test('多选会话置顶、取消置顶、删除确认及失败重试', async ({page}) => {
+  const chats = ['甲','乙','丙'].map((brief,i) => ({id:String(11+i),brief}))
+  const removed = []
+  await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
+  await page.route('**/api/v1/**', route => {
+    const path = new URL(route.request().url()).pathname.slice(7)
+    const reply = data => route.fulfill({json:{code:0,data}})
+    if (path === '/chat/list') return reply(chats)
+    if (path === '/chat/11/with_data') return reply({...chats[0],records:[]})
+    if (route.request().method() === 'DELETE') {
+      removed.push(path)
+      if (path === '/chat/12' && removed.length <= 2) return route.fulfill({status:500,json:{code:500}})
+      return reply('deleted')
+    }
+    return reply(path === '/user/info' ? {account:'admin',id:'1',isAdmin:true} : [])
+  })
+  await page.goto('/')
+  const select = async () => {
+    await page.locator('#select-start').click()
+    await expect(page.locator('#select-delete')).toBeDisabled()
+    for (const name of ['甲','乙']) await page.getByRole('checkbox',{name,exact:true}).click()
+    await expect(page.locator('#select-count')).toContainText('2')
+  }
+  await select()
+  await page.locator('#select-pin').click()
+  await page.reload()
+  await expect(page.locator('.history-group').first().locator('h3')).toHaveText('置顶')
+  await select()
+  await expect(page.locator('#select-pin')).toHaveText('取消置顶')
+  await page.locator('#select-pin').click()
+  await page.getByRole('button',{name:'甲',exact:true}).click()
+  await select()
+  await expect(page.locator('#title')).toHaveText('甲')
+  await page.locator('#select-delete').click()
+  await expect(page.locator('#chat-delete-name')).toContainText('2')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#chat-delete')).toBeHidden()
+  expect(removed).toHaveLength(0)
+  await page.locator('#select-delete').click()
+  await page.locator('.chat-delete-confirm').click()
+  await expect(page.locator('#select-count')).toContainText('1')
+  await expect(page.getByRole('checkbox',{name:'乙'})).toBeChecked()
+  await expect(page.locator('#title')).toHaveText('生产问数')
+  await page.locator('#select-delete').click()
+  await page.locator('.chat-delete-confirm').click()
+  await expect(page.locator('.history-title')).toHaveText(['丙'])
+  expect(removed).toEqual(['/chat/11','/chat/12','/chat/12'])
 })
 
 test('会话菜单重命名、取消删除和确认删除', async ({page}) => {
@@ -1160,6 +1211,36 @@ test('饼图保留原色，切换表格仅高亮工具图标', async ({page}) =>
   await expect(table).toHaveCSS('color','rgb(28, 186, 144)')
   await expect(page.locator('.result-panel th').first()).toHaveCSS('background-color','rgb(234, 234, 236)')
 })
+test('主表限行展示总数、统计与超时，历史不猜测总量', async ({page}) => {
+  const reports = [
+    {reached:true,shown:2,total:12,metrics:true,statistics:{n_sn:'9',n_process:'3',avg_minutes:'2.45',max_minutes:'8'}},
+    {reached:true,shown:2,total:2},
+    {reached:true,shown:2,reason:'timeout'},
+    {notice:'无法可靠展开当前查询的明细，仅展示主表。'},
+    {shown:2,summary:false},
+  ]
+  const records = reports.map((r,i)=>({id:String(501+i),question:'记录',finish:true,
+    data:{fields:['sn'],data:Array.from({length:i===3?1000:2},(_,j)=>({sn:String(j)})),report:{version:1,...r}}}))
+  await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
+  await page.route('**/api/v1/**', route => {
+    const path = new URL(route.request().url()).pathname.slice(7)
+    const results = {'/user/info':{account:'tester'},'/chat/list':[{id:'500',brief:'限行历史'}],
+      '/chat/500/with_data':{id:'500',records}}
+    return route.fulfill({json:{code:0,data:results[path] ?? []}})
+  })
+  await page.goto('/')
+  await page.getByRole('button',{name:'限行历史',exact:true}).click()
+  const summaries = page.locator('.report-summary')
+  await expect(summaries.first()).toContainText('共匹配 12 行')
+  await expect(summaries.first()).toContainText('另有 10 行未展示')
+  await expect(summaries.first()).toContainText('平均耗时 2.45 分钟')
+  await expect(summaries.nth(1)).toContainText('已全部展示')
+  await expect(summaries.nth(2)).toContainText('总数查询超时')
+  await expect(summaries.nth(3)).toContainText('未保存总数')
+  await expect(summaries.nth(4)).toBeHidden()
+  await expect(page.getByText(/前两行分别为|无法可靠展开/)).toHaveCount(0)
+})
+
 test('明细显示形状和原列名，合计核对、截断和回退分别展示', async ({page}) => {
   const report = {version:1,aggregate:true,count:2,count_key:"total",truncated:false,
     sql:'SELECT detail_field FROM detail_source',
@@ -1226,6 +1307,8 @@ test('明细显示形状和原列名，合计核对、截断和回退分别展�
   await expect(turns.nth(1).locator('.report-details')).toContainText('已截断')
   await expect(turns.nth(1).locator('.report-details')).not.toContainText('合计一致')
   await expect(turns.last().locator('.report-details')).toContainText('明细未能加载')
+  await turns.last().getByRole('button',{name:'执行详情'}).click()
+  await expect(page.locator('.execution-dialog')).toContainText('明细未能加载')
   await expect(turns.last().locator('.result-panel td')).toHaveText('2')
 })
 
@@ -1282,8 +1365,8 @@ test('新版步骤跨重试、重放和历史重新打开保持一致，旧对�
       '/user/info':{account:'tester'}, '/chat/default-model':{id:'40',name:'测试模型',supplier:7},
       '/datasource/list':[{id:'7',name:'测试产线',type:'mysql'}],
       '/chat/start':{id:'901',datasource:'7',brief:'测试问数'},
-      '/chat/list':[{id:'903',brief:'重新打开记录'}],
-      '/chat/903/with_data':{id:'903',records:[
+      '/chat/list':[{id:'9007199254740993123',brief:'重新打开记录'}],
+      '/chat/9007199254740993123/with_data':{id:'9007199254740993123',records:[
         {...meta,id:'902',question:'测试重试',finish:true,data,chart:schema},
         {id:'905',question:'旧版结果',finish:true,data},
       ]},
@@ -1314,6 +1397,12 @@ test('新版步骤跨重试、重放和历史重新打开保持一致，旧对�
     await expect(turn.locator('.process-stage').last()).toContainText('第 2 次成功，返回 1 行')
     await turn.getByRole('button',{name:'执行详情'}).click()
     const dialog = page.getByRole('dialog',{name:'执行详情'})
+    const expected = '会话 ID：' + (history ? '9007199254740993123' : '901') + '\n本轮记录 ID：902'
+    await page.evaluate(() => Object.defineProperty(navigator,'clipboard',{
+      configurable:true, value:{writeText:async text => { window.copiedIds = text }},
+    }))
+    await dialog.getByRole('button',{name:'复制定位信息'}).click()
+    await expect.poll(() => page.evaluate(() => window.copiedIds)).toBe(expected)
     await expect(dialog.locator('.execution-stats strong').first()).toHaveText('300')
     await expect(dialog.locator('[data-step-id]')).toHaveCount(6)
     await dialog.getByText('本轮工作流配置').click()

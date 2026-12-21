@@ -1,6 +1,6 @@
 export function createExecutionUI({element, detail, tool, request}) {
   const stages = {
-    understand:'理解问题', knowledge:'检索业务知识', query:'查询数据', chart:'生成图表', report:'整理报表', details:'查询报表明细', other:'其他操作',
+    understand:'理解问题', knowledge:'检索业务知识', query:'查询数据', chart:'生成图表', report:'整理报表', total:'统计匹配总数', details:'查询报表明细', other:'其他操作',
   }
   const states = {
     running:'执行中', failed:'失败', success:'已完成', timeout:'超时', interrupted:'已中断',
@@ -19,7 +19,7 @@ export function createExecutionUI({element, detail, tool, request}) {
     if (last.phase === 'start') return stepName(last) + ' · 执行中'
     if (last.phase === 'unfinished') return states[last.status] || '状态待确认'
     if (last.phase === 'error') return stepName(last) + (last.status === 'timeout' ? ' · 超时' : ' · 失败')
-    if (last.stage === 'details' && last.row_count > 100) return '返回超过 100 行，已截断'
+    if (last.stage === 'total' || last.stage === 'details') return '已完成'
     if (last.stage === 'report') return stepName(last)
     if (last.stage === 'knowledge') {
       return rows.filter(r => r.table_count != null || r.match_count > 0).map(stepName).join('，') || '已完成'
@@ -93,6 +93,7 @@ export function createExecutionUI({element, detail, tool, request}) {
     ANALYSIS: '分析结果', PREDICT_DATA: '预测数据',
   }
   function stepName(step) {
+    if (step.tool_name === 'count_result') return '统计匹配总数'
     if (step.tool_name === 'report_details') return '查询报表明细'
     let count = step.table_count
     if (count == null && step.operate === 'CHOOSE_TABLE' && typeof step.message === 'string') {
@@ -192,7 +193,7 @@ export function createExecutionUI({element, detail, tool, request}) {
     return content
   }
   function describePreset(p) {
-    const flags = {auto_chart:'自动生成图表',completion:'问题补全',keywords:'提取关键词',synonyms:'扩展同义词',
+    const flags = {summary:'文字摘要',metrics:'统计指标',count_total:'补查总数',details:'关联明细',auto_chart:'自动生成图表',completion:'问题补全',keywords:'提取关键词',synonyms:'扩展同义词',
       reports:'报表辅助问数',catalog:'报表目录查询',terms:'匹配术语',examples:'匹配 SQL 示例',
       history:'对话历史',supplement:'补充表结构',diagnosis:'错误诊断'}
     const labels = {auto:'中文优先',comments:'字段备注优先',raw:'大写英文'}
@@ -203,6 +204,7 @@ export function createExecutionUI({element, detail, tool, request}) {
     for (const [key,title] of Object.entries(flags)) {
       if (typeof p[key] === 'boolean') lines.push(title + ' · ' + (p[key] ? '开启' : '关闭'))
     }
+    if (p.mode === 'preset_roles' && p.main_rows) lines.push('限行开启时主表最多 ' + p.main_rows + ' 行，统计超时 ' + p.count_seconds + ' 秒，明细最多 ' + p.detail_rows + ' 行 / ' + p.detail_mb + ' MB')
     if (p.attempts) lines.push('SQL 最多尝试 ' + p.attempts + ' 次，诊断超时 ' + p.diagnosis_seconds + ' 秒')
     for (const key of ['completion','keywords']) {
       if (p[key + '_seconds']) lines.push(flags[key] + ' · ' + p[key + '_seconds'] +
@@ -211,7 +213,30 @@ export function createExecutionUI({element, detail, tool, request}) {
     return lines.join('\n')
   }
   const tokenFormat = new Intl.NumberFormat('en-US')
-  function executionMonitor(question, saved, steps, list) {
+  function executionMonitor(question, saved, steps, list, chatId) {
+    let detailNotice = ''
+    function renderIds() {
+      if (!drawer?.ids) return
+      const ids = drawer.ids
+      ids.replaceChildren()
+      const lines = []
+      for (const [label, value] of [['会话 ID', saved?.chat_id ?? chatId], ['本轮记录 ID', recordId]]) {
+        const line = label + '：' + (value ?? (running ? '等待生成' : '未记录'))
+        ids.append(element('span', line))
+        if (value != null) lines.push(line)
+      }
+      if (!lines.length) return
+      const note = element('span')
+      note.setAttribute('role','status')
+      ids.append(tool('复制定位信息','copy', async () => {
+        try {
+          await navigator.clipboard.writeText(lines.join('\n'))
+          note.textContent = '已复制'
+        } catch {
+          note.textContent = '请手动选择 ID 复制'
+        }
+      }), note)
+    }
     const info = {execution_meta:saved?.execution_meta, execution_route:saved?.execution_route,
       usage_partial:saved?.usage_partial, execution_status:saved?.execution_status || (saved ? null : 'running')}
     function sync() {
@@ -442,7 +467,11 @@ export function createExecutionUI({element, detail, tool, request}) {
         stats.append(stat)
       }
       traceField(body,'本轮问题',question)
-      body.append(stats, element('strong','执行详情'), note)
+      drawer.ids = element('div', null, 'execution-ids')
+      renderIds()
+      drawer.detailNote = element('p', detailNotice, 'meta')
+      drawer.detailNote.hidden = !detailNotice
+      body.append(drawer.ids, stats, element('strong','执行详情'), drawer.detailNote, note)
       dialog.append(header,body)
       document.body.append(dialog)
       dialog.onclose = () => { drawer = null; dialog.remove() }
@@ -461,7 +490,14 @@ export function createExecutionUI({element, detail, tool, request}) {
     if (running) timer = setInterval(tick, 200)
     return {
       bar, loadDetails,
-      identify(id) { recordId = id },
+      detailNotice(message) {
+        detailNotice = message
+        if (drawer) {
+          drawer.detailNote.hidden = false
+          drawer.detailNote.textContent = message
+        }
+      },
+      identify(id) { if (id != null && recordId !== id) { recordId = id; renderIds() } },
       update(event, trace) {
         if (!running) return
         const previous = events.get(event.id)

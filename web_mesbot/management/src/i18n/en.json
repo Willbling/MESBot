@@ -1,5 +1,16 @@
 {
   "workflow": {
+    "main_rows": "Main row limit",
+    "count_total": "Count at the row limit",
+    "count_seconds": "Count timeout (seconds)",
+    "summary": "Automatic summary",
+    "metrics": "Additional statistics",
+    "details": "Load related details",
+    "detail_rows": "Detail row limit",
+    "detail_mb": "Detail size (MB)",
+    "limit_switch": "Limit query rows",
+    "limit_warning": "Unlimited results may be slow.",
+    "result_hint": "The new workflow supports counts and details. Both versions share the limit switch. Legacy uses 1,000 rows.",
     "legacy": "Preset workflow (legacy)",
     "versionHint": "The new version summarizes results and can run one extra query for up to 100 detail rows. Legacy shows only the main result. Both versions share settings. With Chinese-first headers, the new version uses joins and aliases to distinguish columns. The legacy version keeps the original names. Save to switch.",
     "mode": "Mode",

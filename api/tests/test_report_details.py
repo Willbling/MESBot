@@ -127,6 +127,38 @@ def context(monkeypatch):
     return NS(service=s,session=Mock())
 
 
+def test_wrapped_oracle_aggregate():
+    sql = """SELECT "t"."part","t"."net" FROM (
+        SELECT "d"."name" AS "part", SUM("s"."current_id")-SUM("s"."next_id") AS "net"
+        FROM "main"."events" "s", "main"."dim" "d"
+        WHERE "s"."current_id"="d"."id" AND "s"."site"='A'
+        GROUP BY "d"."name" ORDER BY "d"."name") "t" FETCH FIRST 1000 ROWS ONLY"""
+    plan = plan_details(sql, "oracle", TABLES, 1, "auto")
+    assert plan.aggregate and plan.names == ["dim", "events"]
+    assert "EVENTS.CURRENT_ID → DIM.ID" in plan.groups[1]["title"]
+    assert '"s"."site"' in plan.sql and "101" in plan.sql
+    assert all(word not in plan.sql for word in ["password", "SUM(", "GROUP BY", "1000"])
+
+
+@pytest.mark.parametrize("source,reason", [
+    (f"SELECT * FROM ({SQL}) t WHERE total > 1", "外层"),
+    (f"SELECT * FROM ({SQL} LIMIT 1) t", "内层"),
+    (f"SELECT * FROM ({SQL}) t LIMIT 2", "限制"),
+    (f"SELECT SUM(total) FROM ({SQL}) t", "计算"),
+    (f"SELECT * FROM ({SQL}) t JOIN events e ON t.month=e.month", "外层"),
+    (f"WITH a AS ({SQL}), b AS ({SQL}) SELECT * FROM a", "公共表"),
+    ("SELECT * FROM events WHERE month IN (SELECT id FROM dim)", "子查询"),
+    ("SELECT ROW_NUMBER() OVER (ORDER BY month) FROM events", "窗口"),
+    (f"SELECT * FROM ({SQL} UNION ALL {SQL}) t", "集合"),
+])
+def test_unsafe_wrapper_is_not_executed(monkeypatch, source, reason):
+    ctx = context(monkeypatch)
+    ctx.service.executed_sql = source
+    assert reason in report_details(ctx, rows=PRIMARY)["notice"]
+    ctx.service.execute_sql.assert_not_called()
+    assert ctx.service.executed_sql == source
+
+
 def test_failure_and_stop(monkeypatch):
     ctx = context(monkeypatch)
     s = ctx.service
@@ -142,10 +174,18 @@ def test_failure_and_stop(monkeypatch):
     assert s.execute_sql.call_count == 2
 
 
-def test_worksheet_and_scope(monkeypatch):
+@pytest.mark.parametrize("source", [
+    SQL,
+    f"SELECT x.month,x.total FROM (SELECT * FROM ({SQL}) q) x LIMIT 1000",
+    f"WITH src AS ({SQL}) SELECT * FROM src",
+])
+def test_worksheet_and_scope(monkeypatch, source):
     ctx = context(monkeypatch)
+    ctx.service.executed_sql = source
     user = ctx.service.current_user
-    report = {"version":1,**report_details(ctx,rows=PRIMARY)}
+    report = {"version":1,"reached":True,"total":23,**report_details(ctx,rows=PRIMARY)}
+    assert ctx.service.executed_sql == source
+    assert report["count"] == len(report["rows"]) == 3
     assert "rows" in visible_report(report,ctx.session,user)
     assert "scope" not in visible_report(report,ctx.session,user)
     assert "rows" not in visible_report(report,ctx.session,NS(oid=3,id=1))
@@ -158,6 +198,7 @@ def test_worksheet_and_scope(monkeypatch):
          patch("apps.chat.api.chat.get_chat_chart_data",return_value={"data":PRIMARY,"report":report}), \
          patch("apps.chat.api.chat.get_chart_config",return_value=None):
         book = load_workbook(BytesIO(asyncio.run(download())))
+        assert "共匹配 23 行" in book["Sheet1"]["A1"].comment.text
         assert book.sheetnames == ["Sheet1","全部关联字段","EVENTS","DIM","DIM_2"]
         assert book["全部关联字段"]["H2"].value == "=1+2"
         assert book["全部关联字段"]["H2"].data_type == "s"

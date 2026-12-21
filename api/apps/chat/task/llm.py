@@ -305,6 +305,12 @@ class LLMService:
         self.sql_message = []
         # add sys prompt
         _system_templates = self.chat_question.sql_sys_question(self.ds.type, self.enable_sql_row_limit)
+        if (getattr(self, "preset", None) and self.preset.mode == "preset_roles"
+                and self.enable_sql_row_limit and self.preset.main_rows != 1000):
+            import re as rule_pattern
+            _system_templates['rules'] = rule_pattern.sub(
+                r"(?<![\d.])1000(?=条|\s+ROWS\b|\s*<|\s*[`\";}]|\s*$)",
+                str(self.preset.main_rows), _system_templates['rules'], flags=rule_pattern.I | rule_pattern.M)
         self.sql_message.append(SystemPromptMessage(content=_system_templates['system']))
         self.sql_message.append(HumanPromptMessage(content=_system_templates['rules']))
         self.sql_message.append(
@@ -1463,7 +1469,7 @@ class LLMService:
     def save_sql_data(self, session: Session, data_obj: Dict[str, Any]):
         try:
             data_result = data_obj.get('data')
-            limit = 1000
+            limit = (data_obj.get("report") or {}).get("cap") or 1000
             if data_result:
                 data_result = prepare_for_orjson(data_result)
                 if data_result and len(data_result) > limit and self.enable_sql_row_limit:
@@ -1861,8 +1867,8 @@ class LLMService:
             self.check_stop()
             if (flow and in_chat and self.preset.mode == "preset_roles"
                     and finish_step.value > ChatFinishStep.QUERY_DATA.value):
-                report = flow.tools.call("report_details", rows=_data or []).data
-                result["report"] = {"version": 1, **report}
+                from apps.agent.tools.report_total import report_result
+                result["report"] = report_result(flow, self, _data or [])
                 self.check_stop()
             self.save_sql_data(session=_session, data_obj=result)
             if in_chat:

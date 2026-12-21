@@ -112,7 +112,9 @@ def run_preset(table_environment, monkeypatch, keywords, mode, version):
         return requests, names, driver.call_args.kwargs["sql"], data
 
 
-def test_detail_roundtrip(table_environment, monkeypatch):
+@pytest.mark.parametrize("capped", [False, True])
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_detail_roundtrip(table_environment, monkeypatch, capped, wrapped):
     import sqlite3
     from apps.chat.curd.chat import get_chat_with_records_with_data
     from apps.datasource.models.datasource import CoreField
@@ -124,6 +126,12 @@ def test_detail_roundtrip(table_environment, monkeypatch):
     service.chunk_list = []
     service.trace_steps = True
     sql = "SELECT id, COUNT(*) AS total FROM sales_alpha WHERE id > 0 GROUP BY id"
+    if wrapped:
+        sql = f"SELECT t.id, t.total FROM ({sql}) t"
+    if capped:
+        service.preset = service.preset.model_copy(update={"main_rows":1, "detail_rows":2})
+        service.enable_sql_row_limit = True
+        sql += " ORDER BY id LIMIT 1"
     answers = iter([{"question":"sales_alpha"}, {"success":True,"sql":sql,"tables":["sales_alpha"]}])
 
     def stream(*args, **kw):
@@ -141,11 +149,19 @@ def test_detail_roundtrip(table_environment, monkeypatch):
 
     service.llm = Mock(stream=stream)
     monkeypatch.setattr("apps.chat.task.llm.exec_sql", execute)
+    monkeypatch.setattr("apps.db.db.exec_sql", execute)
     list(service.run_task(in_chat=True,stream=True,finish_step=ChatFinishStep.GENERATE_CHART))
     with Session(database) as session:
         record = session.get(ChatRecord,service.record.id)
         saved = json.loads(record.data)
         assert record.execution_status == "success"
+        if capped:
+            assert saved["data"] == [{"id":1,"total":2}]
+            assert saved["report"]["total"] == 2, saved["report"]
+            assert saved["report"]["truncated"] and len(saved["report"]["rows"]) == 2
+            assert len(queries) == 3 and queries[0] == sql and service.executed_sql == sql
+            assert "COUNT(*) AS result_total" in queries[1]
+            return
         assert saved["data"] == [{"id":1,"total":2},{"id":2,"total":1}]
         assert saved["report"]["rows"] == [[1],[1],[2]], saved["report"]
         assert len(queries) == 2 and queries[0] == sql and service.executed_sql == sql
