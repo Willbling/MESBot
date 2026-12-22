@@ -4,7 +4,7 @@ from typing import List, Optional, Union, Dict, Any
 
 import orjson
 import sqlparse
-from sqlalchemy import Select, and_, select, update
+from sqlalchemy import Select, and_, case, select, update
 from sqlalchemy import desc, func
 from sqlalchemy.orm import aliased
 
@@ -61,7 +61,10 @@ def get_chat(session: SessionDep, chat_id: int) -> Chat:
     return chat
 
 
-def list_chats(session: SessionDep, current_user: CurrentUser) -> List[ChatItem]:
+def list_chats(session: SessionDep, current_user: CurrentUser, *, offset=0, limit=80,
+               sidebar=False, ids=(), pins=(), title='') -> List[ChatItem]:
+    from apps.chat.curd.projects import Membership
+
     oid = current_user.oid if current_user.oid is not None else 1
     # 子查询：获取每个chat对应的最新chat_record的create_time
     latest_record_subq = (
@@ -74,13 +77,22 @@ def list_chats(session: SessionDep, current_user: CurrentUser) -> List[ChatItem]
     )
     # 按最新chat_record的create_time排序，如果没有chat_record则使用chat自身的create_time
     sort_time = func.coalesce(latest_record_subq.c.latest_record_time, Chat.create_time)
-    results = (
+    query = (
         session.query(Chat, sort_time.label('latest_record_time'))
         .outerjoin(latest_record_subq, Chat.id == latest_record_subq.c.chat_id)
         .filter(and_(Chat.create_by == current_user.id, Chat.oid == oid))
-        .order_by(sort_time.desc())
-        .all()
     )
+    if ids:
+        query = query.filter(Chat.id.in_(ids))
+    if sidebar:
+        in_project = select(Membership.chat_id).where(Membership.chat_id == Chat.id).exists()
+        query = query.filter(~in_project | Chat.id.in_(pins))
+        if pins:
+            query = query.order_by(case((Chat.id.in_(pins), 0), else_=1))
+    if title:
+        name = func.coalesce(func.nullif(Chat.brief, ''), '新会话')
+        query = query.filter(name.icontains(title, autoescape=True))
+    results = query.order_by(sort_time.desc().nullslast(), Chat.id.desc()).offset(offset).limit(limit).all()
     chart_list = []
     for chat, latest_record_time in results:
         item = ChatItem(**chat.model_dump())
@@ -756,6 +768,10 @@ def create_chat(session: SessionDep, current_user: CurrentUser, create_chat_obj:
     session.flush()
     session.refresh(chat)
     chat_info.id = chat.id
+    if create_chat_obj.project_id is not None:
+        from apps.chat.curd.projects import MoveChats, change_folder
+
+        change_folder(session, current_user, MoveChats(action="move", id=create_chat_obj.project_id, chats=[chat.id]))
     session.commit()
 
     if ds:

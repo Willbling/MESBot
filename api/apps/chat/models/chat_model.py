@@ -186,6 +186,7 @@ class ChatRecordResult(BaseModel):
 
 
 class CreateChat(BaseModel):
+    project_id: Optional[int] = Field(default=None, gt=0, le=2**63 - 1)
     id: int = None
     question: str = None
     datasource: int = None

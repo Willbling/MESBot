@@ -88,7 +88,6 @@ export function reportViews({element, data, chart, status, showSql}) {
   const summary = element('p',text,'report-summary')
   summary.hidden = report.summary === false && !reached
   const details = element('section', null, 'report-details')
-  if (report.notice && !(reached && report.shown == null)) details.append(element('p',report.notice,'meta'))
   if (!Array.isArray(report.groups) || !Array.isArray(report.rows) || !Array.isArray(report.columns)) {
     return {summary, details}
   }
@@ -113,6 +112,7 @@ export function reportViews({element, data, chart, status, showSql}) {
   if (!n) return {summary, details}
   const panels = report.groups.map((g,i) => ({...g,title:(i ? '关联表 · ' : '主对象 · ') + g.title}))
   if (joined) panels.unshift({start:0,end:report.columns.length,title:'全部关联字段',combined:true})
+  let expanded
   panels.forEach((panel,i) => {
     const block = element('details')
     const title = panel.title
@@ -122,23 +122,62 @@ export function reportViews({element, data, chart, status, showSql}) {
       return {...c,name:source.title + ' · ' + c.name,zh:source.title + ' · ' + (c.zh || c.name),
         raw:c.raw && source.table ? source.title + ' · ' + c.raw : c.raw}
     })
-    block.append(element('summary', title + ' · ' + columns.length + ' 列'))
+    const label = element('summary')
+    label.append(element('span', title + ' · ' + columns.length + ' 列'))
+    block.append(label)
+    let content
+    function materialize() {
+      if (!content) {
+        const items = report.rows.map(values => Object.fromEntries(
+          columns.map((c,j) => [c.value,values[panel.start+j]])))
+        content = {data:{data:items}, chart:{type:'table', title, schema_version:1, columns}, detail:true}
+      }
+      return content
+    }
+    if (!i && columns.length) expanded = () => ({
+      ...materialize(), chart:{...materialize().chart, title:'全部关联字段'},
+    })
     const show = () => {
       if (!block.open || block.querySelector('.result-panel')) return
-      const items = report.rows.map(values => Object.fromEntries(
-        columns.map((c,j) => [c.value,values[panel.start+j]])))
-      const config = {type:'table',title,schema_version:1,columns}
-      block.append(resultView({element,data:{data:items},chart:config,status,detail:true,sql:showSql && report.sql}))
+      block.append(resultView({element,...materialize(),status,sql:showSql && report.sql}))
     }
     block.ontoggle = show
     block.open = !i && report.aggregate && !joined
     details.append(block)
     show()
   })
-  return {summary, details}
+  return {summary, details, expanded}
 }
 
-export function resultView({element, data, chart, sql, excel, status, detail=false}) {
+// Keep the two independent row sets separate, including sorting and selection.
+export function answerView(options, expanded) {
+  const {element} = options
+  const host = element('div', null, 'answer-view')
+  let wide = false
+  const panels = new Map()
+  const compact = {
+    available: !!expanded,
+    host,
+    switchView() {
+      if (compact.exit) compact.exit.replaceWith(host.firstChild.expandButton)
+      wide = !wide
+      show()
+      host.querySelector('.density-switch').focus()
+    },
+  }
+  function show() {
+    if (!panels.has(wide)) {
+      const config = wide ? expanded() : {}
+      panels.set(wide, resultView({...options, ...config, compact}))
+    }
+    host.replaceChildren(panels.get(wide))
+    if (compact.exit) host.querySelector('.answer-expand').replaceWith(compact.exit)
+  }
+  show()
+  return host
+}
+
+export function resultView({element, data, chart, sql, excel, status, detail=false, compact}) {
   const rows = data.data || []
   const axis = chart?.axis || {}
   const multi = axis['multi-quota']?.value
@@ -357,7 +396,16 @@ export function resultView({element, data, chart, sql, excel, status, detail=fal
   }
 
   const tableButton = tool('表格','table',() => { type = 'table'; render() })
-  toolbar.append(tableButton)
+  if (compact) {
+    const switcher = tool(detail ? '切换为略（主表）' : '切换为详（全部关联字段）',
+      detail ? '略' : '详', compact.switchView)
+    switcher.classList.add('density-switch')
+    if (!compact.available) {
+      switcher.disabled = true
+      switcher.title = '本次查询没有可展示的关联明细'
+    }
+    toolbar.append(switcher)
+  } else toolbar.append(tableButton)
   const headers = [...fields.values()]
   if (headers.length && headers.every(c => c.raw)) {
     let english = headers.every(c => c.name === c.raw) && headers.some(c => c.zh && c.zh !== c.raw)
@@ -384,7 +432,7 @@ export function resultView({element, data, chart, sql, excel, status, detail=fal
     toolbar.append(switcher)
   }
   let chartButton
-  if (canPlot && chart?.type !== 'table') chartButton = menu('图表类型','chart',(popup,hide) => {
+  if (!compact && canPlot && chart?.type !== 'table') chartButton = menu('图表类型','chart',(popup,hide) => {
     for (const [kind,label] of Object.entries(types)) {
       const button = element('button',label)
       button.onclick = () => { hide(); type = kind; render() }
@@ -392,8 +440,8 @@ export function resultView({element, data, chart, sql, excel, status, detail=fal
     }
   })
   const toggle = tool('显示标签','label',() => { labels = !labels; render() })
-  toolbar.append(toggle)
-  menu('千分位设置',',000',popup => {
+  if (!compact) toolbar.append(toggle)
+  if (!compact) menu('千分位设置',',000',popup => {
     popup.append(element('strong','千分位显示'))
     if (!numeric.length) popup.append(element('span','无数值列','meta'))
     for (const key of numeric) {
@@ -410,7 +458,7 @@ export function resultView({element, data, chart, sql, excel, status, detail=fal
       popup.append(label)
     }
   })
-  if (sql) {
+  if (!compact && sql) {
     const trigger = tool('查看 SQL','SQL',null)
     const dialog = element('section',null,'result-sql')
     dialog.popover = 'auto'
@@ -462,19 +510,29 @@ export function resultView({element, data, chart, sql, excel, status, detail=fal
   const full = tool('全屏','expand',() => {
     const dialog = element('dialog',null,'result-full')
     const marker = document.createComment('result')
-    group.replaceWith(marker)
+    const target = compact?.host || group
+    target.replaceWith(marker)
     const exit = tool('退出全屏','shrink',() => dialog.close())
+    if (compact) compact.exit = exit
     full.replaceWith(exit)
-    dialog.append(group)
+    dialog.append(target)
     document.body.append(dialog)
     dialog.onclose = () => {
-      exit.replaceWith(full)
-      marker.replaceWith(group)
+      if (compact) {
+        compact.exit = null
+        exit.replaceWith(target.firstChild.expandButton)
+      } else exit.replaceWith(full)
+      marker.replaceWith(target)
       dialog.remove()
-      full.focus()
+      if (compact) target.firstChild.expandButton.focus()
+      else full.focus()
     }
     dialog.showModal()
   })
+  if (compact) {
+    full.classList.add('answer-expand')
+    group.expandButton = full
+  }
   toolbar.append(full)
   async function render() {
     const version = ++revision

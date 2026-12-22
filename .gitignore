@@ -204,3 +204,6 @@ api/logs/
 /.codex/**/.env.local
 /.codex/playwright_mcp/browser-profile/
 /.codex/playwright_mcp/output/
+
+# MESBot 本机开发进程与内部工作流资料
+/docs/mesbot-local/

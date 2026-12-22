@@ -6,9 +6,11 @@ from typing import Optional, List
 
 import orjson
 import pandas as pd
-from fastapi import APIRouter, HTTPException, Path
+from fastapi import APIRouter, HTTPException, Path, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy import and_, select
+from sqlalchemy.exc import IntegrityError
+from apps.chat.curd import projects
 from starlette.responses import JSONResponse
 
 from apps.chat.curd.chat import delete_chat_with_user, get_chart_data_with_user, get_chat_predict_data_with_user, \
@@ -50,8 +52,34 @@ async def model_options(session: SessionDep, current_user: CurrentUser):
 
 
 @router.get("/list", response_model=List[ChatItem], summary=f"{PLACEHOLDER_PREFIX}get_chat_list")
-async def chats(session: SessionDep, current_user: CurrentUser):
-    return list_chats(session, current_user)
+def chats(session: SessionDep, current_user: CurrentUser, offset: int = Query(0, ge=0),
+          limit: int = Query(80, ge=1, le=80), sidebar: bool = False,
+          ids: list[projects.Key] = Query(default=[], max_length=80),
+          pins: list[projects.Key] = Query(default=[], max_length=80),
+          title: str = Query('', max_length=256)):
+    return list_chats(session, current_user, offset=offset, limit=limit, sidebar=sidebar,
+                      ids=ids, pins=pins, title=title)
+
+
+@router.get("/projects")
+def list_projects(session: SessionDep, current_user: CurrentUser):
+    return projects.folders(session, current_user)
+
+
+@router.post("/projects")
+def edit_projects(session: SessionDep, current_user: CurrentUser,
+                  change: projects.NewProject | projects.RenameProject | projects.RemoveProject | projects.MoveChats
+                  | projects.MoveProject):
+    try:
+        projects.change_folder(session, current_user, change)
+        session.commit()
+    except projects.ProjectUnavailable as exc:
+        session.rollback()
+        raise HTTPException(status_code=404) from exc
+    except IntegrityError as exc:
+        session.rollback()
+        raise HTTPException(status_code=409) from exc
+    return projects.folders(session, current_user)
 
 
 @router.get("/{chart_id}", response_model=ChatInfo, summary=f"{PLACEHOLDER_PREFIX}get_chat")
@@ -180,6 +208,9 @@ async def delete(session: SessionDep, current_user: CurrentUser, chart_id: int, 
 async def start_chat(session: SessionDep, current_user: CurrentUser, create_chat_obj: CreateChat):
     try:
         return create_chat(session, current_user, create_chat_obj)
+    except projects.ProjectUnavailable as exc:
+        session.rollback()
+        raise HTTPException(status_code=404) from exc
     except SingleMessageError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:

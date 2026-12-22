@@ -9,6 +9,7 @@ api/.venv
 api/.gitignore
 api/scripts
 api/.DS_Store
+docs/mesbot-local
 .env
 docker-compose.override.yaml
 logs/

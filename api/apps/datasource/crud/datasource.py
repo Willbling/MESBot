@@ -647,6 +647,7 @@ def get_table_schema(session: SessionDep, current_user: CurrentUser, ds: CoreDat
                 if field.custom_comment:
                     field_comment = field.custom_comment.strip()
                 fields_info.append({
+                    "field_id": getattr(field, "id", None),
                     "field_name": field.field_name,
                     "field_comment": (field.field_comment or '').strip(),
                     "custom_comment": (field.custom_comment or '').strip()

@@ -1,5 +1,5 @@
 import { createExecutionUI } from './execution.js'
-import { reportViews, resultView, tool } from './results.js'
+import { answerView, reportViews, resultView, tool } from './results.js'
 import { initLayout, fillPicker, profile, resetView, setChatSidebar, showPage } from './workspace.js'
 import { createFeedback } from './feedback.js'
 initLayout()
@@ -88,6 +88,11 @@ function logout() {
   current = null
   endSelection()
   history = []
+  historyPage = null
+  projects = []
+  draftProjectId = null
+  finishDrag()
+  document.querySelector('.project-dialog')?.close()
   pinnedChats = new Set()
   pinStorageKey = undefined
   models = []
@@ -298,10 +303,90 @@ document.addEventListener('keydown', e => {
 })
 window.addEventListener('resize', closeHistoryMenu)
 $('history').addEventListener('scroll', closeHistoryMenu)
+const pageSize = 80
+let historyPage = null
+
+function chatList({offset = 0, ids, title, page} = {}) {
+  const params = new URLSearchParams({offset, limit:pageSize})
+  if (ids) for (const id of ids) params.append('ids',id)
+  if (title) params.set('title',title)
+  if (page?.sidebar) {
+    params.set('sidebar','true')
+    for (const id of page.pins) params.append('pins',id)
+  }
+  return request('/chat/list?' + params)
+}
+
+function missingChats(project, next = false) {
+  const loaded = new Set(history.map(chat => String(chat.id)))
+  const ids = next ? project.chats : project.chats.slice(0,pageSize)
+  return ids.filter(id => !loaded.has(id)).slice(0,pageSize)
+}
+
+async function reloadHistoryFeed() {
+  // Ungrouping can insert chats anywhere in the time order, including before page one.
+  const page = historyPage = {...historyPage, pending:new Set(['history'])}
+  try {
+    const chats = await chatList({page})
+    if (page !== historyPage) return
+    const grouped = new Set(projects.flatMap(p => p.chats))
+    const listed = new Set(chats.map(c => String(c.id)))
+    history = chats.concat(history.filter(c => grouped.has(String(c.id)) && !listed.has(String(c.id))))
+    page.more = chats.length === pageSize
+    renderHistory()
+  } catch (err) {
+    if (page === historyPage) status(err.message)
+  } finally {
+    page.pending.clear()
+  }
+}
+
+async function loadHistoryPage(project = null, next = false) {
+  const page = historyPage
+  if (!page || (!project && (!page.more || busy))) return
+  const key = project?.id ?? 'history'
+  if (page.pending.has(key)) return
+  const ids = project ? missingChats(project,next) : null
+  if (ids && !ids.length) return
+  page.pending.add(key)
+  try {
+    // Only count rows belonging to the main feed, including its original pins.
+    const grouped = new Set(projects.flatMap(p => p.chats))
+    const offset = history.filter(c => !page.sidebar || !grouped.has(String(c.id)) || page.pins.has(String(c.id))).length
+    const batch = await chatList(ids ? {ids} : {offset,page})
+    if (ids) {
+      const animations = $('history').querySelector('.project-folders')?.getAnimations({subtree:true}) || []
+      await Promise.allSettled(animations.filter(a => a.id === 'folder-slide').map(a => a.finished))
+    }
+    if (page !== historyPage) return
+    const known = new Set(history.map(c => String(c.id)))
+    const added = batch.filter(c => !known.has(String(c.id)))
+    if (!ids) page.more = batch.length === pageSize && added.length > 0
+    history.push(...added)
+    renderHistory()
+  } catch (err) {
+    if (page === historyPage) status(err.message)
+  } finally {
+    page.pending.delete(key)
+  }
+}
+
+function atBottom(node) {
+  return node.scrollTop > 0 && node.scrollHeight - node.clientHeight - node.scrollTop <= 2
+}
+$('history').addEventListener('scroll', event => {
+  if (!atBottom(event.target) || historyPage?.pending.size) return
+  const project = projectsOpen && projects.find(p =>
+    !folded.has(p.id) && expandedProjects.has(p.id) && missingChats(p,true).length)
+  void loadHistoryPage(project || null,true)
+})
 function loadPins(user) {
   const key = 'mesbot.ui.pins.' + JSON.stringify([user.id ?? user.account, user.oid ?? null])
   if (key === pinStorageKey) return
   pinStorageKey = key
+  projectsOpen = false
+  folded.clear()
+  expandedProjects.clear()
   pinnedChats = new Set()
   try {
     const ids = JSON.parse(localStorage.getItem(key) || '[]')
@@ -429,22 +514,339 @@ function openHistoryMenu(trigger, chat) {
     trigger.focus()
     dialog.showModal()
   }
-  menu.append(pin, rename, remove)
+  const move = element('button','移动到项目')
+  move.onclick = () => projectDialog('move', null, [id])
+  menu.append(pin, move, rename, remove)
+  showHistoryMenu(trigger,menu)
+}
+function showHistoryMenu(trigger,menu) {
   document.body.append(menu)
   const rect = trigger.getBoundingClientRect()
   menu.style.left = Math.max(4, Math.min(rect.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 4)) + 'px'
   menu.style.top = (rect.bottom + menu.offsetHeight > innerHeight ? rect.top - menu.offsetHeight : rect.bottom) + 'px'
   historyMenu = {menu, trigger}
   trigger.setAttribute('aria-expanded', 'true')
-  pin.focus()
+  menu.firstChild.focus()
 }
+let projects = []
+let draftProjectId = null
+let projectsOpen = false
+const folded = new Set()
+const expandedProjects = new Set()
+function projectDialog(action, project, chats = []) {
+  closeHistoryMenu()
+  if (busy) return
+  const dialog = element('dialog', null, 'project-dialog')
+  const form = element('form')
+  const title = element('h3', {create:'新建项目', rename:'重命名项目', remove:'删除项目', move:'移动到项目'}[action])
+  dialog.setAttribute('aria-label',title.textContent)
+  const error = element('p', '', 'error')
+  error.setAttribute('role','alert')
+  const name = element('input')
+  name.placeholder = '项目名称'
+  name.setAttribute('aria-label','项目名称')
+  name.maxLength = 64
+  name.value = project?.name || ''
+  const target = element('select')
+  target.setAttribute('aria-label','目标项目')
+  form.append(title)
+  if (action === 'move') {
+    target.add(new Option('移出项目，按日期显示',''))
+    for (const item of projects) target.add(new Option(item.name, item.id))
+    target.add(new Option('＋ 新建项目','new'))
+    target.value = projects.find(item => item.chats.includes(chats[0]))?.id || (projects.length ? '' : 'new')
+    target.onchange = () => { name.hidden = target.value !== 'new' }
+    target.onchange()
+    form.append(element('p','已选 ' + chats.length + ' 个会话','meta'),target)
+  }
+  if (action === 'remove') {
+    form.append(element('p','删除“' + project.name + '”？会话将移出项目，内容仍然保留。'))
+  } else form.append(name)
+  const footer = element('footer')
+  const cancel = element('button','取消')
+  cancel.type = 'button'
+  cancel.onclick = () => dialog.close()
+  const save = element('button',action === 'remove' ? '删除项目' : '确定')
+  save.type = 'submit'
+  footer.append(cancel,save)
+  form.append(error,footer)
+  dialog.append(form)
+  dialog.onclose = () => dialog.remove()
+  dialog.oncancel = event => { if (save.disabled) event.preventDefault() }
+  form.onsubmit = async event => {
+    event.preventDefault()
+    if (save.disabled || busy) return
+    const move = action === 'move'
+    const op = move && target.value === 'new' ? 'create' : action
+    const value = name.value.trim()
+    if (op === 'create' || op === 'rename') {
+      if (!value || projects.some(item => item.name === value && item.id !== project?.id)) {
+        error.textContent = value ? '已有同名项目' : '请输入项目名称'
+        return name.focus()
+      }
+    }
+    const body = {action:op}
+    if (move) body.chats = chats
+    if (op !== 'create') body.id = move ? target.value || null : project.id
+    if (op === 'create' || op === 'rename') body.name = value
+    save.disabled = cancel.disabled = true
+    const scope = pinStorageKey
+    try {
+      const updated = await request('/chat/projects', post(body))
+      if (scope !== pinStorageKey || !dialog.open) return
+      projects = updated
+      if (draftProjectId === project?.id) {
+        if (op === 'remove') draftProjectId = null
+        updateDraftTitle()
+      }
+      const dest = op === 'create' ? projects.find(item => item.name === value)?.id : body.id
+      if (dest) {
+        projectsOpen = true
+        folded.delete(dest)
+        if (move) expandedProjects.add(dest)
+      }
+      if (move) endSelection()
+      dialog.close()
+      renderHistory()
+      if (op === 'remove' || (move && !dest)) await reloadHistoryFeed()
+      else if (dest) void loadHistoryPage(projects.find(p => p.id === dest))
+    } catch {
+      error.textContent = '项目未保存，请检查名称或刷新会话后重试。'
+    } finally {
+      save.disabled = cancel.disabled = false
+    }
+  }
+  document.body.append(dialog)
+  dialog.showModal()
+}
+$('select-project').onclick = () => {
+  if (selection?.size) projectDialog('move', null, [...selection])
+}
+
+// Measure the current height before cancelling so a quick second click reverses smoothly.
+function slideFolder(list, open) {
+  const from = list.getBoundingClientRect().height
+  list.getAnimations().forEach(animation => animation.cancel())
+  list.hidden = false
+  list.inert = !open
+  const to = open ? list.scrollHeight : 0
+  if (from === to || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    list.hidden = !open
+    return
+  }
+  const slide = list.animate([
+    {height:from + 'px', overflow:'hidden'},
+    {height:to + 'px', overflow:'hidden'},
+  ], {id:'folder-slide', duration:200, easing:'cubic-bezier(.2,0,.2,1)'})
+  slide.onfinish = () => { list.hidden = !open }
+}
+
+// Only trust drag sources created in this sidebar, never external text or files.
+let sidebarDrag
+function clearDropMark() {
+  const mark = $('history').querySelector('[data-drop]')
+  if (mark) delete mark.dataset.drop
+}
+function finishDrag() {
+  clearDropMark()
+  delete $('history').dataset.drag
+  sidebarDrag = null
+}
+function enableDrag(node, kind, id) {
+  node.draggable = true
+  node.ondragstart = event => {
+    if (busy || selection || event.target.closest('input, .history-more, .project-create')) {
+      event.preventDefault()
+      return
+    }
+    closeHistoryMenu()
+    sidebarDrag = {kind, id}
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain',kind)
+    $('history').dataset.drag = kind
+  }
+  node.ondragend = finishDrag
+}
+
+function dropTarget(event) {
+  if (!sidebarDrag || busy || selection) return
+  const {kind,id} = sidebarDrag
+  const folder = event.target.closest('.project')
+  const row = event.target.closest('.history-row')
+  const projectId = folder?.dataset.project
+  if (kind === 'project') {
+    if (!folder || projectId === id) return
+    const line = folder.querySelector('.project-line')
+    const rect = line.getBoundingClientRect()
+    const after = event.clientY >= rect.top + rect.height / 2
+    return {node:line, mark:after ? 'after' : 'before', change:{action:'sort', id, anchor:projectId, after}}
+  }
+  const change = {action:'move', id:projectId || null, chats:[id]}
+  if (folder) {
+    if (!row) return {node:folder.querySelector('.project-line'), mark:'inside', change}
+    if (row.dataset.chat === id) return
+    const rect = row.getBoundingClientRect()
+    const after = event.clientY >= rect.top + rect.height / 2
+    return {node:row, mark:after ? 'after' : 'before', change:{...change, anchor:row.dataset.chat, after}}
+  }
+  const history = event.target.closest('.date-group, .history-return')
+  if (history && (pinnedChats.has(id) || projects.some(p => p.chats.includes(id)))) {
+    return {node:history, mark:'inside', change}
+  }
+}
+
+$('history').ondragover = event => {
+  const target = dropTarget(event)
+  clearDropMark()
+  if (!target) return
+  event.preventDefault()
+  event.dataTransfer.dropEffect = 'move'
+  target.node.dataset.drop = target.mark
+}
+$('history').ondragleave = event => {
+  if (!$('history').contains(event.relatedTarget)) clearDropMark()
+}
+$('history').ondrop = event => {
+  const target = dropTarget(event)
+  finishDrag()
+  if (!target) return
+  event.preventDefault()
+  void guarded(async () => {
+    const {change} = target
+    const scope = pinStorageKey
+    const updated = await request('/chat/projects',post(change))
+    if (scope !== pinStorageKey) return
+    projects = updated
+    if (change.action === 'move') {
+      if (pinnedChats.delete(change.chats[0])) savePins()
+      if (change.id) folded.delete(change.id)
+    }
+    renderHistory()
+    if (change.action === 'move' && change.id) await loadHistoryPage(projects.find(p => p.id === change.id))
+    if (change.action === 'move' && !change.id) await reloadHistoryFeed()
+  })
+}
+
+function startConversation(project = null) {
+  return guarded(() => {
+    if (!feedback.close()) return
+    closeHistoryMenu()
+    if (selection) endSelection()
+    if (project) folded.delete(project.id)
+    welcome(project)
+    if (project) void loadHistoryPage(project)
+    closeMobileSidebar()
+    $('question').focus()
+  })
+}
+
+function projectSection(rows) {
+  const section = element('section', null, 'history-group projects')
+  const head = element('div',null,'project-head')
+  const heading = element('h3')
+  const collapse = element('button','项目','project-toggle')
+  const body = element('div',null,'project-folders')
+  body.hidden = !projectsOpen
+  collapse.setAttribute('aria-expanded', projectsOpen)
+  collapse.onclick = () => {
+    projectsOpen = !projectsOpen
+    collapse.setAttribute('aria-expanded', projectsOpen)
+    slideFolder(body, projectsOpen)
+    if (projectsOpen) {
+      const first = projects.find(p => !folded.has(p.id) && missingChats(p).length)
+      if (first) void loadHistoryPage(first)
+    }
+  }
+  heading.append(collapse)
+  head.append(heading)
+  if (!selection) {
+    const add = element('button','＋','project-add')
+    add.title = '新建项目'
+    add.setAttribute('aria-label',add.title)
+    add.onclick = () => projectDialog('create')
+    head.append(add)
+  }
+  section.append(head,body)
+  for (const project of projects) {
+    const id = project.id
+    const item = element('div',null,'project')
+    const line = element('div',null,'project-line')
+    const toggle = element('button',null,'project-name')
+    const list = element('div',null,'project-list')
+    const folder = element('span',null,'folder-icon')
+    folder.setAttribute('aria-hidden','true')
+    item.dataset.project = id
+    const entries = project.chats.filter(key => rows.has(key))
+    if (entries.indexOf(String(current?.id)) >= 5) expandedProjects.add(id)
+    toggle.append(folder,element('span',project.name))
+    toggle.title = project.name
+    toggle.setAttribute('aria-expanded',!folded.has(id))
+    list.hidden = folded.has(id)
+    toggle.onclick = () => {
+      const open = folded.delete(id)
+      if (!open) folded.add(id)
+      toggle.setAttribute('aria-expanded',open)
+      slideFolder(list, open)
+      if (open) void loadHistoryPage(project)
+    }
+    line.append(toggle)
+    if (!selection) {
+      const edit = element('button','···','history-more')
+      edit.setAttribute('aria-label','项目操作：' + project.name)
+      edit.onclick = () => {
+        const open = historyMenu?.trigger === edit
+        closeHistoryMenu()
+        if (open) return
+        const menu = element('div',null,'history-menu')
+        for (const [key,label] of [['rename','重命名项目'],['remove','删除项目']]) {
+          const button = element('button',label)
+          button.onclick = () => projectDialog(key, project)
+          menu.append(button)
+        }
+        showHistoryMenu(edit,menu)
+      }
+      const create = element('button',null,'project-create')
+      create.append($('new').querySelector('svg').cloneNode(true))
+      create.title = '在此项目中新建对话'
+      create.setAttribute('aria-label','新建对话：' + project.name)
+      create.onclick = () => startConversation(project)
+      line.append(edit, create)
+      enableDrag(toggle, 'project', id)
+    }
+    if (!entries.length) list.append(element('small',project.chats.length ? '加载中…' : '暂无会话','meta'))
+    list.append(...entries.slice(0,5).map(key => rows.get(key)))
+    if (entries.length > 5) {
+      // Keep hidden rows mounted so lock(false) can re-enable every conversation.
+      const extra = element('div',null,'project-extra')
+      extra.append(...entries.slice(5).map(key => rows.get(key)))
+      extra.hidden = !expandedProjects.has(id)
+      const more = element('button',null,'project-more')
+      const updateMore = () => {
+        const expanded = expandedProjects.has(id)
+        more.textContent = expanded ? '收起' : '展开显示'
+        more.setAttribute('aria-expanded',expanded)
+      }
+      more.onclick = () => {
+        if (!expandedProjects.delete(id)) expandedProjects.add(id)
+        updateMore()
+        slideFolder(extra, expandedProjects.has(id))
+      }
+      updateMore()
+      list.append(extra,more)
+    }
+    item.append(line,list)
+    body.append(item)
+  }
+  return section
+}
+
 let selection = null
 function updateSelection() {
   const n = selection?.size || 0
   $('new').hidden = $('search-open').hidden = !!selection
   $('select-header').hidden = $('select-actions').hidden = !selection
   $('select-count').textContent = n ? '已选 ' + n + ' 个会话' : '选择会话'
-  $('select-pin').disabled = $('select-delete').disabled = !n || busy
+  $('select-project').disabled = $('select-pin').disabled = $('select-delete').disabled = !n || busy
   $('select-exit').disabled = busy
   $('select-pin-text').textContent = n && [...selection].every(id => pinnedChats.has(id)) ? '取消置顶' : '置顶'
 }
@@ -526,11 +928,16 @@ function historyGroup(date, today) {
   return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0')
 }
 function renderHistory(focusChatId) {
+  const today = calendarDay(new Date())
   closeHistoryMenu()
   const nav = $('history')
   const scrollTop = nav.scrollTop
   const groups = new Map()
-  const today = calendarDay(new Date())
+  const rows = new Map()
+  const owners = new Map()
+  for (const project of projects) {
+    for (const id of project.chats) owners.set(id,project.id)
+  }
   const sorted = history.map(chat => ({chat, date: activity(chat)}))
   const timestamp = date => Number.isNaN(date.getTime()) ? -Infinity : date.getTime()
   sorted.sort((a, b) => timestamp(b.date) - timestamp(a.date))
@@ -538,9 +945,11 @@ function renderHistory(focusChatId) {
   let focusTarget
   for (const {chat, date} of sorted) {
     const id = String(chat.id)
-    const label = pinnedChats.has(id) ? '置顶' : historyGroup(date, today)
-    if (!groups.has(label)) {
+    const project = owners.get(id)
+    const label = pinnedChats.has(id) ? '置顶' : project ? null : historyGroup(date, today)
+    if (label && !groups.has(label)) {
       const group = element('section', null, 'history-group')
+      if (label !== '置顶') group.classList.add('date-group')
       group.append(element('h3', label))
       groups.set(label, group)
     }
@@ -554,6 +963,9 @@ function renderHistory(focusChatId) {
     button.disabled = busy
     button.onclick = () => openHistoryChat(chat.id)
     const row = element('div', null, 'history-row')
+    if (!label) rows.set(id,row)
+    row.dataset.chat = id
+    if (!selection) enableDrag(button, 'chat', id)
     if (selection) {
       button.removeAttribute('aria-current')
       button.setAttribute('role','checkbox')
@@ -566,7 +978,7 @@ function renderHistory(focusChatId) {
         updateSelection()
       }
       row.append(button)
-      groups.get(label).append(row)
+      groups.get(label)?.append(row)
       continue
     }
     const more = element('button', '···', 'history-more')
@@ -576,11 +988,13 @@ function renderHistory(focusChatId) {
     more.disabled = busy
     more.onclick = () => openHistoryMenu(more, chat)
     row.append(button, more)
-    groups.get(label).append(row)
+    groups.get(label)?.append(row)
     if (id === focusChatId) focusTarget = more
   }
-  nav.append(...groups.values())
-  if (groups.has('置顶')) nav.prepend(groups.get('置顶'))
+  if (groups.has('置顶')) nav.append(groups.get('置顶'))
+  nav.append(projectSection(rows))
+  nav.append(element('div','移回会话历史 · 按时间排序','history-return'))
+  for (const [label, group] of groups) if (label !== '置顶') nav.append(group)
   if (!selection && history.length) {
     const start = tool('多选','multi',() => {
       if (busy) return
@@ -592,9 +1006,9 @@ function renderHistory(focusChatId) {
     start.id = 'select-start'
     start.className = 'chat-icon-button'
     start.disabled = busy
-    nav.querySelector('h3').after(start)
+    nav.querySelector('.project-head h3').after(start)
   }
-  if (!history.length) nav.append(element('p', '暂无会话', 'history-empty'))
+  if (!history.length && !projects.some(p => p.chats.length)) nav.append(element('p', '暂无会话', 'history-empty'))
   nav.scrollTop = scrollTop
   focusTarget?.focus()
   if ($('chat-search').open) renderChatSearch()
@@ -605,14 +1019,41 @@ function openHistoryChat(id) {
     closeMobileSidebar()
   })
 }
+let searchPage
 function renderChatSearch() {
   const query = $('chat-search-input').value.trim().toLocaleLowerCase()
+  clearTimeout(searchPage?.timer)
+  searchPage = {query, page:historyPage, offset:0, pending:false}
+  drawSearch(history.filter(chat => chatTitle(chat).toLocaleLowerCase().includes(query)).slice(0,pageSize),query)
+  if (query && (historyPage?.more || history.length > pageSize || projects.some(p => missingChats(p,true).length))) {
+    const search = searchPage
+    search.timer = setTimeout(() => fetchMatches(search),180)
+  }
+}
+async function fetchMatches(search) {
+  if (search.pending || search.done || !search.query) return
+  search.pending = true
+  try {
+    const batch = await chatList({title:search.query,offset:search.offset})
+    if (search !== searchPage || search.page !== historyPage || !$('chat-search').open) return
+    drawSearch(batch,search.query,search.offset > 0)
+    search.offset += batch.length
+    search.done = batch.length < pageSize
+  } catch (err) {
+    if (search === searchPage) status(err.message)
+  } finally {
+    search.pending = false
+  }
+}
+$('chat-search-results').onscroll = event => {
+  if (searchPage?.offset && atBottom(event.target)) void fetchMatches(searchPage)
+}
+function drawSearch(matches,query,append = false) {
   const results = $('chat-search-results')
-  results.replaceChildren()
+  if (!append) results.replaceChildren()
   results.hidden = !query
   if (!query) return
-  for (const chat of history) {
-    if (!chatTitle(chat).toLocaleLowerCase().includes(query)) continue
+  for (const chat of matches) {
     const result = element('button', chatTitle(chat))
     result.title = chatTitle(chat)
     result.disabled = busy
@@ -661,9 +1102,14 @@ function rememberModel() {
     )
 }
 $('model').onchange = rememberModel
-function welcome() {
+function updateDraftTitle() {
+  const project = projects.find(p => p.id === draftProjectId)
+  $('title').textContent = project ? project.name + ' / 新会话' : '生产问数'
+}
+function welcome(project = null) {
   current = null
-  $('title').textContent = '生产问数'
+  draftProjectId = project?.id ?? null
+  updateDraftTitle()
   setQuestion('')
   $('datasource').value = defaultDatasource
   $('model').value = ''
@@ -734,22 +1180,34 @@ async function refreshChoices() {
   if (models.some(model => String(model.id) === modelChoice)) $('model').value = modelChoice
 }
 async function refresh(switchedSpace) {
-  const [chats, user] = await Promise.all([
-    request('/chat/list'),
+  const [user, folders] = await Promise.all([
     request('/user/info'),
+    request('/chat/projects').catch(() => null),
     refreshChoices(),
   ])
   if (switchedSpace && String(user.oid) !== String(switchedSpace.id)) throw Error('空间切换尚未生效')
   endSelection()
-  history = chats
-  activeSpace = String(user.oid)
   loadPins(user)
+  const page = {sidebar:Array.isArray(folders), pending:new Set(),
+    pins:new Set([...pinnedChats].filter(id => /^[1-9]\d{0,17}$/.test(id)).slice(0,pageSize))}
+  const chats = await chatList({page})
+  page.more = chats.length === pageSize
+  historyPage = page
+  history = chats
+  projects = Array.isArray(folders) ? folders : []
+  if (!Array.isArray(folders)) status('项目列表未加载，暂时显示全部会话。')
+  activeSpace = String(user.oid)
+  projectsOpen = false
+  folded.clear()
+  expandedProjects.clear()
+  for (const project of projects.slice(1)) folded.add(project.id)
   activeRole = user.mes_role
   spaceAdmin = Number(user.weight) > 0
   if (switchedSpace) $('space-name').textContent = switchedSpace.name
   else if (user.oid != null) void loadSpaceName()
   profile(user)
-  if (current && chats.some(chat => String(chat.id) === String(current.id))) await selectChat(current.id)
+  if (current && (chats.some(chat => String(chat.id) === String(current.id)) ||
+      projects.some(p => p.chats.includes(String(current.id))))) await selectChat(current.id)
   else welcome()
 }
 window.addEventListener('message', (event) => {
@@ -940,7 +1398,7 @@ function resetThread(...children) {
   for (const panel of $('thread').querySelectorAll('.result-panel')) panel.dispose()
   $('thread').replaceChildren(...children)
 }
-const { executionMonitor, stepName } = createExecutionUI({ element, detail, tool, request })
+const { executionMonitor, stepName, isFieldMapping } = createExecutionUI({ element, detail, tool, request })
 
 function turn(question, model, saved) {
   const box = element('article', null, 'turn')
@@ -980,7 +1438,7 @@ function turn(question, model, saved) {
     monitor,
     identify: monitor.identify,
     update(event) {
-      if (event.trace_version === 2) {
+      if (event.trace_version === 2 || isFieldMapping(event)) {
         monitor.update(event)
         return
       }
@@ -1039,10 +1497,14 @@ function addResult(card, data, chart, recordId) {
     { download: true },
   ))
   if (data.report?.notice) card.monitor.detailNotice(data.report.notice)
-  const {summary, details} = reportViews({element, data, chart, status, showSql:!!card.sql})
+  const options = {element, data, chart, sql:card.sql, excel, status}
+  const {summary, details, expanded} = reportViews({...options, showSql:!!card.sql})
+  card.monitor.bar.before(answerView(options, expanded))
   if (summary) card.monitor.bar.before(summary)
-  card.monitor.bar.before(resultView({element, data, chart, sql:card.sql, excel, status}))
-  if (details) card.monitor.bar.before(details)
+  card.monitor.setTables(() => ({
+    query: resultView(options),
+    details: details?.childElementCount ? details : null,
+  }))
 }
 function savedRecord(record) {
   const name = models.find(
@@ -1076,7 +1538,7 @@ function savedRecord(record) {
   }
   if (record.chart) {
     const config = typeof record.chart === 'string' ? parse(record.chart) : record.chart
-    card.add(config?.schema_version && config.type === 'table' ? '已整理结果字段' : '已生成图表配置')
+    if (!(config?.schema_version && config.type === 'table')) card.add('已生成图表配置')
   }
   if (record.analysis) card.monitor.bar.before(element('p', record.analysis))
   if (record.execution_status === 'cancelled') {
@@ -1113,6 +1575,7 @@ async function selectChat(id) {
   if (!feedback.close()) return
   const chat = await request('/chat/' + encodeURIComponent(id) + '/with_data')
   current = chat
+  draftProjectId = null
   $('title').textContent = chat.brief || '生产问数'
   $('datasource').value = String(chat.datasource ?? '')
   $('model').value = modelMemory()[id] || ''
@@ -1170,10 +1633,16 @@ async function send() {
     return
   }
   if (!current) {
-    current = await request(
-      '/chat/start',
-      post({ datasource: $('datasource').value, question }),
-    )
+    const start = {datasource: $('datasource').value, question}
+    if (draftProjectId) start.project_id = draftProjectId
+    current = await request('/chat/start', post(start))
+    if (draftProjectId) {
+      const project = projects.find(p => p.id === draftProjectId)
+      if (project) project.chats.unshift(String(current.id))
+      folded.delete(draftProjectId)
+      projectsOpen = true
+      draftProjectId = null
+    }
     history.unshift(current)
     resetThread()
   }
@@ -1317,13 +1786,7 @@ async function send() {
     controller = null
   }
 }
-$('new').onclick = $('new-compact').onclick = () => guarded(() => {
-  if (!feedback.close()) return
-  if (selection) endSelection()
-  welcome()
-  closeMobileSidebar()
-  $('question').focus()
-})
+$('new').onclick = $('new-compact').onclick = () => startConversation()
 $('reload').onclick = () => guarded(refresh)
 $('logout').onclick = () => { if (feedback.close()) logout() }
 $('composer').onsubmit = (e) => {

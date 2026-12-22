@@ -7,6 +7,10 @@ from apps.agent.tools.executor import ToolContext, ToolExecutor
 
 @dataclass
 class WorkflowState:
+    metric_ops: set[str] = field(default_factory=set)
+    metric_revised: bool = False
+    selection: dict = field(default_factory=dict)
+    schema_index: int | None = None
     reports: list = field(default_factory=list)
     comments: dict = field(default_factory=dict)
     proposal: dict = field(default_factory=dict)

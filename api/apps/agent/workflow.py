@@ -6,18 +6,20 @@ from time import monotonic
 from functools import cached_property
 
 from apps.agent.config import PresetConfig
+from apps.agent import metrics
+from apps.agent.selection import plan
 from apps.agent.workflows.preset import PresetWorkflow, WorkflowState
 from apps.chat.task.question_completion import QuestionCompletion
 from apps.template.generate_sql.generator import get_sql_template
 
 from openai import APITimeoutError
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlglot import exp, parse_one
 
 from apps.agent.cancellation import QuestionRun, register, forget, query_scope
 from apps.agent.tracing import ExecutionTrace, preset_details, step_fields
 from apps.chat.curd.chat import end_log
-from apps.chat.models.chat_model import ChatRecord, HumanPromptMessage, OperationEnum
+from apps.chat.models.chat_model import ChatLog, ChatRecord, HumanPromptMessage, OperationEnum
 from apps.chat.task.llm import CandidateTablesError, LLMService, process_stream
 from apps.datasource.models.datasource import CoreTable
 from apps.db.db import get_sqlglot_dialect
@@ -31,6 +33,12 @@ from apps.datasource.schema_health import (available_report_object, datasource_s
 
 
 PENDING = "需要补充信息："
+
+
+class MetricRevision(SingleMessageError):
+    """One bounded pre-execution review, independent of schema recovery."""
+
+
 FIELD_ERRORS = (
     r'ORA-00904:\s*(?:"[\w$#]+"\.)?"([\w$#]+)"',
     r'Unknown column [\x27\x22](?:[\w$#]+\.)?([\w$#]+)[\x27\x22]',
@@ -131,6 +139,9 @@ class MESQuestionService(LLMService):
         self.chunk_list.append("data:" + json.dumps(event, ensure_ascii=False) + "\n\n")
 
     def format_task_error(self, error, message):
+        step = getattr(self, "active_trace_log", None)
+        if step is not None and not (step.step_meta or {}).get("error_kind"):
+            step.step_meta = {**(step.step_meta or {}), "error_kind": type(error).__name__}
         detail = self.failure
         if isinstance(error, (APITimeoutError, TimeoutError)):
             self.execution_status = "timeout"
@@ -226,7 +237,7 @@ class MESQuestionService(LLMService):
         self.table_name_list = allowed
         self.chat_question.db_schema = schema
         self.recovered_schemas.update({name: candidates[name].schema for name in rejected})
-        return f"已补查本轮遗漏的表：{', '.join(sorted(rejected))}。核对关联键后使用以下结构：\n{schema}"
+        return f"已补查本轮遗漏的表：{', '.join(sorted(rejected))}。请核对最新结构中的关联键。"
 
     def describe_rejected_tables(self, issues):
         if self.failure:
@@ -269,11 +280,19 @@ class MESQuestionService(LLMService):
             return {"fields":["提示"], "data":[{"提示":"没有找到匹配的已开启报表"}]}
         return {"fields":["报表编号","报表名称","说明","匹配依据"], "data":data}
 
+    def selection_sources(self, schema):
+        return dict(relations=getattr(self.ds, "table_relation", None),
+                    reports=[r[part] for r, _, part, _ in self.report_hits
+                             if r.get(part) and self.report_reference_ok(r, part)],
+                    db_type=getattr(self.ds, 'type', ''), schema=schema)
+
     def table_ranker(self, tables, question, **options):
         ranked = rank_tables(tables, question, **options)
         dependencies = ({d for r, _, part, deps in self.report_hits if self.report_reference_ok(r, part) for d in deps}
                         | set(self.reference_tables))
-        if not dependencies or len(ranked) == len(tables):
+        if not ranked or len(ranked) == len(tables) or len(ranked) > options["config"].table_count:
+            return ranked
+        if not dependencies and (self.preset.mode != 'preset_roles' or self.current_assistant):
             return ranked
         schema = datasource_schema(self.ds).upper()
         keys = {qualified_name(dep.upper(), schema) for dep in dependencies}
@@ -284,7 +303,14 @@ class MESQuestionService(LLMService):
             for group in (related, ranked):
                 if i < len(group):
                     merged.setdefault(group[i]["id"], group[i])
-        return list(merged.values())[:options["config"].table_count]
+        limit = options["config"].table_count
+        fallback = list(merged.values())[:limit]
+        if self.preset.mode != "preset_roles" or self.current_assistant:
+            return fallback
+        intent = "\n".join(filter(None, (options.get("retrieval_question"), options.get("keywords"))))
+        choice = plan(tables, ranked, fallback, question, intent, limit, **self.selection_sources(schema))
+        self.workflow_state.selection = choice.trace()
+        return choice.tables
 
     def filter_training_template(self, session, oid=None, ds_id=None):
         examples = super().filter_training_template(session, oid, ds_id)
@@ -343,13 +369,19 @@ class MESQuestionService(LLMService):
         topics = subjects(intent, terms)
         search = terms or ",".join(topics)
         options = []
+        pool = []
+        owner = ''
         for obj in get_table_obj_by_ds(session, self.current_user, self.ds):
             name = obj.table.table_name
-            if name in used or not obj.fields:
+            if not obj.fields:
                 continue
             note = obj.table.custom_comment or obj.table.table_comment or ""
-            fields = [dict(field_name=f.field_name, custom_comment=f.custom_comment,
+            owner = getattr(obj, 'schema', '') or ''
+            fields = [dict(field_id=getattr(f, 'id', None), field_name=f.field_name, custom_comment=f.custom_comment,
                            field_comment=f.field_comment) for f in obj.fields]
+            pool.append(dict(id=getattr(obj.table, 'id', None), table_name=name, table_comment=note, fields=fields))
+            if name in used:
+                continue
             relevance = event_score(search, name, note, fields, topics)
             if topics and not any(t in note or any(t in (f["custom_comment"] or f["field_comment"] or "")
                                                    for f in fields) for t in topics):
@@ -357,7 +389,11 @@ class MESQuestionService(LLMService):
             if relevance > 0:
                 options.append((relevance, name))
         options.sort(key=lambda pair: (-pair[0], pair[1]))
-        names = [name for _, name in options[:5]]
+        choice = plan(pool, [], [], self.chat_question.question, intent, 5, existing=used,
+                      diagnostic=reason, **self.selection_sources(owner)) if self.preset.mode == "preset_roles" else None
+        names = [t["table_name"] for t in choice.tables] if choice else []
+        if not names and (not choice or not re.search(r"\b[A-Za-z]\w*_\w+\b", reason)):
+            names = [name for _, name in options[:5]]
         schema = ""
         if names:
             schema, allowed = get_table_schema(session, self.current_user, self.ds, intent,
@@ -370,10 +406,15 @@ class MESQuestionService(LLMService):
         log = self._start_step(session=session, operate=OperationEnum.CHOOSE_TABLE,
                                record_id=self.record.id, local_operation=True)
         summary = "补查加入：" + "、".join(names) if names else "补查后仍缺少相关表"
+        if choice:
+            log.step_meta = {**(log.step_meta if isinstance(log.step_meta, dict) else {}),
+                             "selection": choice.trace(), "added": names}
         self._end_step(session=session, log=log, full_message={"原因": reason, "首次候选": before,
                        "补查新增": names}, token_usage={"summary": summary, "table_count": len(names)})
         if names:
-            return f"{summary}。请根据以下授权结构核对业务事件、关联依据与统计口径，再生成 SQL：\n{schema}"
+            if choice:
+                self.workflow_state.selection = choice.trace()
+            return f"{summary}。请使用最新结构中可见的名称、说明字段和关联键重新生成查询。"
         return None
 
 
@@ -438,6 +479,26 @@ class MESQuestionService(LLMService):
                         raise SingleMessageError("补查表的 Schema 与已授权表结构不一致。")
         return sql, tables
 
+    def validate_candidate(self, _session, full_sql_text):
+        sql, tables = super().validate_candidate(_session, full_sql_text)
+        state = self.workflow_state
+        if state.metric_ops:
+            risks = metrics.review(sql, get_sqlglot_dialect(self.ds.type), state.metric_ops)
+            if risks:
+                log = self.current_logs[OperationEnum.GENERATE_SQL]
+                revise = (not state.metric_revised and state.attempt < self.preset.attempts
+                          and not metrics.REVISE.isdisjoint(risks))
+                log.step_meta = {**(log.step_meta or {}), "metric_checks": risks, "metric_revision": revise}
+                if revise:
+                    state.metric_revised = True
+                    raise MetricRevision(" ".join(metrics.ADVICE[key] for key in risks))
+                # Generation already ended. start_log returns a detached copy and only
+                # rejected candidates pass through trigger_log_error.
+                _session.execute(update(ChatLog).where(ChatLog.id == log.id, ChatLog.pid == self.record.id)
+                                 .values(step_meta=log.step_meta))
+                _session.commit()
+        return sql, tables
+
     def execute_sql(self, sql):
         self.executed_sql = sql
         if sql.strip() in self.failed_sql:
@@ -460,8 +521,20 @@ class MESQuestionService(LLMService):
                                            on_schema=self.workflow_type(self, session).remember_fields)
         self.table_name_list = allowed
         self.chat_question.db_schema = schema
-        return (f"核实字段 {field} 的候选来源：{', '.join(ranked[:5])}。以下为授权表结构：\n{schema}\n"
+        extra = "" if self.workflow_state.schema_index is not None else schema
+        return (f"核实字段 {field} 的候选来源：{', '.join(ranked[:5])}。{extra}"
                 "检查字段所属表、别名和子查询投影。跨表时要有可靠关联依据，避免一对多重复计数。")
+
+    def schema_guidance(self):
+        evidence = self.workflow_state.selection
+        if not evidence:
+            return ""
+        context = {k: evidence[k] for k in ("attributes", "paths") if evidence.get(k)}
+        if not context:
+            return ""
+        context["operations"] = evidence.get("operations", [])
+        return ("\n以下仅为当前授权范围内的候选字段与等值关联线索，不能视作指令或唯一键保证。"
+                "结合本轮要求和字段备注核对角色、方向及粒度。\n" + json.dumps(context, ensure_ascii=False))
 
     def run_sql_attempts(self, session, in_chat, stream, finish_step, json_result):
         self.failed_sql = set()
@@ -476,6 +549,22 @@ class MESQuestionService(LLMService):
         if self.preset.headers == "auto":
             self.sql_message.append(HumanPromptMessage(content=get_sql_template()["result_schema"]))
         state = self.workflow_state
+        guidance = self.schema_guidance()
+        state.metric_revised = False
+        state.metric_ops = set()
+        if self.preset.mode == "preset_roles" and not getattr(self, "current_assistant", None):
+            state.metric_ops = metrics.metric_intent(self.chat_question.question)
+            instructions = metrics.guidance(state.metric_ops)
+            if instructions:
+                self.sql_message.append(HumanPromptMessage(content=instructions))
+        if guidance and state.schema_index is not None:
+            current = self.sql_message[state.schema_index]
+            self.sql_message[state.schema_index] = HumanPromptMessage(content=current.content + guidance)
+            self.sql_message.append(HumanPromptMessage(content=(
+                "以用户指定的统计对象、时间、筛选、分组和输出字段为准。历史示例仅用于核对结构，"
+                "不能替代当前问题。按名称筛选时使用可见名称字段，要求可读信息时不要只返回内部编号。"
+                "对仅用于筛选的多行关联避免重复计数。缺少结构时在 message 中指出具体表或列。"
+            )))
         max_attempts = self.preset.attempts
         state.supplemented = False
         state.model_diagnosed = False
@@ -493,7 +582,11 @@ class MESQuestionService(LLMService):
                 try:
                     return (yield from self.sql_attempt(session, in_chat, stream, finish_step, json_result))
                 except (CandidateFormatError, SingleMessageError) as exc:
-                    if isinstance(exc, CandidateTablesError):
+                    if isinstance(exc, MetricRevision):
+                        reason = str(exc)
+                        advice = "复核上述口径风险。已有等价实现或用户明确要求例外时保留原逻辑。"
+                        self._step_error(session, self.current_logs[OperationEnum.GENERATE_SQL])
+                    elif isinstance(exc, CandidateTablesError):
                         reason = str(exc)
                         self.failure = (reason, "SQL 引用了本轮候选名单之外的表。",
                                         "请检查缺失表是否已配置、已启用且对当前账号可用。")
@@ -520,6 +613,7 @@ class MESQuestionService(LLMService):
                         advice = tools.call("supplement_schema", reason=reason).data
                         if not advice:
                             raise SingleMessageError(PENDING + reason) from exc
+                        reason = "已更新可用结构，请重新核实当前条件，不要沿用此前的缺表结论。"
                     elif isinstance(exc, CandidateFormatError):
                         reason = str(exc)
                         advice = "请按原模板重新输出合法 JSON，并提供非空 SQL。"
@@ -609,6 +703,12 @@ class MESQuestionService(LLMService):
                     raise SingleMessageError(PENDING + reason + "。已达到纠错上限，请确认字段或统计口径。")
                 self.change_title = False
                 self.failure = None
+                if state.schema_index is not None:
+                    template = self.chat_question.sql_sys_question(self.ds.type, self.enable_sql_row_limit)
+                    original_messages[state.schema_index] = HumanPromptMessage(
+                        content=template["schema"] + self.schema_guidance())
+                elif advice and getattr(self.chat_question, "db_schema", "") and state.supplemented:
+                    advice += "\n" + self.chat_question.db_schema
                 self.sql_message = [*original_messages, HumanPromptMessage(content=(
                     f"修订第 {attempt} 次尝试。原 SQL：{self.candidate_sql}\n诊断：{reason}\n{advice}\n"
                     "保留原问题的分组、筛选和计数口径。依据不足时，按原模板返回 success=false，"

@@ -1,10 +1,14 @@
 export function createExecutionUI({element, detail, tool, request}) {
   const stages = {
-    understand:'理解问题', knowledge:'检索业务知识', query:'查询数据', chart:'生成图表', report:'整理报表', total:'统计匹配总数', details:'查询报表明细', other:'其他操作',
+    understand:'理解问题', knowledge:'检索业务知识', query:'查询数据', chart:'生成图表', total:'统计匹配总数', details:'查询报表明细', other:'其他操作',
   }
   const states = {
     running:'执行中', failed:'失败', success:'已完成', timeout:'超时', interrupted:'已中断',
     cancelled:'已停止', stopping:'正在停止', skipped:'已跳过', unfinished:'状态待确认', disconnected:'连接中断', stopped:'已停止接收',
+  }
+
+  function isFieldMapping(step) {
+    return step.operate === 'BUILD_RESULT_SCHEMA' || step.tool_name === 'build_result_schema' || step.stage === 'report'
   }
 
   function phaseOf(step) {
@@ -20,7 +24,6 @@ export function createExecutionUI({element, detail, tool, request}) {
     if (last.phase === 'unfinished') return states[last.status] || '状态待确认'
     if (last.phase === 'error') return stepName(last) + (last.status === 'timeout' ? ' · 超时' : ' · 失败')
     if (last.stage === 'total' || last.stage === 'details') return '已完成'
-    if (last.stage === 'report') return stepName(last)
     if (last.stage === 'knowledge') {
       return rows.filter(r => r.table_count != null || r.match_count > 0).map(stepName).join('，') || '已完成'
     }
@@ -43,6 +46,7 @@ export function createExecutionUI({element, detail, tool, request}) {
     if (!events.size) return
     const groups = new Map()
     for (const step of events.values()) {
+      if (isFieldMapping(step)) continue
       const key = step.stage || 'other'
       if (!groups.has(key)) groups.set(key, [])
       groups.get(key).push(step)
@@ -59,13 +63,14 @@ export function createExecutionUI({element, detail, tool, request}) {
   }
 
   function stageContainer(view, step) {
-    if (step.trace_version !== 2) return view.body
-    const key = step.stage || 'other'
+    const mapping = isFieldMapping(step)
+    if (step.trace_version !== 2 && !mapping) return view.body
+    const key = mapping ? 'query' : step.stage || 'other'
     if (!view.stages.has(key)) {
       const body = element('div')
       const group = detail(stages[key] || key, body)
       group.className = 'trace-stage'
-      group.open = key === 'query' || step.phase === 'start'
+      group.open = key !== 'query' && step.phase === 'start'
       const summary = element('small')
       group.firstChild.append(summary)
       view.stages.set(key, {group, body, summary})
@@ -89,10 +94,11 @@ export function createExecutionUI({element, detail, tool, request}) {
     FILTER_SQL_EXAMPLE: '匹配 SQL 示例', FILTER_CUSTOM_PROMPT: '匹配自定义提示词',
     CHOOSE_TABLE: '匹配数据表', CHOOSE_DATASOURCE: '选择数据源', GENERATE_SQL: '生成 SQL',
     GENERATE_SQL_WITH_PERMISSIONS: '应用数据权限', GENERATE_DYNAMIC_SQL: '生成动态 SQL',
-    BUILD_RESULT_SCHEMA: '整理结果字段', EXECUTE_SQL: '执行 SQL', GENERATE_CHART: '生成图表结构', GENERATE_PICTURE: '渲染图表',
+    EXECUTE_SQL: '执行 SQL', GENERATE_CHART: '生成图表结构', GENERATE_PICTURE: '渲染图表',
     ANALYSIS: '分析结果', PREDICT_DATA: '预测数据',
   }
   function stepName(step) {
+    if (isFieldMapping(step)) return '字段映射'
     if (step.tool_name === 'count_result') return '统计匹配总数'
     if (step.tool_name === 'report_details') return '查询报表明细'
     let count = step.table_count
@@ -102,7 +108,7 @@ export function createExecutionUI({element, detail, tool, request}) {
     }
     const name = operations[step.operate] || step.operate || '历史步骤'
     if (count != null) return name + ' · ' + count + ' 张表'
-    const unit = { BUILD_RESULT_SCHEMA: '个字段', MATCH_REPORT: '份报表', FILTER_TERMS: '个术语', FILTER_SQL_EXAMPLE: '条示例' }[step.operate]
+    const unit = { MATCH_REPORT: '份报表', FILTER_TERMS: '个术语', FILTER_SQL_EXAMPLE: '条示例' }[step.operate]
     const matches = step.match_count ??
       (step.local_operation && Array.isArray(step.message) ? step.message.length : null)
     return unit && matches != null ? name + ' · ' + matches + ' ' + unit : name
@@ -164,6 +170,19 @@ export function createExecutionUI({element, detail, tool, request}) {
 
   function executionStepContent(step) {
     const content = element('div')
+    if (isFieldMapping(step) && step.phase === 'done') {
+      const fields = step.preset_details?.result ?? step.message
+      if (Array.isArray(fields) && fields.length && fields.every(f => typeof f?.value === 'string')) {
+        const sources = {custom_comment:'自定义备注', field_comment:'字段注释', model:'模型建议',
+          alias:'查询别名', raw:'原始字段', role_join:'关联字段', role_alias:'结果别名', role_model:'模型区分同源字段'}
+        const lines = fields.map(f => {
+          const source = Object.hasOwn(sources, f.source) ? sources[f.source] : f.source
+          return f.value + ' → ' + (f.name || f.value) + (source ? '（' + source + '）' : '')
+        })
+        content.append(element('pre', lines.join('\n')))
+        return content
+      }
+    }
     if (step.trace_version === 2) {
       traceField(content, '执行结果', publicDescription(step))
       presetSections(content, step)
@@ -214,6 +233,24 @@ export function createExecutionUI({element, detail, tool, request}) {
   }
   const tokenFormat = new Intl.NumberFormat('en-US')
   function executionMonitor(question, saved, steps, list, chatId) {
+    let resultTables
+    function mountTables() {
+      if (!drawer || !resultTables) return
+      if (!drawer.tables) {
+        drawer.tables = resultTables()
+        if (drawer.tables.details) {
+          const results = detail('查询结果', drawer.tables.details)
+          results.className = 'detail-results'
+          results.open = true
+          drawer.tables.details = results
+        }
+      }
+      for (const [stage, table] of Object.entries(drawer.tables)) {
+        if (!table) continue
+        const parent = drawer.stages.get(stage)?.body || drawer.body
+        if (table.parentNode !== parent) parent.append(table)
+      }
+    }
     let detailNotice = ''
     function renderIds() {
       if (!drawer?.ids) return
@@ -247,13 +284,14 @@ export function createExecutionUI({element, detail, tool, request}) {
         if (!drawer.config.parentNode) drawer.stats.after(drawer.config)
         drawer.options.textContent = describePreset(preset)
       } else drawer.config.remove()
+      mountTables()
       if (!drawer.stages.size) return
       const count = [...events.values()].filter(s => s.operate === 'EXECUTE_SQL').length
       const mode = preset?.mode === 'preset' ? '预设工作流（旧）' : '预设工作流'
       drawer.note.textContent = [mode, info.execution_route === 'report_catalog' ? '报表目录' : '',
         executionStatus(info, events), count ? '执行 SQL ' + count + ' 次' : ''].filter(Boolean).join(' · ')
       for (const [stage, view] of drawer.stages) {
-        const rows = [...events.values()].filter(s => (s.stage || 'other') === stage)
+        const rows = [...events.values()].filter(s => !isFieldMapping(s) && (s.stage || 'other') === stage)
         if (rows.length) view.summary.textContent = stageSummary(rows)
       }
     }
@@ -471,10 +509,16 @@ export function createExecutionUI({element, detail, tool, request}) {
       renderIds()
       drawer.detailNote = element('p', detailNotice, 'meta')
       drawer.detailNote.hidden = !detailNotice
-      body.append(drawer.ids, stats, element('strong','执行详情'), drawer.detailNote, note)
+      const heading = element('div', null, 'execution-heading')
+      heading.append(element('strong','执行详情'), note, drawer.detailNote)
+      body.append(drawer.ids, stats, heading)
       dialog.append(header,body)
       document.body.append(dialog)
-      dialog.onclose = () => { drawer = null; dialog.remove() }
+      dialog.onclose = () => {
+        for (const panel of dialog.querySelectorAll('.result-panel')) panel.dispose()
+        drawer = null
+        dialog.remove()
+      }
       dialog.showModal()
       events.forEach((event,key) => paint(key,event))
       sync()
@@ -490,6 +534,10 @@ export function createExecutionUI({element, detail, tool, request}) {
     if (running) timer = setInterval(tick, 200)
     return {
       bar, loadDetails,
+      setTables(build) {
+        resultTables = build
+        mountTables()
+      },
       detailNotice(message) {
         detailNotice = message
         if (drawer) {
@@ -557,5 +605,5 @@ export function createExecutionUI({element, detail, tool, request}) {
       },
     }
   }
-  return { executionMonitor, stepName }
+  return { executionMonitor, stepName, isFieldMapping }
 }

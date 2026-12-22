@@ -315,6 +315,8 @@ class LLMService:
         self.sql_message.append(HumanPromptMessage(content=_system_templates['rules']))
         self.sql_message.append(
             AIPromptMessage(content='我已掌握所有规则，包括表结构、SQL规范、安全限制和输出格式，我会严格遵守这些规则。'))
+        if flow:
+            self.workflow_state.schema_index = len(self.sql_message)
         self.sql_message.append(HumanPromptMessage(content=_system_templates['schema']))
         self.sql_message.append(
             AIPromptMessage(content='我已确认您提供的数据库信息与表结构schema，我生成的SQL不会超出您提供的范围。'))
@@ -733,6 +735,10 @@ class LLMService:
                 ds=self.ds,
                 table_list=tables)
 
+        if flow and self.workflow_state.selection:
+            log = self.current_logs[OperationEnum.CHOOSE_TABLE]
+            log.step_meta = {**(log.step_meta or {}), "selection": self.workflow_state.selection,
+                             "visible_tables": list(tables)}
         self.current_logs[OperationEnum.CHOOSE_TABLE] = self._end_step(session=_session,
                                                                 log=self.current_logs[OperationEnum.CHOOSE_TABLE],
                                                                 full_message=self.chat_question.db_schema,
