@@ -10,7 +10,10 @@ export interface TableSelection {
 }
 
 export const reportExamplesApi = {
-  tableOptions: () => request.get<string[]>(`${endpoint}/tables`),
+  tableOptions: (params: URLSearchParams) => {
+    params.set('with_counts', 'true')
+    return request.get<{ name: string; count: number }[]>(`${endpoint}/tables`, { params })
+  },
   getList: (page: number, size: number, params: URLSearchParams) =>
     request.get(`${endpoint}/page/${page}/${size}`, { params }),
   updateEmbedded: (report: object) => request.put(endpoint, report),

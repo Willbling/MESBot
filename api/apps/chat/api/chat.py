@@ -69,7 +69,7 @@ def list_projects(session: SessionDep, current_user: CurrentUser):
 @router.post("/projects")
 def edit_projects(session: SessionDep, current_user: CurrentUser,
                   change: projects.NewProject | projects.RenameProject | projects.RemoveProject | projects.MoveChats
-                  | projects.MoveProject):
+                  | projects.MoveProject | projects.DeleteProjectChats):
     try:
         projects.change_folder(session, current_user, change)
         session.commit()

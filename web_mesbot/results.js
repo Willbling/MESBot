@@ -177,7 +177,7 @@ export function answerView(options, expanded) {
   return host
 }
 
-export function resultView({element, data, chart, sql, excel, status, detail=false, compact}) {
+export function resultView({element, data, chart, sql, excel, status, detail=false, compact, chartMode="auto"}) {
   const rows = data.data || []
   const axis = chart?.axis || {}
   const multi = axis['multi-quota']?.value
@@ -221,7 +221,9 @@ export function resultView({element, data, chart, sql, excel, status, detail=fal
   const types = chart?.type === 'pie' ? {pie:'饼图'} : {column:'柱状图',bar:'条形图',line:'折线图'}
   const canPlot = rows.length && axes.some(a => a.type === 'y') &&
     axes.some(a => a.type === (chart?.type === 'pie' ? 'series' : 'x'))
-  let type = 'table'
+  const generated = chartMode !== 'query' && canPlot && !!chart?.type && chart.type !== 'table'
+  if (chartMode === 'chart' && !generated) return null
+  let type = chartMode === 'chart' && Object.hasOwn(types,chart.type) ? chart.type : 'table'
 
   function tableView() {
     const wrap = element('div', null, 'table-wrap')
@@ -405,7 +407,8 @@ export function resultView({element, data, chart, sql, excel, status, detail=fal
       switcher.title = '本次查询没有可展示的关联明细'
     }
     toolbar.append(switcher)
-  } else toolbar.append(tableButton)
+  }
+  if (!compact || generated) toolbar.append(tableButton)
   const headers = [...fields.values()]
   if (headers.length && headers.every(c => c.raw)) {
     let english = headers.every(c => c.name === c.raw) && headers.some(c => c.zh && c.zh !== c.raw)
@@ -432,7 +435,7 @@ export function resultView({element, data, chart, sql, excel, status, detail=fal
     toolbar.append(switcher)
   }
   let chartButton
-  if (!compact && canPlot && chart?.type !== 'table') chartButton = menu('图表类型','chart',(popup,hide) => {
+  if (generated) chartButton = menu('图表类型','chart',(popup,hide) => {
     for (const [kind,label] of Object.entries(types)) {
       const button = element('button',label)
       button.onclick = () => { hide(); type = kind; render() }
@@ -558,6 +561,12 @@ export function resultView({element, data, chart, sql, excel, status, detail=fal
     }
   }
   group.dispose = () => { revision++; plot?.destroy() }
-  render()
+  if (chartMode === 'chart') {
+    // A closed stage has no plot dimensions. Draw on the first expansion.
+    group.drawChart = () => {
+      group.drawChart = null
+      render()
+    }
+  } else render()
   return group
 }

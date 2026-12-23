@@ -122,6 +122,12 @@ class ReportTests(unittest.TestCase):
                     tables = filtered["data"][0]["health"]["tables"]
                     self.assertCountEqual(tables, ["SAJET.G_REPAIR", "SAJET.G_PART", "SAJET.G_SN"])
                     self.assertEqual(client.get("/mes/reports/tables").json(), sorted(tables))
+                    scope = dict(with_counts=True, keyword="维修", enabled=True, health="pending", ds_list=[42, 44])
+                    options = client.get("/mes/reports/tables", params=scope).json()
+                    self.assertEqual(options, [{"name": name, "count": 1} for name in sorted(tables)])
+                    for other in (dict(ds_list=[42]), dict(ds_list=[43]), dict(enabled=False),
+                                  dict(health="abnormal"), dict(keyword="不存在的报表")):
+                        self.assertEqual(client.get("/mes/reports/tables", params={**scope, **other}).json(), [])
                     filters = {"table_name": ["SAJET.G_REPAIR", "SAJET.G_SN"], "health": "pending"}
                     path = "/mes/reports/page/1/1"
                     self.assertEqual(client.get(path, params=filters).json()["total_count"], 1)

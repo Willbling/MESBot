@@ -247,8 +247,22 @@ export function createExecutionUI({element, detail, tool, request}) {
       }
       for (const [stage, table] of Object.entries(drawer.tables)) {
         if (!table) continue
-        const parent = drawer.stages.get(stage)?.body || drawer.body
-        if (table.parentNode !== parent) parent.append(table)
+        // Older records can have a saved chart without a staged trace.
+        const parent = stage === 'chart'
+          ? stageContainer(drawer, {trace_version:2, stage})
+          : drawer.stages.get(stage)?.body || drawer.body
+        if (table.parentNode === parent) continue
+        parent.append(table)
+        if (table.drawChart) {
+          const {group} = drawer.stages.get(stage)
+          const draw = () => {
+            if (!group.open || !table.isConnected) return
+            group.removeEventListener('toggle', draw)
+            table.drawChart?.()
+          }
+          group.addEventListener('toggle', draw)
+          draw()
+        }
       }
     }
     let detailNotice = ''

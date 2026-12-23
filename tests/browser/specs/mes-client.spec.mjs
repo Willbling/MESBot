@@ -261,7 +261,7 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
   await page.getByRole('button',{name:'执行详情'}).click()
   const dialog = page.getByRole('dialog',{name:'执行详情'})
   await expect(dialog.getByText('匹配术语 · 0 个术语')).toBeVisible()
-  const logSteps = dialog.locator('section > details')
+  const logSteps = dialog.locator('section > details:not(.trace-stage)')
   await expect(logSteps.locator('.step-name')).toHaveText([
     '问题补全','提取关键词','匹配报表 · 0 份报表',
     '匹配术语 · 0 个术语','匹配 SQL 示例 · 0 条示例','匹配数据表',
@@ -308,7 +308,7 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
   await expect(page.locator('.result-panel th button')).toHaveText(['产线','数量'])
   await page.getByRole('button',{name:'执行详情'}).click()
   await dialog.getByRole('button',{name:'查看 SQL'}).click()
-  await expect(page.getByText('SELECT 7 AS qty',{exact:true})).toBeVisible()
+  await expect(page.locator('.result-sql:popover-open').getByText('SELECT 7 AS qty',{exact:true})).toBeVisible()
   await page.locator('.result-sql:popover-open').getByRole('button',{name:'关闭'}).click()
   const button = name => page.getByRole('button',{name,exact:true})
   await button('千分位设置').click()
@@ -325,19 +325,23 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
   await button('退出全屏').click()
   await expect(button('表格')).toHaveAttribute('aria-pressed','true')
   await expect(dialog.locator('.result-tools button').first()).toHaveAccessibleName('表格')
-  await button('图表类型').click()
+  const chartStage = dialog.locator('.trace-stage').filter({hasText:'生成图表'})
+  await expect(dialog.locator('.result-panel').first().getByTitle('图表类型')).toHaveCount(0)
+  await chartStage.locator(':scope > summary').click()
+  await expect(chartStage.locator('canvas').first()).toBeVisible()
+  await chartStage.getByTitle('图表类型').click()
   await button('柱状图').click()
   await expect(page.locator('.result-plot canvas').first()).toBeVisible()
   await expect.poll(() => page.locator('.result-plot canvas').first().evaluate(c => c.toDataURL().length)).toBeGreaterThan(8000)
   await expect(page.locator('.result-plot')).toHaveCSS('filter','none')
-  await expect(button('图表类型')).toHaveCSS('color','rgb(28, 186, 144)')
+  await expect(chartStage.getByTitle('图表类型')).toHaveCSS('color','rgb(28, 186, 144)')
   await button('显示标签').click()
   await expect(button('隐藏标签')).toBeVisible()
-  await dialog.getByRole('button',{name:'导出',exact:true}).click()
+  await chartStage.getByRole('button',{name:'导出',exact:true}).click()
   const savedImage = page.waitForEvent('download')
   await button('导出图片').click()
   expect((await savedImage).suggestedFilename()).toBe('测试统计.png')
-  await button('表格').click()
+  await chartStage.getByRole('button',{name:'表格',exact:true}).click()
   await dialog.getByRole('button',{name:'关闭'}).click()
   await expect(dialog).toBeHidden()
   await page.getByLabel('本轮模型').selectOption('')
@@ -520,7 +524,16 @@ test('多选会话置顶、取消置顶、删除确认及失败重试', async ({
   })
   await page.goto('/')
   const select = async () => {
+    const rows = page.locator('#history .history-row')
+    await expect(page.locator('#select-start')).toBeVisible()
+    const tops = () => rows.evaluateAll(items => items.map(item => item.getBoundingClientRect().top))
+    await expect(page.locator('#select-start')).toBeEnabled()
+    await expect(rows.first()).toBeVisible()
+    const before = await tops()
     await page.locator('#select-start').click()
+    await expect(page.locator('#select-header')).toBeVisible()
+    await expect(page.locator('#new')).toBeHidden()
+    expect(await tops()).toEqual(before)
     await expect(page.locator('#select-delete')).toBeDisabled()
     for (const name of ['甲','乙']) await page.getByRole('checkbox',{name,exact:true}).click()
     await expect(page.locator('#select-count')).toContainText('2')
@@ -533,8 +546,8 @@ test('多选会话置顶、取消置顶、删除确认及失败重试', async ({
   await expect(page.locator('#select-pin')).toHaveText('取消置顶')
   await page.locator('#select-pin').click()
   await page.getByRole('button',{name:'甲',exact:true}).click()
-  await select()
   await expect(page.locator('#title')).toHaveText('甲')
+  await select()
   await page.locator('#select-delete').click()
   await expect(page.locator('#chat-delete-name')).toContainText('2')
   await page.keyboard.press('Escape')
@@ -652,7 +665,13 @@ test('历史按最近活动分组，置顶在刷新后保留，搜索只查会�
   })
   await page.goto('/')
   const nav = page.getByRole('navigation',{name:'会话历史'})
-  await expect(nav.getByRole('heading')).toHaveText(['项目','今天','昨天','7 天内','30 天内','2026-11','2026-10','日期未知'])
+  await expect(nav.getByRole('heading')).toHaveText(['项目','最近','今天','昨天','7 天内','30 天内','2026-11','2026-10','日期未知'])
+  const recent = nav.getByRole('button',{name:'最近',exact:true})
+  await recent.click()
+  await expect(nav.locator('.recent-list')).toBeHidden()
+  await expect(nav.locator('.project-toggle')).toBeVisible()
+  await recent.click()
+  await expect(nav.locator('.recent-list')).toBeVisible()
   await expect(nav.locator('.history-title')).toHaveText([
     '产线良率','工单进度','周维修统计','近期报表','上月维修记录','十一月工时','十一月产量','十月工时','历史产量',
   ])
@@ -803,7 +822,7 @@ test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', 
     const path = url.pathname.split('/api/v1')[1]
     let data=[]
     if(path === '/user/info') data={id:1,account:'admin',oid:1,language:'zh-CN',weight:2}
-    if(path === '/datasource/list') data=[{id:'42',name:'测试数据源',type:'oracle'}]
+    if(path === '/datasource/list') data=[{id:'42',name:'测试数据源',type:'oracle'},{id:'43',name:'第二数据源',type:'oracle'}]
     if(path === '/mes/reports/uploadExcel'){
       expect(route.request().headers()['content-type']).toContain('multipart/form-data; boundary=')
       expect(route.request().postData()).toContain('name="file"')
@@ -834,16 +853,28 @@ test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', 
         saves++
       }
     }
-    if(path === '/mes/reports/tables') data = ['SAJET.T_DETAIL','SAJET.T_MAIN','SAJET.T_OTHER','SAJET.T_MAIN_2']
+    if (path === '/mes/reports/tables') {
+      expect(url.searchParams.get('with_counts')).toBe('true')
+      expect(url.searchParams.has('table_name')).toBe(false)
+      const sources = url.searchParams.getAll('ds_list')
+      if (sources.length) {
+        expect(url.searchParams.get('enabled')).toBe('false')
+        expect(url.searchParams.get('health')).toBe('abnormal')
+      }
+      data = [
+        {name:'SAJET.T_DETAIL',count:3}, {name:'SAJET.T_MAIN',count:12},
+        {name:'SAJET.T_MAIN_2',count:1}, {name:'SAJET.T_OTHER',count:3},
+      ].filter((_,i) => !sources.length || sources.includes(i < 2 ? '42' : '43'))
+    }
     if(path.startsWith('/mes/reports/page/')) {
       const health = url.searchParams.get('health')
       const enabled = url.searchParams.get('enabled')
-      const source = url.searchParams.get('ds_list')
+      const sources = url.searchParams.getAll('ds_list')
       const terms = url.searchParams.getAll('table_name')
       const accepted = !terms.length || sample.health.tables.some(name =>
         terms.includes(name) !== (url.searchParams.get('exclude_tables') === 'true'))
       const dataRows = accepted && uploaded && !url.searchParams.get('keyword') && (!health || health === sample.health.status)
-        && (!enabled || enabled === String(sample.enabled)) && (!source || source === sample.datasource)
+        && (!enabled || enabled === String(sample.enabled)) && (!sources.length || sources.includes(sample.datasource))
         ? [sample] : []
       data={current_page:1,total_count:dataRows.length,data:dataRows}
     }
@@ -890,7 +921,17 @@ test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', 
   await body.evaluate(el => { el.scrollLeft = el.scrollWidth })
   await expect.poll(() => body.evaluate(el => el.scrollLeft)).toBeGreaterThan(0)
   await tables.click()
-  await expect(panel.locator('.options label')).toHaveCount(4)
+  const counts = panel.locator('.table-count')
+  const sortCounts = panel.locator('.sort-count')
+  await expect(counts).toHaveText(['3','12','1','3'])
+  await sortCounts.click()
+  await expect(counts).toHaveText(['12','3','3','1'])
+  await sortCounts.click()
+  await expect(counts).toHaveText(['1','3','3','12'])
+  await expect(panel.locator('.table-name')).toHaveText(['SAJET.T_MAIN_2','SAJET.T_DETAIL','SAJET.T_OTHER','SAJET.T_MAIN'])
+  await sortCounts.click()
+  await expect(counts).toHaveText(['3','12','1','3'])
+  await expect(panel.locator('.options input:checked')).toHaveCount(4)
   await panel.getByPlaceholder('搜索表名').fill('other')
   await expect(panel.locator('.options label')).toHaveCount(1)
   await panel.getByText('确定',{exact:true}).click()
@@ -904,7 +945,7 @@ test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', 
   await panel.getByText('添加条件',{exact:true}).click()
   await panel.locator('.rule select').last().selectOption('excludes')
   await panel.locator('.rule input').last().fill('_2')
-  await expect(panel.locator('.options label')).toHaveText('SAJET.T_MAIN')
+  await expect(panel.locator('.table-name')).toHaveText('SAJET.T_MAIN')
   await panel.getByText('确定',{exact:true}).click()
   await expect(row).toBeVisible()
   await tables.click()
@@ -928,7 +969,30 @@ test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', 
   await enabledFilter.click()
   await frame.getByRole('menuitem',{name:'已关闭',exact:true}).click()
   await frame.getByRole('button',{name:'筛选数据源',exact:true}).click()
-  await frame.getByRole('menuitem',{name:'测试数据源',exact:true}).click()
+  const pickSources = async (name, ids) => {
+    const loaded = page.waitForRequest(req => req.url().includes('/mes/reports/page/') &&
+      new URL(req.url()).searchParams.getAll('ds_list').join() === ids.join())
+    await frame.getByText(name,{exact:true}).filter({visible:true}).last().click()
+    await loaded
+  }
+  await pickSources('第二数据源',['43'])
+  await expect(row).toHaveCount(0)
+  await pickSources('测试数据源',['43','42'])
+  await expect(row).toBeVisible()
+  await page.keyboard.press('Escape')
+  await tables.click()
+  await expect(counts).toHaveCount(4)
+  await panel.getByPlaceholder('搜索表名').fill('other')
+  await panel.getByText('确定',{exact:true}).click()
+  await expect(row).toHaveCount(0)
+  await frame.getByRole('button',{name:'筛选数据源',exact:true}).click()
+  await pickSources('全部数据源',[])
+  await pickSources('测试数据源',['42'])
+  await page.keyboard.press('Escape')
+  await expect(tables).not.toHaveClass(/active/)
+  await tables.click()
+  await expect(counts).toHaveText(['3','12'])
+  await panel.getByText('取消',{exact:true}).click()
   await bulk.click()
   await expect.poll(() => filteredInspections).toEqual([{health:'abnormal',enabled:'false',ds_list:'42'}])
   await expect(frame.getByText('已处理 1 条匹配报表',{exact:true})).toBeVisible()
@@ -1148,6 +1212,7 @@ test('历史结果保留原始字段取值、中文标题和导出路径', async
   await page.goto('/')
   await page.getByRole('button',{name:'历史统计',exact:true}).click()
   await expect(page.locator('.usage-bar')).toContainText('Tokens 321耗时 12 s')
+  await expect(page.locator('.answer-view').getByTitle('图表类型')).toHaveCount(0)
   await expect(page.locator('.result-panel th')).toHaveText(['编号','产量','c'])
   await expect(page.locator('.result-panel td')).toHaveText(['00123','0','<img src=x>'])
   await expect(page.locator('.result-panel img')).toHaveCount(0)
@@ -1183,13 +1248,21 @@ test('饼图保留原色，切换表格仅高亮工具图标', async ({page}) =>
   })
   await page.goto('/')
   await page.getByRole('button',{name:'占比测试',exact:true}).click()
+  const main = page.locator('.answer-view')
+  await main.getByTitle('图表类型').click()
+  await main.getByRole('button',{name:'饼图',exact:true}).click()
+  await expect(main.locator('canvas').first()).toBeVisible()
+  await main.getByTitle('表格',{exact:true}).click()
+  await expect(main.getByRole('table')).toBeVisible()
   await page.getByRole('button',{name:'执行详情'}).click()
   const plot = page.locator('.execution-dialog .result-plot')
+  const chartStage = page.locator('.execution-dialog .trace-stage').filter({hasText:'生成图表'})
   await expect(page.locator('.execution-dialog .result-tools button').first()).toHaveAccessibleName('表格')
   await expect(page.locator('.execution-dialog').getByRole('table',{name:'分组占比 · 4 行'})).toBeVisible()
   await expect(plot).toHaveCount(0)
-  await page.getByRole('button',{name:'图表类型',exact:true}).click()
-  await page.getByRole('button',{name:'饼图',exact:true}).click()
+  await chartStage.locator(':scope > summary').click()
+  await chartStage.getByRole('button',{name:'图表类型',exact:true}).click()
+  await chartStage.getByRole('button',{name:'饼图',exact:true}).click()
   await expect(plot).toHaveCSS('filter','none')
   await expect.poll(() => plot.locator('canvas').first().evaluate(canvas => {
     const {width,height} = canvas
@@ -1213,9 +1286,9 @@ test('饼图保留原色，切换表格仅高亮工具图标', async ({page}) =>
       previous = current
       return stable
     }).toBe(true)
-    await page.locator('.execution-dialog .result-panel').screenshot({path:'output/color-pie.png'})
+    await chartStage.locator('.result-panel').screenshot({path:'output/color-pie.png'})
   }
-  const table = page.getByRole('button',{name:'表格',exact:true})
+  const table = chartStage.getByRole('button',{name:'表格',exact:true})
   await table.click()
   await expect(table).toHaveCSS('color','rgb(28, 186, 144)')
   await expect(page.locator('.result-panel th').first()).toHaveCSS('background-color','rgb(234, 234, 236)')
@@ -1656,6 +1729,8 @@ test('项目文件夹折叠、展开、批量移动与删除保留原会话', as
   await project.locator('.project-name').hover()
   await expect(create).toHaveCSS('opacity','1')
   await expect(create.locator('use')).toHaveAttribute('href','#icon-chat-new')
+  await expect(project.locator('.project-list')).toBeHidden()
+  await project.locator('.project-name').click()
   await expect(project.locator('.history-row:visible')).toHaveCount(5)
   await expect(project.locator('.project-more')).toHaveText('展开显示')
   for (const open of [true,false,true]) {
@@ -1692,6 +1767,7 @@ test('项目文件夹折叠、展开、批量移动与删除保留原会话', as
   await page.locator('.project-toggle').click()
   await page.getByRole('button',{name:'项目操作：新项目'}).click()
   await page.getByRole('button',{name:'删除项目'}).click()
+  await expect(page.locator('.project-erase input')).not.toBeChecked()
   await page.locator('.project-dialog button[type=submit]').click()
   await expect(page.locator('.history-group').last()).toContainText('会话7')
   await expect(page.locator('.project')).toHaveCount(1)
@@ -1772,6 +1848,8 @@ test('项目拖放排序、跨项目移动、移回日期历史和项目内新�
   const row=id=>page.locator('[data-chat="'+id+'"] .history-title')
   await expect(page.locator('.project-toggle')).toHaveAttribute('aria-expanded','false')
   await page.locator('.project-toggle').click()
+  await expect(a.locator('.project-list')).toBeHidden()
+  await a.locator('.project-name').click()
   await expect(a.locator('.project-list')).toBeVisible()
   await expect(b.locator('.project-list')).toBeHidden()
   await expect(a.locator('.history-title')).toHaveText(['甲','乙'])
@@ -1789,7 +1867,7 @@ test('项目拖放排序、跨项目移动、移回日期历史和项目内新�
   await page.reload()
   await expect(page.locator('.project-toggle')).toHaveAttribute('aria-expanded','false')
   await page.locator('.project-toggle').click()
-  await expect(b.locator('.project-list')).toBeVisible()
+  await expect(b.locator('.project-list')).toBeHidden()
   await expect(a.locator('.project-list')).toBeHidden()
   await page.locator('.project-folders').evaluate(n=>Promise.all(n.getAnimations().map(a=>a.finished)))
   await a.locator('.project-name').hover()
@@ -1822,6 +1900,7 @@ test('大项目仅在展开时取首批，触底按项目顺序追加，末条�
   await expect(nav.locator('.project-folders')).toBeHidden()
   expect(batches).toEqual([])
   await nav.locator('.project-toggle').click()
+  await nav.locator('.project-name').click()
   await nav.locator('.project-more').click()
   await expect(nav.locator('.history-title:visible')).toHaveCount(80)
   await nav.locator('.project-extra').evaluate(n=>Promise.all(n.getAnimations().map(a=>a.finished)))
@@ -1832,4 +1911,75 @@ test('大项目仅在展开时取首批，触底按项目顺序追加，末条�
   await expect(nav.locator('.history-title').last()).toHaveText('记录1')
   await nav.locator('.history-title').last().click()
   await expect(page.locator('#title')).toHaveText('末条已打开')
+})
+
+test('有图的历史记录仅在生成图表步骤和主表提供图表切换', async ({page}) => {
+  const meta = {execution_status:'success',execution_meta:{trace_version:2,preset:{mode:'preset_roles'}}}
+  const steps = ['query','chart'].map((stage,i)=>({
+    id:String(i+1),stage,trace_version:2,operate:i?'GENERATE_CHART':'EXECUTE_SQL',finish_time:'now',status:'success',
+  }))
+  await page.addInitScript(()=>sessionStorage.setItem('mesbot.session','fixture-token'))
+  await page.route('**/api/v1/**',route=>{
+    const path = new URL(route.request().url()).pathname.slice(7)
+    const chart = {type:'line',title:'趋势',axis:{x:{value:'month'},y:{value:'qty'}}}
+    const data = {data:[{month:'01',qty:1},{month:'02',qty:2}]}
+    const results = {'/user/info':{account:'tester'},'/chat/list':[{id:'300',brief:'历史图表'}],
+      '/chat/300/with_data':{id:'300',records:[{id:'301',question:'测试',finish:true,...meta,data,chart}]},
+      '/chat/record/301/log':{...meta,steps}}
+    return route.fulfill({json:{code:0,data:results[path] ?? []}})
+  })
+  await page.goto('/')
+  await page.getByRole('button',{name:'历史图表',exact:true}).click()
+  await expect(page.locator('.answer-view').getByTitle('图表类型')).toBeVisible()
+  await page.getByRole('button',{name:'执行详情'}).click()
+  const stages = page.locator('.execution-dialog .trace-stage')
+  await expect(stages).toHaveCount(2)
+  await expect(stages.first().locator(':scope > summary')).toContainText('查询数据')
+  await expect(stages.first()).toHaveJSProperty('open',false)
+  await stages.first().locator(':scope > summary').click()
+  await expect(stages.first().getByRole('table')).toBeVisible()
+  await expect(stages.first().getByTitle('图表类型')).toHaveCount(0)
+  await expect(stages.last().locator(':scope > summary')).toContainText('生成图表')
+  await stages.last().locator(':scope > summary').click()
+  await expect(stages.last().getByTitle('图表类型')).toBeVisible()
+  await expect(stages.last().locator('canvas').first()).toBeVisible()
+})
+
+test('删除项目需明确勾选才删除全部会话，含尚未加载的项目成员', async ({page}) => {
+  const ids = Array.from({length:90},(_,i)=>String(i+1))
+  let removal
+  await page.addInitScript(()=>sessionStorage.setItem('mesbot.session','fixture-token'))
+  await page.route('**/api/v1/**',route=>{
+    const req = route.request()
+    const url = new URL(req.url())
+    const path = url.pathname.slice(7)
+    const one = {id:'1',brief:'当前会话',records:[]}
+    const other = {id:'99',brief:'其他会话'}
+    if (path === '/chat/projects' && req.method()==='POST') removal=req.postDataJSON()
+    const results = {'/user/info':{account:'tester'},'/chat/list':url.searchParams.has('ids')?[one]:[other],
+      '/chat/1/with_data':one,'/chat/projects':removal?[]:[{id:'8',name:'临时项目',chats:ids}]}
+    return route.fulfill({json:{code:0,data:results[path] ?? []}})
+  })
+  await page.goto('/')
+  await page.locator('.project-toggle').click()
+  await page.locator('.project-name').click()
+  await page.getByRole('button',{name:'当前会话',exact:true}).click()
+  await expect(page.locator('#title')).toHaveText('当前会话')
+  const open = async () => {
+    await page.getByRole('button',{name:'项目操作：临时项目'}).click()
+    await page.getByRole('button',{name:'删除项目',exact:true}).click()
+    const box = page.getByRole('checkbox',{name:'同时删除项目内全部 90 个会话'})
+    await expect(box).not.toBeChecked()
+    await box.check()
+    await expect(page.getByText(/永久删除，无法撤销/)).toBeVisible()
+  }
+  await open()
+  await page.locator('.project-dialog').getByText('取消').click()
+  expect(removal).toBeUndefined()
+  await open()
+  await page.getByRole('button',{name:'删除项目和会话'}).click()
+  await expect(page.locator('.project-dialog')).toHaveCount(0)
+  expect(removal).toEqual({action:'remove_with_chats',id:'8',chats:ids})
+  await expect(page.locator('#title')).not.toHaveText('当前会话')
+  await expect(page.locator('.history-title')).toHaveText(['其他会话'])
 })

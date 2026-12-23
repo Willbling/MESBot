@@ -1,23 +1,27 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Close, Plus, Search } from '@element-plus/icons-vue'
+import { Close, Plus, Search, Sort, SortUp, SortDown } from '@element-plus/icons-vue'
 import FilterIcon from '@/assets/svg/icon-filter_outlined.svg'
 import { reportExamplesApi, type TableSelection } from '@/api/report-examples'
 
-const props = defineProps<{ value?: TableSelection }>()
+const props = defineProps<{ value?: TableSelection; scope: string }>()
 const emit = defineEmits<{ apply: [value?: TableSelection] }>()
 const { t } = useI18n()
 const open = ref(false)
 const busy = ref(false)
 const search = ref('')
-const names = ref<string[]>([])
+const counts = ref(new Map<string, number>())
+const names = computed(() => [...counts.value.keys()])
+const order = ref(0)
+const sortLabels = ['sort_table_name', 'sort_count_asc', 'sort_count_desc']
+const sortIcons = [Sort, SortUp, SortDown]
 const checked = ref(new Set<string>())
 const rules = ref<TableSelection['rules']>([])
 const operators = ['equals', 'unequal', 'starts', 'ends', 'contains', 'excludes']
 let generation = 0
 
-watch(open, visible => {
+watch([open, () => props.scope], ([visible]) => {
   if (visible) start()
   else generation++
 }, { flush: 'sync' })
@@ -26,14 +30,15 @@ async function start() {
   const request = ++generation
   search.value = ''
   rules.value = props.value?.rules.map(rule => ({ ...rule })) || []
-  names.value = []
+  counts.value.clear()
+  order.value = 0
   busy.value = true
   try {
-    const options = await reportExamplesApi.tableOptions()
+    const options = await reportExamplesApi.tableOptions(new URLSearchParams(props.scope))
     if (request !== generation) return
-    names.value = options
+    counts.value = new Map(options.map(({ name, count }) => [name, count]))
     const selected = new Set(props.value?.names)
-    checked.value = new Set(options.filter(name => !props.value || selected.has(name) !== props.value.exclude))
+    checked.value = new Set(names.value.filter(name => !props.value || selected.has(name) !== props.value.exclude))
   } finally {
     if (request === generation) busy.value = false
   }
@@ -54,10 +59,16 @@ function matches(name: string, op: string, text: string) {
 
 const visible = computed(() => {
   const query = search.value.trim().toLowerCase()
-  return names.value.filter(name => {
+  const filtered = names.value.filter(name => {
     const lower = name.toLowerCase()
     return lower.includes(query) && rules.value.every(rule => matches(lower, rule.op, rule.text.trim().toLowerCase()))
   })
+  // Stable sort retains the API's alphabetical order for equal counts.
+  if (order.value) {
+    const direction = order.value === 1 ? 1 : -1
+    filtered.sort((a, b) => direction * (counts.value.get(a)! - counts.value.get(b)!))
+  }
+  return filtered
 })
 const selected = computed(() => visible.value.filter(name => checked.value.has(name)))
 function toggle(name: string, on: boolean) {
@@ -110,17 +121,26 @@ function apply(reset = false) {
         </div>
         <el-input v-model="search" clearable :prefix-icon="Search" :placeholder="t('mes_reports.table_search')" />
         <div v-loading="busy" class="choices">
-          <label class="all">
-            <input type="checkbox" :checked="!!visible.length && selected.length === visible.length"
-              :indeterminate="!!selected.length && selected.length < visible.length" :disabled="!visible.length"
-              @change="visible.forEach(name => toggle(name, ($event.target as HTMLInputElement).checked))" />
-            {{ t('datasource.select_all') }}
-          </label>
+          <div class="option-header">
+            <label class="all">
+              <input type="checkbox" :checked="!!visible.length && selected.length === visible.length"
+                :indeterminate="!!selected.length && selected.length < visible.length" :disabled="!visible.length"
+                @change="visible.forEach(name => toggle(name, ($event.target as HTMLInputElement).checked))" />
+              {{ t('datasource.select_all') }}
+            </label>
+            <button type="button" class="trigger sort-count" :class="{ active: order }"
+              :title="t('mes_reports.' + sortLabels[order])"
+              :aria-label="t('mes_reports.' + sortLabels[order])"
+              @click="order = (order + 2) % 3">
+              <el-icon><component :is="sortIcons[order]" /></el-icon>
+            </button>
+          </div>
           <div class="options">
             <label v-for="name in visible" :key="name" :title="name">
               <input type="checkbox" :checked="checked.has(name)"
                 @change="toggle(name, ($event.target as HTMLInputElement).checked)" />
-              {{ name }}
+              <span class="table-name">{{ name }}</span>
+              <span class="table-count">{{ counts.get(name) }}</span>
             </label>
             <div v-if="!visible.length && !busy" class="empty">{{ t('qa.no_data') }}</div>
           </div>
@@ -162,7 +182,13 @@ function apply(reset = false) {
 .options { height: min(240px, 33vh); overflow: auto; }
 label { cursor: pointer; padding: 0 9px; height: 28px; white-space: nowrap; width: max-content; min-width: 100%; box-sizing: border-box; font-size: 13px; }
 label:hover { background: #f0faf7; }
-.all { border-bottom: 1px solid #edf0f4; background: #f7f8fa; flex-shrink: 0; }
+.option-header { display: flex; align-items: center; padding-right: 6px; }
+.all { flex: 1; min-width: 0; }
+.sort-count { font-size: 15px; }
+.options label { width: 100%; }
+.table-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.table-count { color: #526478; font-variant-numeric: tabular-nums; padding-left: 6px; }
+.option-header { border-bottom: 1px solid #edf0f4; background: #f7f8fa; flex-shrink: 0; }
 input[type=checkbox] { accent-color: #0da57e; margin: 0 3px 0 0; }
 .empty { padding: 18px; text-align: center; color: #838b95; }
 .actions small { margin-right: auto; color: #687384; }

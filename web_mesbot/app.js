@@ -378,7 +378,7 @@ $('history').addEventListener('scroll', event => {
   if (!atBottom(event.target) || historyPage?.pending.size) return
   const project = projectsOpen && projects.find(p =>
     !folded.has(p.id) && expandedProjects.has(p.id) && missingChats(p,true).length)
-  void loadHistoryPage(project || null,true)
+  if (project || recentOpen) void loadHistoryPage(project || null,true)
 })
 function loadPins(user) {
   const key = 'mesbot.ui.pins.' + JSON.stringify([user.id ?? user.account, user.oid ?? null])
@@ -531,6 +531,7 @@ function showHistoryMenu(trigger,menu) {
 let projects = []
 let draftProjectId = null
 let projectsOpen = false
+let recentOpen = true
 const folded = new Set()
 const expandedProjects = new Set()
 function projectDialog(action, project, chats = []) {
@@ -559,8 +560,22 @@ function projectDialog(action, project, chats = []) {
     target.onchange()
     form.append(element('p','已选 ' + chats.length + ' 个会话','meta'),target)
   }
+  const erase = element('input')
+  erase.type = 'checkbox'
   if (action === 'remove') {
-    form.append(element('p','删除“' + project.name + '”？会话将移出项目，内容仍然保留。'))
+    form.append(element('p','删除“' + project.name + '”？'))
+    if (project.chats.length) {
+      const choice = element('label',null,'project-erase')
+      choice.append(erase, '同时删除项目内全部 ' + project.chats.length + ' 个会话')
+      const note = element('p','会话将移出项目，保留在会话历史中。','meta')
+      erase.onchange = () => {
+        note.textContent = erase.checked ? '全部会话及其对话记录将永久删除，无法撤销。' : '会话将移出项目，保留在会话历史中。'
+        note.className = erase.checked ? 'error' : 'meta'
+        save.textContent = erase.checked ? '删除项目和会话' : '删除项目'
+        save.classList.toggle('destructive', erase.checked)
+      }
+      form.append(choice,note)
+    }
   } else form.append(name)
   const footer = element('footer')
   const cancel = element('button','取消')
@@ -587,20 +602,43 @@ function projectDialog(action, project, chats = []) {
     }
     const body = {action:op}
     if (move) body.chats = chats
+    if (op === 'remove' && erase.checked) {
+      if (project.chats.includes(String(current?.id)) && !feedback.close()) return
+      body.action = 'remove_with_chats'
+      body.chats = project.chats
+    }
     if (op !== 'create') body.id = move ? target.value || null : project.id
     if (op === 'create' || op === 'rename') body.name = value
-    save.disabled = cancel.disabled = true
+    erase.disabled = save.disabled = cancel.disabled = true
     const scope = pinStorageKey
     try {
       const updated = await request('/chat/projects', post(body))
       if (scope !== pinStorageKey || !dialog.open) return
       projects = updated
+      if (op === 'remove') {
+        folded.delete(project.id)
+        expandedProjects.delete(project.id)
+        if (body.action === 'remove_with_chats') {
+          const removed = new Set(body.chats)
+          history = history.filter(chat => !removed.has(String(chat.id)))
+          const memory = modelMemory()
+          for (const id of removed) {
+            pinnedChats.delete(id)
+            historyPage.pins.delete(id)
+            delete memory[id]
+          }
+          savePins()
+          if (removed.has(String(current?.id))) welcome()
+          try { sessionStorage.setItem('mesbot.models', JSON.stringify(memory)) }
+          catch { status('浏览器无法更新会话模型设置。') }
+        }
+      }
       if (draftProjectId === project?.id) {
         if (op === 'remove') draftProjectId = null
         updateDraftTitle()
       }
       const dest = op === 'create' ? projects.find(item => item.name === value)?.id : body.id
-      if (dest) {
+      if (dest && op !== 'remove') {
         projectsOpen = true
         folded.delete(dest)
         if (move) expandedProjects.add(dest)
@@ -611,9 +649,9 @@ function projectDialog(action, project, chats = []) {
       if (op === 'remove' || (move && !dest)) await reloadHistoryFeed()
       else if (dest) void loadHistoryPage(projects.find(p => p.id === dest))
     } catch {
-      error.textContent = '项目未保存，请检查名称或刷新会话后重试。'
+      error.textContent = op === 'remove' ? '项目删除失败，请刷新后核对项目内的会话再重试。' : '项目未保存，请检查名称或刷新会话后重试。'
     } finally {
-      save.disabled = cancel.disabled = false
+      erase.disabled = save.disabled = cancel.disabled = false
     }
   }
   document.body.append(dialog)
@@ -843,8 +881,9 @@ function projectSection(rows) {
 let selection = null
 function updateSelection() {
   const n = selection?.size || 0
-  $('new').hidden = $('search-open').hidden = !!selection
-  $('select-header').hidden = $('select-actions').hidden = !selection
+  $('sidebar').classList.toggle('selecting', !!selection)
+  $('new').inert = $('search-open').inert = !!selection
+  $('select-header').inert = $('select-actions').inert = !selection
   $('select-count').textContent = n ? '已选 ' + n + ' 个会话' : '选择会话'
   $('select-project').disabled = $('select-pin').disabled = $('select-delete').disabled = !n || busy
   $('select-exit').disabled = busy
@@ -857,7 +896,7 @@ function endSelection() {
 $('select-exit').onclick = () => {
   endSelection()
   renderHistory()
-  $('select-start')?.focus()
+  $('select-start')?.focus({preventScroll:true})
 }
 document.addEventListener('keydown', e => {
   if (selection && !busy && e.key === 'Escape' && !document.querySelector('dialog[open]'))
@@ -927,11 +966,31 @@ function historyGroup(date, today) {
   if (days <= 30) return '30 天内'
   return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0')
 }
+function recentSection(groups) {
+  const section = element('section', null, 'history-group recent')
+  const heading = element('h3')
+  const toggle = element('button','最近','recent-toggle')
+  const body = element('div', null, 'recent-list')
+  body.hidden = !recentOpen
+  toggle.setAttribute('aria-expanded', recentOpen)
+  toggle.onclick = () => {
+    recentOpen = !recentOpen
+    toggle.setAttribute('aria-expanded', recentOpen)
+    slideFolder(body, recentOpen)
+  }
+  heading.append(toggle)
+  for (const [label, group] of groups) if (label !== '置顶') body.append(group)
+  section.append(heading,body)
+  return section
+}
+
 function renderHistory(focusChatId) {
   const today = calendarDay(new Date())
   closeHistoryMenu()
   const nav = $('history')
   const scrollTop = nav.scrollTop
+  const modeChanged = nav.classList.contains('selecting') !== !!selection
+  nav.classList.toggle('selecting', !!selection)
   const groups = new Map()
   const rows = new Map()
   const owners = new Map()
@@ -994,7 +1053,7 @@ function renderHistory(focusChatId) {
   if (groups.has('置顶')) nav.append(groups.get('置顶'))
   nav.append(projectSection(rows))
   nav.append(element('div','移回会话历史 · 按时间排序','history-return'))
-  for (const [label, group] of groups) if (label !== '置顶') nav.append(group)
+  nav.append(recentSection(groups))
   if (!selection && history.length) {
     const start = tool('多选','multi',() => {
       if (busy) return
@@ -1008,8 +1067,15 @@ function renderHistory(focusChatId) {
     start.disabled = busy
     nav.querySelector('.project-head h3').after(start)
   }
-  if (!history.length && !projects.some(p => p.chats.length)) nav.append(element('p', '暂无会话', 'history-empty'))
+  if (!history.length && !projects.some(p => p.chats.length)) nav.querySelector('.recent-list').append(element('p', '暂无会话', 'history-empty'))
   nav.scrollTop = scrollTop
+  if (modeChanged && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const frames = [{transform:'translateX(-1.7rem)'}, {transform:'translateX(0)'}]
+    if (!selection) frames[0].transform = 'translateX(1.7rem)'
+    for (const title of nav.querySelectorAll('.history-title')) {
+      title.animate(frames, {duration:220, easing:'cubic-bezier(.2,.7,.3,1)'})
+    }
+  }
   focusTarget?.focus()
   if ($('chat-search').open) renderChatSearch()
 }
@@ -1200,7 +1266,8 @@ async function refresh(switchedSpace) {
   projectsOpen = false
   folded.clear()
   expandedProjects.clear()
-  for (const project of projects.slice(1)) folded.add(project.id)
+  recentOpen = true
+  for (const project of projects) folded.add(project.id)
   activeRole = user.mes_role
   spaceAdmin = Number(user.weight) > 0
   if (switchedSpace) $('space-name').textContent = switchedSpace.name
@@ -1502,7 +1569,8 @@ function addResult(card, data, chart, recordId) {
   card.monitor.bar.before(answerView(options, expanded))
   if (summary) card.monitor.bar.before(summary)
   card.monitor.setTables(() => ({
-    query: resultView(options),
+    query: resultView({...options, chartMode:'query'}),
+    chart: resultView({...options, chartMode:'chart'}),
     details: details?.childElementCount ? details : null,
   }))
 }

@@ -41,7 +41,7 @@ const oldKeywords = ref('')
 const searchLoading = ref(false)
 const healthFilter = ref('')
 const enabledFilter = ref('')
-const sourceFilter = ref('')
+const sourceFilter = ref<string[]>([])
 const tableSelection = ref<TableSelection>()
 const checkingReport = ref('')
 const checkingFiltered = ref(false)
@@ -267,13 +267,17 @@ const applyColumnFilter = () => {
   search()
 }
 const sortOrder = ref('')
-const configParams = () => {
+const tableScope = computed(() => {
   const params = new URLSearchParams()
   if (oldKeywords.value.trim()) params.set('keyword', oldKeywords.value.trim())
-  if (sortOrder.value) params.set('sort', sortOrder.value)
   if (healthFilter.value) params.set('health', healthFilter.value)
   if (enabledFilter.value) params.set('enabled', enabledFilter.value)
-  if (sourceFilter.value) params.append('ds_list', sourceFilter.value)
+  for (const id of sourceFilter.value) params.append('ds_list', id)
+  return params.toString()
+})
+const configParams = () => {
+  const params = new URLSearchParams(tableScope.value)
+  if (sortOrder.value) params.set('sort', sortOrder.value)
   if (tableSelection.value) {
     const { names, exclude } = tableSelection.value
     for (const name of names) params.append('table_name', name)
@@ -476,7 +480,7 @@ const onRowFormClose = () => {
                 :model-value="sourceFilter" :label="t('ds.title')"
                 :filter-label="t('mes_reports.filter_source')" :all-label="t('mes_reports.all_sources')"
                 :options="options.map(item => ({ value: item.id, label: item.name }))"
-                @update:model-value="value => { sourceFilter = value; applyColumnFilter() }"
+                @update:selection="value => { sourceFilter = value; tableSelection = undefined; applyColumnFilter() }"
               />
             </template>
           </el-table-column>
@@ -549,7 +553,7 @@ const onRowFormClose = () => {
           </el-table-column>
           <el-table-column min-width="206" :label="t('mes_reports.tables')">
             <template #header>
-              <ReportTableFilter :value="tableSelection"
+              <ReportTableFilter :value="tableSelection" :scope="tableScope"
                 @apply="value => { tableSelection = value; applyColumnFilter() }" />
             </template>
             <template #default="{ row }">

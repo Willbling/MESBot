@@ -1,5 +1,5 @@
 import asyncio
-from collections import defaultdict
+from collections import Counter, defaultdict
 from io import BytesIO
 from typing import Annotated
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
@@ -123,11 +123,21 @@ async def list_reports(session: SessionDep, current_user: CurrentUser):
 
 @router.get("/tables")
 @require_permissions(permission=manage_workspace)
-async def table_options(session: SessionDep, current_user: CurrentUser):
+async def table_options(session: SessionDep, current_user: CurrentUser,
+                        keyword: str | None = None, ds_list: Annotated[list[int] | None, Query()] = None,
+                        health: str | None = None, enabled: bool | None = None, with_counts: bool = False):
+    # Apply the other column filters across all pages, keeping alternatives selectable.
+    query = filtered_reports(current_user.oid, keyword, ds_list, enabled)
+
     def collect():
-        rows = session.execute(workspace_reports(current_user.oid))
-        return sorted({name for report in results_with_health(session, rows)
-                       for name in report["health"]["tables"]}, key=str.casefold)
+        counts = Counter()
+        for report in results_with_health(session, session.execute(query)):
+            if not health or matches_health(report, health):
+                counts.update(set(report["health"]["tables"]))
+        names = sorted(counts, key=lambda name: (name.casefold(), name))
+        if with_counts:
+            return [{"name": name, "count": counts[name]} for name in names]
+        return names
 
     return await asyncio.to_thread(collect)
 

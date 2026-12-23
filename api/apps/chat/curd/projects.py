@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field as Param, StringConstraints
 from sqlalchemy import BigInteger, Column, ForeignKey, Identity, UniqueConstraint, delete, select
 from sqlmodel import Field, SQLModel
 
-from apps.chat.models.chat_model import Chat
+from apps.chat.models.chat_model import Chat, ChatLog, ChatRecord, TypeEnum
 
 
 class Project(SQLModel, table=True):
@@ -47,6 +47,12 @@ class RenameProject(BaseModel):
 class RemoveProject(BaseModel):
     action: Literal["remove"]
     id: Key
+
+
+class DeleteProjectChats(BaseModel):
+    action: Literal["remove_with_chats"]
+    id: Key
+    chats: list[Key] = Param(min_length=1)
 
 
 class MoveProject(BaseModel):
@@ -108,6 +114,14 @@ def change_folder(session, user, change):
                                                       Chat.create_by == user.id).order_by(Chat.id).with_for_update())
         if set(owned) != ids:
             raise ProjectUnavailable
+    if isinstance(change, DeleteProjectChats):
+        # Lock owned chats before folders, in the same order as a concurrent move.
+        owned = session.scalars(select(Chat.id).join(Membership, Membership.chat_id == Chat.id)
+                                .where(Chat.oid == user.oid, Chat.create_by == user.id,
+                                       Membership.project_id == change.id)
+                                .order_by(Chat.id).with_for_update(of=Chat))
+        if set(owned) != set(change.chats):
+            raise ProjectUnavailable
     # Serialize changes within one owner's sidebar. Resolve anchors against current rows.
     groups = list(session.scalars(select(Project).where(Project.oid == user.oid, Project.owner_id == user.id)
                                   .order_by(Project.id).with_for_update()))
@@ -126,6 +140,17 @@ def change_folder(session, user, change):
             _place(groups, [project], change.anchor, change.after, lambda obj: obj.id)
         elif isinstance(change, RenameProject):
             project.name = change.name
+        elif isinstance(change, DeleteProjectChats):
+            # After waiting for the folder lock, reject any change to the confirmed set.
+            members = select(Membership.chat_id).where(Membership.project_id == project.id)
+            if set(session.scalars(members)) != set(change.chats):
+                raise ProjectUnavailable
+            records = select(ChatRecord.id).where(ChatRecord.chat_id.in_(members))
+            session.execute(records.with_for_update()).all()
+            session.execute(delete(ChatLog).where(ChatLog.type == TypeEnum.CHAT, ChatLog.pid.in_(records)))
+            session.execute(delete(ChatRecord).where(ChatRecord.chat_id.in_(members)))
+            session.execute(delete(Chat).where(Chat.id.in_(members), Chat.oid == user.oid, Chat.create_by == user.id))
+            session.delete(project)
         elif isinstance(change, RemoveProject):
             session.delete(project)
     elif change.anchor is not None:

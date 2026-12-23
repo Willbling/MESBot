@@ -6,7 +6,7 @@ from sqlalchemy import create_engine
 from sqlmodel import Session
 
 from apps.chat.curd.projects import (
-    MoveChats, MoveProject, NewProject, ProjectUnavailable, RemoveProject, RenameProject, change_folder, folders,
+    DeleteProjectChats, MoveChats, MoveProject, NewProject, ProjectUnavailable, RemoveProject, RenameProject, change_folder, folders,
 )
 
 
@@ -52,6 +52,43 @@ def test_project_ownership_atomic_move_and_unlink():
         assert [g["chats"] for g in folders(s, user)] == [["1"], ["2"]]
         change_folder(s, user, MoveChats(action="move", id=None, chats=[1]))
         assert [g["chats"] for g in folders(s, user)] == [[], ["2"]]
+
+
+def test_project_chat_deletion_requires_current_members_and_owner():
+    engine = create_engine("sqlite://")
+    with engine.begin() as db:
+        db.exec_driver_sql("PRAGMA foreign_keys=ON")
+        db.exec_driver_sql("CREATE TABLE chat(id INTEGER PRIMARY KEY,oid INTEGER,create_by INTEGER)")
+        db.exec_driver_sql("INSERT INTO chat VALUES(1,1,1),(2,1,1),(3,1,2),(4,2,1),(5,1,1)")
+        db.exec_driver_sql("CREATE TABLE chat_project(id INTEGER PRIMARY KEY,oid INTEGER,owner_id INTEGER,name TEXT,position INTEGER)")
+        db.exec_driver_sql("CREATE TABLE chat_project_item(chat_id INTEGER PRIMARY KEY REFERENCES chat ON DELETE CASCADE,"
+                           "position INTEGER,project_id INTEGER REFERENCES chat_project ON DELETE CASCADE)")
+        db.exec_driver_sql("CREATE TABLE chat_record(id INTEGER PRIMARY KEY, chat_id INTEGER)")
+        db.exec_driver_sql("INSERT INTO chat_record VALUES(11,1),(12,2),(15,5)")
+        db.exec_driver_sql("CREATE TABLE chat_log(id INTEGER PRIMARY KEY, pid INTEGER, type TEXT)")
+        db.exec_driver_sql("INSERT INTO chat_log VALUES(21,11,'0'),(22,12,'0'),(23,15,'0'),(24,11,'1')")
+    user = SimpleNamespace(id=1, oid=1)
+    with Session(engine) as s:
+        change_folder(s, user, NewProject(action="create", name="A", chats=[1, 2]))
+        s.commit()
+
+        def remove(who, ids):
+            change_folder(s, who, DeleteProjectChats(action="remove_with_chats", id=1, chats=ids))
+
+        for other in [SimpleNamespace(id=2, oid=1), SimpleNamespace(id=1, oid=2)]:
+            with pytest.raises(ProjectUnavailable):
+                remove(other, [1, 2])
+        for ids in ([1], [1, 2, 5], [1, 3], [1, 4]):
+            with pytest.raises(ProjectUnavailable):
+                remove(user, ids)
+        remove(user, [1, 2])
+        s.rollback()
+        assert folders(s, user)[0]["chats"] == ["1", "2"]
+        remove(user, [2, 1])
+        s.commit()
+        assert not folders(s, user)
+        for table, expected in (("chat", [3, 4, 5]), ("chat_record", [15]), ("chat_log", [23, 24])):
+            assert s.connection().exec_driver_sql(f"SELECT id FROM {table} ORDER BY id").scalars().all() == expected
 
 
 def test_history_pages_keep_order_and_owner_scope():
