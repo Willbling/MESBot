@@ -78,4 +78,4 @@ python3 -B api/tests/test_codex_mcp_runtime.py
 
 ## 浏览器测试迁移
 
-新任务不使用 Playwright MCP，也不在 CLI/Test 失败时自动回退。旧启动器和本地配置保留用于兼容；新工具不会读取旧凭据或复用旧浏览器资料。使用 `PLAYWRIGHT_BASE_URL` 显式指定 SQLBot 测试地址，登录状态保存到 `tests/browser/.auth/`。已有会话可能仍显示已加载的 MCP 工具；新建会话后按禁用配置加载。
+新任务不使用 Playwright MCP，也不在 CLI/Test 失败时自动回退。旧启动器和本地配置保留用于兼容；新工具不会读取旧凭据或复用旧浏览器资料。使用 `PLAYWRIGHT_BASE_URL` 指定 MESBot 测试地址。[浏览器配置](../tests/browser/mes-client.config.mjs) 默认使用本机 5182，输出到 `tests/browser/output/mes-client/`，未配置自动保存登录状态。已有会话可能仍显示已加载的 MCP 工具；新建会话后按禁用配置加载。

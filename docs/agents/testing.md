@@ -98,7 +98,7 @@ uv run ruff format --check <changed-file.py...>
 
 ## 本地密码升级回归
 
-`tests/test_local_password_hashes.py` 默认在临时 SQLite 中运行真实 SQLModel、路由、事务与认证/权限中间件。覆盖历史 MD5、包装格式、直接 Argon2id、初始密码策略、创建/Excel 导入/重置/改密、摘要响应隔离、并发重置保护和迁移中断重跑。审计落盘为隔离边界；多数用例替换传输解密，另有真实 wheel RSA 加解密用例，密钥只生成在测试数据库中。
+`api/tests/test_local_password_hashes.py` 默认在临时 SQLite 中运行真实 SQLModel、路由、事务与认证/权限中间件。覆盖历史 MD5、包装格式、直接 Argon2id、初始密码策略、创建/Excel 导入/重置/改密、摘要响应隔离、并发重置保护和迁移中断重跑。审计落盘为隔离边界；多数用例替换传输解密，另有真实 wheel RSA 加解密用例，密钥只生成在测试数据库中。
 
 显式 PostgreSQL 验证使用已授权的开发数据库，每个用例创建并清理独立随机 schema，不读取既有用户记录：
 
@@ -109,7 +109,7 @@ uv run --no-sync pytest -q tests/test_local_password_hashes.py tests/test_initia
 SQLBOT_PASSWORD_TEST_PG=1 uv run --no-sync pytest -q tests/test_local_password_hashes.py
 ```
 
-迁移用例分别执行历史 `001` 初始化与 `075`、以及 `075` 的重跑/中断恢复；显式 PostgreSQL 模式另从空 schema 执行全链升级、一级降级和重新升级。完整迁移测试的 `search_path` 只能包含当前测试 schema，禁止添加 `public`；共享扩展类型使用显式类型限定名。执行前检查实际连接的 schema/search_path，防止 Alembic 从共享 schema 读取版本表并更新业务表。现有 `tests/browser/password.config.mjs` 为真实改密组件的隔离浏览器回归，拦截 HTTP 响应，不等同于完整部署的 UI 验收。嵌入用例验证服务端签名/身份链，不模拟宿主浏览器 SDK 握手。交付必须区分这些层级。
+迁移用例分别执行历史 `001` 初始化与 `075`、以及 `075` 的重跑/中断恢复；显式 PostgreSQL 模式另从空 schema 执行全链升级、一级降级和重新升级。完整迁移测试的 `search_path` 只能包含当前测试 schema，禁止添加 `public`；共享扩展类型使用显式类型限定名。执行前检查实际连接的 schema/search_path，防止 Alembic 从共享 schema 读取版本表并更新业务表。改密组件的隔离浏览器回归使用 `tests/browser/mes-client.config.mjs` 和 `tests/browser/specs/mes-users.spec.mjs`，拦截 HTTP 响应，不等同于完整部署的 UI 验收。嵌入用例验证服务端签名/身份链，不模拟宿主浏览器 SDK 握手。交付必须区分这些层级。
 
 ## 数据源配置加密回归
 
@@ -134,4 +134,4 @@ SQLBOT_PLATFORM_TOKEN_TEST_PG=1 uv run --no-sync pytest -q tests/integration/tes
 ```
 
 数据库 URL 与可选源码路径须提前通过受控环境提供，不写入命令记录或提交。
-前端失败恢复回归见 `docs/browser-testing.md` 的平台登录章节。
+前端验证入口见 [构建与验证](../development/operations.md)。当前浏览器用例没有单独覆盖平台登录失败恢复，需另行验证。
