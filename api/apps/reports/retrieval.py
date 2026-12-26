@@ -40,9 +40,11 @@ def retrieve(session, oid, ds_id, question, terms, config):
 
 
 def query_part(row, intent):
+    """Select a SQL reference independently of result drill-down and rule switches."""
     data = row.payload
     field = "REPORT_SQL"
-    if data.get("DETAIL_SQL"):
+    if (str(data.get("MASTER_DETAIL", "")).strip().upper() == "Y"
+            and (data.get("DETAIL_SQL") or "").strip()):
         detail_requested = re.search(r"明细|明細|逐条|逐條|逐笔|逐筆|履历|履歷|哪些.{0,8}(?:SN|序列号)", intent, re.I)
         count_requested = re.search(r"数量|數量|多少|次数|次數|比率|良率|百分比", intent)
         serial_requested = re.search(r"序列[号號]|(?<![a-z0-9])SN(?![a-z0-9])", intent, re.I)

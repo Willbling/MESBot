@@ -32,6 +32,31 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(match_reports(rows, "查报表编号100003的维修", "维修", {}, 2), [])
         self.assertEqual(match_reports(rows, "查报表编号100001", "", {}, 2)[0][1], "编号")
 
+    def test_legacy_and_declared_report_roles_round_trip(self):
+        from openpyxl import Workbook
+        from apps.reports.retrieval import query_part
+
+        for flag in (None, "", "N", "Y"):
+            book = Workbook()
+            sheet = book.active
+            sheet.title = "报表示例"
+            headers = ["REPORT_ID", "REPORT_NAME", "REPORT_SQL", "DETAIL_SQL",
+                       "REPORT_SQL_TABLES", "DETAIL_SQL_TABLES"]
+            values = ["000017", "过站记录", "SELECT ID FROM A", "SELECT ID FROM B", "A", "B"]
+            if flag is not None:
+                headers.append("MASTER_DETAIL")
+                values.append(flag)
+            sheet.append(headers)
+            sheet.append(values)
+            content = BytesIO()
+            book.save(content)
+            row, = read_reports(content.getvalue())
+            ref = SimpleNamespace(payload=row)
+            self.assertEqual(query_part(ref, "统计数量"), ("REPORT_SQL", ["A"]))
+            expected = ("DETAIL_SQL", ["B"]) if flag == "Y" else ("REPORT_SQL", ["A"])
+            self.assertEqual(query_part(ref, "逐条明细"), expected)
+            self.assertEqual(row["DETAIL_SQL"], values[3])
+
     def test_downloaded_template_accepts_values_and_defaults(self):
         from openpyxl import load_workbook
         book = load_workbook(BytesIO(report_template()))

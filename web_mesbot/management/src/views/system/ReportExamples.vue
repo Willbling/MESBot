@@ -26,6 +26,7 @@ interface Form {
   REPORT_NAME: string
   REPORT_SQL: string
   DETAIL_SQL: string
+  MASTER_DETAIL: string
   REPORT_DESC: string
   AI_DESCRIPTION: string
   health?: { tables?: string[] }
@@ -107,6 +108,7 @@ const defaultForm: Form = {
   REPORT_NAME: '',
   REPORT_SQL: '',
   DETAIL_SQL: '',
+  MASTER_DETAIL: 'N',
   REPORT_DESC: '',
   AI_DESCRIPTION: '',
   MAPPED_TABLES: '',
@@ -683,7 +685,14 @@ const onRowFormClose = () => {
         <el-input v-model="pageForm.REPORT_ID" maxlength="64" autocomplete="off" clearable />
       </el-form-item>
       <el-form-item :label="t('mes_reports.main_sql')">
+        <details style="width:100%;line-height:1.65;margin-bottom:6px;color:var(--ed-text-color-secondary)">
+          <summary style="cursor:pointer">{{ t('business_rules.syntaxTitle') }}</summary>
+          {{ t('business_rules.syntax') }}
+        </details>
         <el-input v-model="pageForm.REPORT_SQL" :autosize="{ minRows: 4, maxRows: 11 }" type="textarea" />
+      </el-form-item>
+      <el-form-item :label="t('mes_reports.master_detail')">
+        <el-switch v-model="pageForm.MASTER_DETAIL" active-value="Y" inactive-value="N" />
       </el-form-item>
       <el-form-item :label="t('mes_reports.detail_sql')">
         <el-input v-model="pageForm.DETAIL_SQL" :autosize="{ minRows: 3, maxRows: 11 }" type="textarea" />

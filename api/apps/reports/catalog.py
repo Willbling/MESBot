@@ -45,12 +45,13 @@ TEMPLATE_HEADERS = {
     "REPORT_NAME": "报表名称（必填）",
     "REPORT_SQL": "主查询 SQL",
     "DETAIL_SQL": "明细查询 SQL",
+    "MASTER_DETAIL": "启用主从（Y/N）",
     "REPORT_DESC": "报表描述",
     "MAPPED_TABLES": "涉及的数据表",
     "ENABLED": ENABLED_COLUMN,
 }
 TEMPLATE_FIELDS = (DATASOURCE_COLUMN, "ENABLED", "REPORT_ID", "REPORT_NAME", "REPORT_SQL", "DETAIL_SQL",
-                   "REPORT_DESC", "MAPPED_TABLES")
+                   "REPORT_DESC", "MAPPED_TABLES", "MASTER_DETAIL")
 
 
 def prepared_reports(sheet):
@@ -136,7 +137,7 @@ def report_template():
     sheet.title = "报表示例"
     sheet.append([TEMPLATE_HEADERS.get(field, field) for field in TEMPLATE_FIELDS])
     sheet.freeze_panes = "A2"
-    for index, width in enumerate((30, 16, 24, 32, 48, 48, 36, 40), 1):
+    for index, width in enumerate((30, 16, 24, 32, 48, 48, 36, 40, 22), 1):
         sheet.column_dimensions[get_column_letter(index)].width = width
         cell = sheet.cell(1, index)
         cell.font = Font(bold=True)
@@ -151,6 +152,7 @@ def report_template():
     notes.append([ENABLED_COLUMN, "Y 为启用，N 为关闭。留空时新增记录默认启用。"])
     notes.append([DATASOURCE_COLUMN, "填写当前工作空间中的数据源名称。"])
     notes.append([TEMPLATE_HEADERS["MAPPED_TABLES"], "逗号分隔。建议填写所属 Schema 和表名。"])
+    notes.append([TEMPLATE_HEADERS["MASTER_DETAIL"], "Y 允许按明细意图选用明细 SQL 作为参考。N 或留空只参考主查询。"])
     notes.column_dimensions["A"].width = 24
     notes.column_dimensions["B"].width = 76
     stream = BytesIO()
