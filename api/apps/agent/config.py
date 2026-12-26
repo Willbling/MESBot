@@ -18,6 +18,7 @@ class PresetConfig(BaseModel):
     summary: bool = True
     metrics: bool = True
     details: bool = True
+    business_rules: bool = True
     detail_rows: int = Field(default=100, ge=1, le=1000)
     detail_mb: int = Field(default=1, ge=1, le=10)
     headers: Literal["auto", "comments", "raw"] = "auto"

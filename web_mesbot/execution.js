@@ -359,7 +359,7 @@ export function createExecutionUI({element, detail, tool, request}) {
       const included = usage.filter(r=>r.included).length
       panel.firstChild.firstChild.textContent = '业务规则 · 传入 SQL 生成 ' + included + ' / ' + usage.length + ' 条'
       body.append(element('p',usage.length
-        ? '仅列出本轮数据源的规则。提示内容供模型参考，是否采用需核对 SQL。联动入口仅在点击后执行。'
+        ? '仅列出本轮数据源的规则。提示内容供模型参考，是否采用需核对 SQL。自动补列的查询与主查询分别记录。'
         : '本轮没有适用于此数据源的规则。','meta'))
       const kinds = {prompt:'自然语言提示',lookup:'自动补列',require:'必带字段',detail:'报表范围明细',link:'字段联动'}
       const states = {disabled:'未启用',off:'明细开关关闭',report:'主报表未匹配',invalid:'配置或权限校验未通过',

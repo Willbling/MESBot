@@ -333,6 +333,17 @@ def detail_view(report, session, record_id, cache, dialect, tables, ds):
 
 
 def visible_report(report, session, user, cache=None, record_id=None):
+    if "links" in report:
+        report = {k: v for k, v in report.items() if k != "links"}
+    if session is not None and any(k in report for k in ("raw_scope", "groups")):
+        from apps.agent.config import load_preset
+        known = {} if cache is None else cache
+        if "details_enabled" not in known:
+            preset = load_preset(session)
+            known["details_enabled"] = preset.details and preset.mode == "preset_roles"
+        if not known["details_enabled"]:
+            hidden = {"raw_scope", "links", "groups", "rows", "columns", "scope"}
+            return {k: v for k, v in report.items() if k not in hidden}
     if not report.get("groups"):
         return report
     from apps.datasource.crud.datasource import get_ds, get_table_obj_by_ds

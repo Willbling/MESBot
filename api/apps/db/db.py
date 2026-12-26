@@ -914,7 +914,7 @@ def convert_mssql_value(value, col_idx, string_col_idx_set, is_mssql):
     return value
 
 
-def exec_sql(ds: CoreDatasource | AssistantOutDsSchema, sql: str, origin_column=False):
+def exec_sql(ds: CoreDatasource | AssistantOutDsSchema, sql: str, origin_column=False, *, bind_values=None):
     while sql.endswith(';'):
         sql = sql[:-1]
     # check execute sql only contain read operations
@@ -928,7 +928,10 @@ def exec_sql(ds: CoreDatasource | AssistantOutDsSchema, sql: str, origin_column=
             # 获取当前数据库方言
             dialect_name = session.bind.dialect.name
 
-            with cancellable_query(session, sqlalchemy=True), session.execute(text(sql)) as result:
+            statement = text(sql)
+            if bind_values is not None:
+                statement = statement.bindparams(**bind_values)
+            with cancellable_query(session, sqlalchemy=True), session.execute(statement) as result:
                 try:
                     columns = result.keys()._keys if origin_column else [item.lower() for item in result.keys()._keys]
 

@@ -247,12 +247,16 @@ def get_last_execute_sql_error(session: SessionDep, chart_id: int):
 
 
 def format_json_data(origin_data: dict, session=None, user=None, cache=None, record_id=None):
+    report = origin_data.get("report")
+    if isinstance(report, dict) and ("lookup_scope" in report or "repair_v1" in report) and origin_data.get("data"):
+        from apps.reports.actions import visible
+        if not visible(session, user, origin_data, cache, record_id):
+            return {"fields": [], "data": [], "report": {"version": 1, "notice": "当前权限无法读取此结果。"}}
     result = {'fields': origin_data.get('fields') if origin_data.get('fields') else [],
               'fields_info': origin_data.get('fields_info') if origin_data.get('fields_info') else None}
     _list = origin_data.get('data') if origin_data.get('data') else []
     data = format_json_list_data(_list)
     result['data'] = data
-    report = origin_data.get("report")
     if isinstance(report, dict) and report.get("version") == 1:
         from apps.agent.tools.report_details import visible_report
         result["report"] = visible_report(report, session, user, cache, record_id)
@@ -305,11 +309,17 @@ def get_chart_data_with_user(session: SessionDep, current_user: CurrentUser, cha
 
 def get_chart_data_with_user_live(session: SessionDep, current_user: CurrentUser, chat_record_id: int, trans: Trans):
     stmt = _select_chat_record_for_user(current_user, chat_record_id).with_only_columns(
-        ChatRecord.datasource, ChatRecord.sql
+        ChatRecord.datasource, ChatRecord.sql, ChatRecord.data
     )
     row = session.execute(stmt).first()
     if row is None:
         raise SingleMessageError(trans('i18n_permission.permission_resource_limit'))
+    if row.data and ('"repair_v1"' in row.data or '"lookup_scope"' in row.data):
+        from apps.reports.actions import visible
+        data = orjson.loads(row.data)
+        if ({"repair_v1", "lookup_scope"} & set(data.get("report") or {})) and (
+                row.datasource != data.get("datasource") or not visible(session, current_user, data, record_id=chat_record_id)):
+            raise SingleMessageError(trans('i18n_permission.permission_resource_limit'))
     return get_chart_data_ds(session, row.datasource, row.sql, trans)
 
 
@@ -672,7 +682,7 @@ def get_chat_log_history(session: SessionDep, chat_record_id: int, current_user:
                 pass
         usage = log.token_usage if isinstance(log.token_usage, dict) else {}
         # Only disclose the preset projection after the record ownership/workspace check above.
-        if public and chat_record.execution_mode == "preset" and log.step_index is not None:
+        if public and chat_record.execution_mode == "preset" and fields.get("trace_version") == 2:
             fields["preset_details"] = preset_details(log, chat_record)
         redact = public and (log.step_index is not None or chat_record.execution_mode is not None)
         steps.append(ChatLogHistoryItem(

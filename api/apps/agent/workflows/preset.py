@@ -19,6 +19,9 @@ class WorkflowState:
     supplemented: bool = False
     count_sql: str = ""
     detail_sql: str = ""
+    knowledge: list = field(default_factory=list)
+    lookup_attempts: int = 0
+    added_columns: list = field(default_factory=list)
     model_diagnosed: bool = False
 
 

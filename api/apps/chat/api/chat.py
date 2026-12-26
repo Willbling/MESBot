@@ -429,7 +429,7 @@ async def stream_sql(session: SessionDep, current_user: CurrentUser, request_que
 @router.post("/record/{chat_record_id}/{action_type}", summary=f"{PLACEHOLDER_PREFIX}analysis_or_predict")
 async def analysis_or_predict_question(session: SessionDep, current_user: CurrentUser,
                                        current_assistant: CurrentAssistant, chat_record_id: int,
-                                       action_type: str = Path(...,
+                                       action_type: str = Path(..., pattern="^(analysis|predict)$",
                                                                description=f"{PLACEHOLDER_PREFIX}analysis_or_predict_action_type")):
     return await analysis_or_predict(session, current_user, chat_record_id, action_type, current_assistant)
 

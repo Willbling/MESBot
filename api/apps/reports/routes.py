@@ -15,6 +15,8 @@ from apps.datasource.models.datasource import CoreDatasource, CoreTable
 from apps.system.schemas.permission import SqlbotPermission, require_permissions
 from common.core.deps import SessionDep, CurrentUser, Trans
 from common.utils.embedding_threads import fill_report_embeddings
+from apps.reports.rules import Edit, RuleSet
+from apps.reports.guidance import GuidanceEdit, GuidanceSet
 from apps.reports.catalog import COLUMNS, DATASOURCE_COLUMN, export_reports, read_reports, report_template, search_text
 from apps.datasource.schema_health import (datasource_schema, inspect_schema, report_dependencies, report_health,
                             report_status_context, table_key)
@@ -381,6 +383,37 @@ def scoped(session, user, ds_id):
         ReportExample.oid == user.oid, ReportExample.datasource == ds_id)
 
 
+@router.get("/guidance")
+@require_permissions(permission=manage_workspace)
+async def list_guidance(session: SessionDep, current_user: CurrentUser):
+    saved = session.get(GuidanceSet, current_user.oid)
+    return {"version": saved.version, "rules": saved.rules} if saved else {"version": 0, "rules": []}
+
+
+@router.put("/guidance")
+@require_permissions(permission=manage_workspace)
+async def save_guidance(session: SessionDep, current_user: CurrentUser, form: GuidanceEdit):
+    result = write_guidance(session, current_user.oid, form)
+    session.commit()
+    return result
+
+
+def write_guidance(session, oid, form):
+    ids = {source for rule in form.rules for source in rule.sources}
+    if ids and set(session.scalars(select(CoreDatasource.id).where(
+            CoreDatasource.oid == oid, CoreDatasource.id.in_(ids)))) != ids:
+        raise HTTPException(404)
+    values = [r.model_dump() for r in form.rules]
+    if form.version == 0:
+        stmt = insert(GuidanceSet).values(oid=oid, version=1, rules=values).on_conflict_do_nothing()
+    else:
+        stmt = update(GuidanceSet).where(GuidanceSet.oid == oid, GuidanceSet.version == form.version).values(
+            version=form.version + 1, rules=values)
+    if session.scalar(stmt.returning(GuidanceSet.oid)) is None:
+        raise HTTPException(409)
+    return {"version": form.version + 1, "rules": values}
+
+
 @router.get("/{ds_id}")
 @require_permissions(permission=manage)
 async def reports(session: SessionDep, current_user: CurrentUser, ds_id: int):
@@ -421,3 +454,49 @@ async def set_state(session: SessionDep, current_user: CurrentUser, ds_id: int, 
     if enabled:
         fill_report_embeddings()
     return enabled
+
+
+@router.get("/{ds_id}/rules")
+@require_permissions(permission=manage)
+async def list_rules(session: SessionDep, current_user: CurrentUser, ds_id: int):
+    scoped(session, current_user, ds_id)
+    saved = session.scalar(select(RuleSet).where(RuleSet.datasource == ds_id, RuleSet.oid == current_user.oid))
+    from apps.reports.rules import active_schema_rules
+    return {"version": saved.version, "rules": active_schema_rules(saved.rules)} if saved else {"version": 0, "rules": []}
+
+
+class CombinedEdit(Edit):
+    guidance: GuidanceEdit | None = None
+
+
+@router.put("/{ds_id}/rules")
+@require_permissions(permission=manage)
+async def save_rules(session: SessionDep, current_user: CurrentUser, ds_id: int, form: CombinedEdit):
+    from apps.reports.actions import compile_rule, INVALID
+    from apps.reports.relations import Catalog
+
+    ds = session.scalar(select(CoreDatasource).where(CoreDatasource.id == ds_id,
+                        CoreDatasource.oid == current_user.oid).with_for_update())
+    if not ds:
+        raise HTTPException(404)
+    current = session.get(RuleSet, ds_id)
+    if (current and current.oid != current_user.oid) or form.version != (current.version if current else 0):
+        raise HTTPException(409)
+    try:
+        catalog = Catalog.load(session, current_user, ds)
+        for rule in form.rules:
+            if rule.enabled:
+                compile_rule(rule, form.version + 1, catalog)
+    except INVALID:
+        raise HTTPException(400) from None
+    values = [rule.model_dump() for rule in form.rules]
+    if not current:
+        current = RuleSet(datasource=ds_id, oid=current_user.oid, version=0, rules=[])
+        session.add(current)
+    current.version += 1
+    current.rules = values
+    result = {"version": form.version + 1, "rules": values}
+    if getattr(form, "guidance", None) is not None:
+        result["guidance"] = write_guidance(session, current_user.oid, form.guidance)
+    session.commit()
+    return result

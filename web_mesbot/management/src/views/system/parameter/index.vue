@@ -72,7 +72,7 @@ const state = reactive({
 provide('parameterForm', state.parameterForm)
 const workflowDefaults = {
   main_rows: 1000, count_total: true, count_seconds: 30, summary: true, metrics: true,
-  details: true, detail_rows: 100, detail_mb: 1,
+  business_rules: true, details: true, detail_rows: 100, detail_mb: 1,
   mode: 'preset_roles', headers: 'auto', auto_chart: false,
   completion: true, history: true, synonyms: true, reports: true, catalog: true,
   terms: true, examples: true, supplement: true, diagnosis: true,
@@ -86,7 +86,7 @@ const limits = ['attempts', 'completion_seconds', 'keywords_seconds', 'diagnosis
 const budgets = ['completion_thinking', 'completion_output', 'keywords_thinking', 'keywords_output']
 function useTemplate(template: string) {
   if (mesReview) return
-  Object.assign(workflow, workflowDefaults, { mode: workflow.mode })
+  Object.assign(workflow, workflowDefaults, { mode: workflow.mode, details: workflow.details, business_rules: workflow.business_rules })
   const quick = template === 'quick'
   embeddingForm['embedding.keyword_enabled'] = !quick
   if (quick || template === 'reportFirst') {
@@ -335,6 +335,17 @@ onMounted(() => {
             </div>
           </div>
           <p class="hint">{{ t('workflow.chartHint') }}</p>
+          <div v-if="workflow.mode === 'preset_roles'" class="option-grid">
+            <div>{{ t('workflow.businessRules') }}
+              <el-switch data-mes-write v-model="workflow.business_rules" :disabled="mesReview"
+                :aria-label="t('workflow.businessRules')" />
+            </div>
+            <div>{{ t('workflow.details') }}
+              <el-switch data-mes-write v-model="workflow.details" :disabled="mesReview"
+                :aria-label="t('workflow.details')" />
+            </div>
+          </div>
+          <p v-if="workflow.mode === 'preset_roles'" class="hint">{{ t('workflow.ruleHint') }}</p>
         </div>
         <div class="option-group">
           <strong>{{ t('workflow.enrich') }}</strong>
@@ -362,7 +373,7 @@ onMounted(() => {
           <summary>{{ t('workflow.advanced') }}</summary>
           <template v-if="workflow.mode === 'preset_roles'">
             <div class="option-grid">
-              <div v-for="key in ['count_total','summary','metrics','details']" :key="key">{{ t('workflow.' + key) }}
+              <div v-for="key in ['count_total','summary','metrics']" :key="key">{{ t('workflow.' + key) }}
                 <el-switch data-mes-write v-model="workflow[key]" :aria-label="t('workflow.' + key)"
                   :disabled="mesReview || (key === 'metrics' && !workflow.summary) || (key === 'count_total' && !state.parameterForm['chat.limit_rows'])" />
               </div>

@@ -217,3 +217,15 @@ def test_chat_details_use_active_workspace(chat_app, suffix):
     assert response.json()["records"][0]["id"] == OTHER_RECORD
     if suffix:
         assert response.json()["records"][0]["data"]["data"] == RESULT["data"]
+
+
+@pytest.mark.parametrize("user,workspace", [(OTHER_USER,WORKSPACE),(OWNER,OTHER_WORKSPACE)])
+@pytest.mark.parametrize("suffix", ["links/0/0", "details"])
+def test_retired_actions_never_query_records(chat_app,monkeypatch,user,workspace,suffix):
+    client,_=chat_app
+    driver=Mock()
+    monkeypatch.setattr("apps.db.db.exec_sql",driver)
+    response=client.post(f"/chat/record/{RECORD}/{suffix}",
+        headers={"test-user":str(user),"test-workspace":str(workspace)},json={"sql":"SELECT 1"})
+    assert response.status_code == (404 if suffix.startswith("links/") else 422)
+    driver.assert_not_called()

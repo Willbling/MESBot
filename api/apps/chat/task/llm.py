@@ -1871,10 +1871,20 @@ class LLMService:
             result["data"] = _data
 
             self.check_stop()
+            schema = None
             if (flow and in_chat and self.preset.mode == "preset_roles"
                     and finish_step.value > ChatFinishStep.QUERY_DATA.value):
+                schema = flow.build_table(result)
+                self.check_stop()
                 from apps.agent.tools.report_total import report_result
                 result["report"] = report_result(flow, self, _data or [])
+                if self.workflow_state.knowledge:
+                    from apps.reports.actions import apply_knowledge
+                    apply_knowledge(self, _session, result)
+                    if result["report"].get("added"):
+                        from apps.reports.actions import enriched_schema
+                        schema = enriched_schema(schema, result["report"]["added"], self.preset.headers)
+                        self.workflow_state.schema = schema
                 self.check_stop()
             self.save_sql_data(session=_session, data_obj=result)
             if in_chat:
@@ -1910,7 +1920,8 @@ class LLMService:
             # Table metadata is independent of the optional chart model. Preserve the
             # existing chart envelope so old clients, history and exports share the mapping.
             if flow:
-                schema = flow.build_table(result)
+                if schema is None:
+                    schema = flow.build_table(result)
                 self.check_stop()
                 save_chart(session=_session, chart=orjson.dumps(schema).decode(), record_id=self.record.id)
             if flow and not self.preset.auto_chart:

@@ -174,17 +174,24 @@ def test_failure_and_stop(monkeypatch):
     assert s.execute_sql.call_count == 2
 
 
+def test_no_click_endpoints():
+    from apps.chat.api.chat import router
+    assert not any(route.path.endswith("/details") or "/links/" in route.path for route in router.routes)
+
+
 @pytest.mark.parametrize("source", [
     SQL,
     f"SELECT x.month,x.total FROM (SELECT * FROM ({SQL}) q) x LIMIT 1000",
     f"WITH src AS ({SQL}) SELECT * FROM src",
 ])
 def test_worksheet_and_scope(monkeypatch, source):
+    monkeypatch.setattr('apps.agent.config.load_preset',lambda _:NS(details=True, mode='preset_roles'))
     ctx = context(monkeypatch)
     ctx.service.executed_sql = source
     user = ctx.service.current_user
     report = {"version":1,"reached":True,"total":23,**report_details(ctx,rows=PRIMARY)}
     assert ctx.service.executed_sql == source
+    ctx.service.execute_sql.assert_called_once()
     assert report["count"] == len(report["rows"]) == 3
     assert "rows" in visible_report(report,ctx.session,user)
     assert "scope" not in visible_report(report,ctx.session,user)
@@ -207,3 +214,24 @@ def test_worksheet_and_scope(monkeypatch, source):
         assert book["EVENTS"]["D4"].value == 0
         monkeypatch.setattr("apps.datasource.crud.permission.get_row_permission_filters",lambda *a,**k:[{}])
         assert len(load_workbook(BytesIO(asyncio.run(download()))).sheetnames) == 1
+
+
+def test_disabled_details_hide_actions_and_snapshots(monkeypatch):
+    monkeypatch.setattr("apps.agent.config.load_preset", lambda _: NS(details=False))
+    report = dict(raw_scope=[], links=[{}], groups=[{}], rows=[[1]], columns=[], version=1)
+    assert visible_report(report, Mock(), Mock()) == {"version": 1}
+
+
+def test_export_main_only_excludes_rule_columns():
+    async def download():
+        response = await export_excel.__wrapped__(Mock(), Mock(), 1, 2, Mock(), main_only=True)
+        return b"".join([part async for part in response.body_iterator])
+
+    saved = {"data": [{"job": "001", "sku": "A"}],
+             "report": {"version": 1, "added": [{"value": "sku"}]}}
+    with patch("apps.chat.api.chat.get_chat_record_for_user", return_value=NS(predict_record_id=None)), \
+         patch("apps.chat.api.chat.get_chat_chart_data", return_value=saved), \
+         patch("apps.chat.api.chat.get_chart_config", return_value={"columns": [{"value": "job", "name": "工单号"}]}):
+        book = load_workbook(BytesIO(asyncio.run(download())))
+        assert book.sheetnames == ["Sheet1"]
+        assert list(book.active.values) == [("工单号",), ("001",)]

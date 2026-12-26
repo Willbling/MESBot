@@ -256,7 +256,7 @@ class RecoveryTests(unittest.TestCase):
         history = get_chat_log_history(self.session, 2, self.user, public=True)
         self.assertEqual(history.execution_mode, "preset")
         self.assertEqual(history.execution_status, "success")
-        self.assertEqual(history.execution_meta, {"trace_version": 2, "retry_count": 1, "sql_execution_count": 2})
+        self.assertEqual(history.execution_meta, {"trace_version": 2, "retry_count": 1, "sql_execution_count": 2, "rule_usage": []})
         self.assertEqual([s.step_index for s in history.steps], [1, 2, 3, 4])
         self.assertEqual([s.attempt_no for s in history.steps], [1, 1, 2, 2])
         self.assertEqual([s.status for s in history.steps], ["success", "failed", "success", "success"])
@@ -405,3 +405,73 @@ class RecoveryTests(unittest.TestCase):
         self.assertIn("请确认工单字段", context)
         self.assertIn("用 WO_ID", context)
         self.assertEqual(self.service.chat_question.question, "用 WO_ID")
+
+
+    def test_model_sql_runs_before_configured_lookup_and_history(self):
+        import orjson
+        from contextlib import ExitStack
+        from unittest.mock import Mock
+        from apps.agent.config import PresetConfig
+        from apps.agent.tracing import ExecutionTrace
+        from apps.chat.curd.chat import get_chart_data_with_user, format_json_data
+        from apps.reports.rules import Rule
+        from apps.reports.actions import Action
+
+        s = self.service
+        s.preset = PresetConfig(details=False)
+        s.execution_trace = ExecutionTrace()
+        s.execution_status = None
+        s.chat_question.chat_id = 1
+        s.chat_question.question = "按批次汇总到货数量"
+        s.out_ds_instance = None
+        s.ds.oid, s.ds.enabled = 1, True
+        s.record.datasource = s.ds.id
+        self.session.commit()
+        rule = Rule(kind="lookup",name="批次名称",field="LOT_ID",output="LOT_NAME",
+                    path=[dict(table="LOTS",key="LOT_ID",value="LOT_NAME")])
+        catalog = Mock()
+        catalog.source.return_value = "TEST.LOTS"
+        catalog.stamp.return_value = "scope"
+        events = []
+
+        def generate(session):
+            events.append("model")
+            self.assertIn("LOT_ID", str(s.sql_message))
+            log = s._start_step(session=session, record_id=2, operate=OperationEnum.GENERATE_SQL)
+            s.current_logs[OperationEnum.GENERATE_SQL] = s._end_step(session=session,log=log,
+                token_usage={"total_tokens":123}, full_message=[])
+            yield {"content": orjson.dumps({"success": True, "sql":"SELECT LOT_ID, COUNT(*) AS qty FROM T GROUP BY LOT_ID",
+                "tables":["T"],"chart-type":"table"}).decode()}
+
+        def execute(**kwargs):
+            events.append("main")
+            return {"fields":["lot_id","qty"],"data":[{"lot_id":"X","qty":4}]}
+
+        def dimension(**kwargs):
+            events.append("lookup")
+            self.assertEqual(kwargs["bind_values"],{"k0":"X"})
+            return {"data":[{"source_key":"X","mapped_value":"甲","issue":0}]}
+
+        with ExitStack() as stack:
+            for method in ("complete_question","prepare_keywords","filter_terminology_template",
+                           "filter_training_template","filter_custom_prompts","init_messages","validate_history_ds"):
+                stack.enter_context(patch.object(s,method,return_value=None))
+            stack.enter_context(patch.object(s,"generate_sql",generate))
+            for path,value in [("apps.chat.task.llm.session_maker",self.session),
+                               ("apps.chat.task.llm.check_connection",True),
+                               ("apps.chat.task.llm.is_normal_user",False),
+                               ("apps.reports.actions.load_knowledge",[Action(rule,1,["LOTS"])]),
+                               ("apps.reports.actions.Catalog.load",catalog),
+                               ("apps.datasource.crud.datasource.get_ds",s.ds)]:
+                stack.enter_context(patch(path,return_value=value))
+            stack.enter_context(patch("apps.chat.task.llm.exec_sql",execute))
+            stack.enter_context(patch("apps.db.db.exec_sql",dimension))
+            chunks=list(s.run_task(finish_step=ChatFinishStep.GENERATE_CHART))
+            self.assertIn('"finish"',chunks[-1],chunks)
+            self.assertEqual(events,["model","main","lookup"])
+            data=get_chart_data_with_user(self.session,self.user,2)
+            self.assertEqual(format_json_data(data,self.session,self.user)["data"][0]["lot_name"],"甲")
+            chart=orjson.loads(self.session.get(ChatRecord,2).chart)
+            self.assertEqual(chart["columns"][-1]["name"],"批次名称")
+            catalog.stamp.return_value="changed"
+            self.assertEqual(format_json_data(data,self.session,self.user)["data"],[])

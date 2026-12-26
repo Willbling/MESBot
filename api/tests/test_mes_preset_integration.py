@@ -22,6 +22,36 @@ def test_fixed_mes_prompt_and_execution(table_environment, monkeypatch, keywords
     assert original == run_preset(table_environment, monkeypatch, keywords, mode, "preset_roles")
 
 
+def test_optional_modules_off(table_environment, monkeypatch):
+    database, client, _ = table_environment
+    assert save(client, [{"pkey": "workflow." + key, "pval": False}
+                         for key in ("business_rules", "details")]).status_code == 200
+    run_preset(table_environment, monkeypatch, False, "table", "preset_roles")
+    with Session(database) as session:
+        record = session.exec(select(ChatRecord).order_by(ChatRecord.id.desc())).first()
+        assert "rule_usage" not in record.execution_meta
+        steps = session.exec(select(ChatLog).where(ChatLog.pid == record.id).order_by(ChatLog.step_index)).all()
+        assert not any(step.tool_name in ("rule_lookup", "report_details", "detail_click") for step in steps)
+        assert [step.tool_name for step in steps][-2:] == ["execute_sql", "build_result_schema"]
+
+
+def test_guidance_reaches_sql_and_audit(table_environment, monkeypatch):
+    from apps.reports.guidance import GuidanceSet
+    database, _, ds_id = table_environment
+    GuidanceSet.__table__.create(database)
+    with Session(database) as session:
+        session.add(GuidanceSet(oid=1, version=2, rules=[
+            dict(name="Regions", text="Include visible regions", sources=[ds_id], keywords=["sales"]),
+            dict(name="Inactive", text="Do not include me", sources=[ds_id], enabled=False)]))
+        session.commit()
+    requests, *_ = run_preset(table_environment, monkeypatch, False, "quick", "preset_roles")
+    prompt = str(requests[-1])
+    assert "Include visible regions" in prompt and "Do not include me" not in prompt
+    with Session(database) as session:
+        latest = session.exec(select(ChatRecord).order_by(ChatRecord.id.desc())).first()
+        assert [r["status"] for r in latest.execution_meta["rule_usage"]] == ["prompt", "disabled"]
+
+
 def run_preset(table_environment, monkeypatch, keywords, mode, version):
     class FixedTime(datetime):
         @classmethod
@@ -168,6 +198,9 @@ def test_detail_roundtrip(table_environment, monkeypatch, capped, wrapped):
         log = session.exec(select(ChatLog).where(ChatLog.pid == record.id,
                                                  ChatLog.tool_name == "report_details")).one()
         assert log.step_meta["stage"] == "details"
+        mapping = session.exec(select(ChatLog).where(ChatLog.pid == record.id,
+                                                     ChatLog.tool_name == "build_result_schema")).one()
+        assert mapping.step_index < log.step_index
         def history():
             chat = get_chat_with_records_with_data(session,record.chat_id,service.current_user,None)
             return chat.records[-1]["data"]["report"]

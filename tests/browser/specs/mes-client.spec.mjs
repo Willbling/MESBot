@@ -42,7 +42,7 @@ test('预设工作流默认关闭图表，预算折叠，保存后保留检索�
   await frame.locator('summary').filter({hasText:'详细参数'}).click()
   await expect(timeout).toBeVisible()
   await expect(frame.getByText('主表最大行数',{exact:false}).first()).toBeVisible()
-  const detailsSwitch = frame.locator('input[aria-label="明细查询总开关（原表、主从及字段联动）"]')
+  const detailsSwitch = frame.locator('input[aria-label="原表明细快照"]')
   const ruleSwitch = frame.locator('input[aria-label="业务规则总开关"]')
   await expect(ruleSwitch).toBeChecked()
   await ruleSwitch.locator('..').locator('.ed-switch__core').click()

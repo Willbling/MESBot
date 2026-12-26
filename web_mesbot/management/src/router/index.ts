@@ -6,6 +6,7 @@ const router = createRouter({
   routes: [
     { path: '/ds/index', component: () => import('@/views/ds/Datasource.vue') },
     { path: '/set/member', component: () => import('@/views/system/member/index.vue') },
+    { path: '/set/rules', component: () => import('@/views/system/BusinessRules.vue') },
     { path: '/set/reports', component: () => import('@/views/system/ReportExamples.vue') },
     { path: '/set/professional', component: () => import('@/views/system/professional/index.vue') },
     { path: '/set/training', component: () => import('@/views/system/training/index.vue') },
