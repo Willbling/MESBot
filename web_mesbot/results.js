@@ -87,14 +87,6 @@ export function reportViews({element, data, chart, status, showSql}) {
   }
   const summary = element('p',text,'report-summary')
   summary.hidden = report.summary === false && !reached
-  const details = element('section', null, 'report-details')
-  if (!Array.isArray(report.groups) || !Array.isArray(report.rows) || !Array.isArray(report.columns)) {
-    return {summary, details}
-  }
-  const n = report.rows.length
-  const joined = report.groups.length > 1
-  let scope = report.aggregate ? '按原筛选条件另查的分组前记录' : '按原筛选条件另查的记录'
-  scope += report.truncated ? '，仅展示前 ' + n + ' 行，结果已截断。' : '，共 ' + n + ' 行。'
   if (report.metrics !== false && Number.isSafeInteger(report.count) && report.count_key) {
     const key = Object.keys(rows[0] || {}).find(k => k.toLowerCase() === report.count_key)
     if (rows.length > 1 && key) {
@@ -104,6 +96,14 @@ export function reportViews({element, data, chart, status, showSql}) {
         (top.length > 1 ? '（' + top.length + ' 组并列）' : '') + '。'
     }
   }
+  const details = element('section', null, 'report-details')
+  if (!Array.isArray(report.groups) || !Array.isArray(report.rows) || !Array.isArray(report.columns)) {
+    return {summary, details}
+  }
+  const n = report.rows.length
+  const joined = report.groups.length > 1
+  let scope = report.aggregate ? '按原筛选条件另查的分组前记录' : '按原筛选条件另查的记录'
+  scope += report.truncated ? '，仅展示前 ' + n + ' 行，结果已截断。' : '，共 ' + n + ' 行。'
   if (Number.isSafeInteger(report.count) && !report.truncated) {
     scope += report.count === n ? '明细行数与统计合计一致。' : '明细行数与统计合计不一致，请核对查询时间与范围。'
   }
@@ -142,7 +142,7 @@ export function reportViews({element, data, chart, status, showSql}) {
       block.append(resultView({element,...materialize(),status,sql:showSql && report.sql}))
     }
     block.ontoggle = show
-    block.open = !i && report.aggregate && !joined
+    block.open = false
     details.append(block)
     show()
   })
@@ -399,7 +399,7 @@ export function resultView({element, data, chart, sql, excel, status, detail=fal
 
   const tableButton = tool('表格','table',() => { type = 'table'; render() })
   if (compact) {
-    const switcher = tool(detail ? '切换为略（主表）' : '切换为详（全部关联字段）',
+    const switcher = tool(detail ? '切换为略（主表）' : '切换为详（原表明细）',
       detail ? '略' : '详', compact.switchView)
     switcher.classList.add('density-switch')
     if (!compact.available) {

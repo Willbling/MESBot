@@ -57,7 +57,9 @@ test('反馈表单、附件、历史状态与失败回答', async ({page}) => {
   await expect(time).toHaveCSS('color','rgb(114, 116, 123)')
   const actionBounds = await actions.first().boundingBox()
   const stamp = await time.boundingBox()
-  expect(Math.abs(actionBounds.x + actionBounds.width - stamp.x - stamp.width)).toBeLessThan(1)
+  const inspect = await actions.first().getByRole('button',{name:'执行详情'}).boundingBox()
+  expect(inspect.x).toBeGreaterThanOrEqual(stamp.x + stamp.width - 1)
+  expect(Math.abs(actionBounds.x + actionBounds.width - inspect.x - inspect.width)).toBeLessThan(1)
   const btn = (i,name) => actions.nth(i).getByRole('button',{name,exact:true})
   for (const label of ['点赞','点踩','反馈']) {
     const button = btn(0,label)

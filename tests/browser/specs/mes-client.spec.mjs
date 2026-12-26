@@ -42,7 +42,13 @@ test('预设工作流默认关闭图表，预算折叠，保存后保留检索�
   await frame.locator('summary').filter({hasText:'详细参数'}).click()
   await expect(timeout).toBeVisible()
   await expect(frame.getByText('主表最大行数',{exact:false}).first()).toBeVisible()
-  await expect(frame.locator('input[aria-label="自动查询关联明细"]')).toBeChecked()
+  const detailsSwitch = frame.locator('input[aria-label="明细查询总开关（原表、主从及字段联动）"]')
+  const ruleSwitch = frame.locator('input[aria-label="业务规则总开关"]')
+  await expect(ruleSwitch).toBeChecked()
+  await ruleSwitch.locator('..').locator('.ed-switch__core').click()
+  await expect(detailsSwitch).toBeChecked()
+  await detailsSwitch.locator('..').locator('.ed-switch__core').click()
+  await expect(detailsSwitch).not.toBeChecked()
   await frame.locator('summary').filter({hasText:'参数模板'}).click()
   await frame.getByText('快速问数',{exact:true}).click()
   await chart.locator('..').locator('.ed-switch__core').click()
@@ -52,6 +58,8 @@ test('预设工作流默认关闭图表，预算折叠，保存后保留检索�
   expect(values).toEqual(expect.arrayContaining([{pkey:'embedding.table_count',pval:'17'},
     {pkey:'workflow.completion',pval:'false'},{pkey:'embedding.keyword_enabled',pval:'false'}]))
   expect(values).toContainEqual({pkey:'workflow.mode',pval:'preset_roles'})
+  expect(values).toContainEqual({pkey:'workflow.details',pval:'false'})
+  expect(values).toContainEqual({pkey:'workflow.business_rules',pval:'false'})
   await open()
   await expect(chart).toHaveAttribute('aria-checked','true')
   await expect(current).toBeChecked()
@@ -252,12 +260,8 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
   await expect(page.locator('.fb-actions time')).toHaveCSS('font-size','13.5px')
   const steps = page.locator('.execution-steps')
   await expect(steps).toHaveJSProperty('open',false)
-  await expect(steps).toBeVisible()
-  await steps.locator(':scope > summary').click()
-  await expect(page.getByText('匹配数据表 · 2 张表 · 完成')).toBeVisible()
-  await expect(page.getByText('匹配报表 · 3 份报表 · 完成')).toHaveCSS('font-weight','400')
-  await expect(page.getByText('匹配术语 · 0 个术语 · 完成')).toBeVisible()
-  await expect(page.getByText('匹配 SQL 示例 · 2 条示例 · 完成')).toBeVisible()
+  await expect(steps).toBeHidden()
+  await expect(page.locator('.answer-time + [aria-label="执行详情"]')).toBeVisible()
   await page.getByRole('button',{name:'执行详情'}).click()
   const dialog = page.getByRole('dialog',{name:'执行详情'})
   await expect(dialog.getByText('匹配术语 · 0 个术语')).toBeVisible()
@@ -304,9 +308,10 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
   await expect(dialog).toBeHidden()
   await expect(page.locator('.usage-bar')).toContainText('消耗 Tokens 12,345耗时 3 s')
   await expect(page.locator('.usage-bar > span')).toHaveText(['消耗 Tokens 12,345','耗时 3 s'])
-  await expect(page.locator('.usage-bar > span').first()).toBeVisible()
+  await expect(page.locator('.usage-bar')).toBeHidden()
   await expect(page.locator('.result-panel th button')).toHaveText(['产线','数量'])
   await page.getByRole('button',{name:'执行详情'}).click()
+  await openMainTable(dialog)
   await dialog.getByRole('button',{name:'查看 SQL'}).click()
   await expect(page.locator('.result-sql:popover-open').getByText('SELECT 7 AS qty',{exact:true})).toBeVisible()
   await page.locator('.result-sql:popover-open').getByRole('button',{name:'关闭'}).click()
@@ -361,7 +366,7 @@ test('在同一会话逐轮切换模型并展示真实事件类型', async ({pag
   await expect(page.getByText('ORA-00937: not a single-group group function')).toBeVisible()
   await expect(page.getByText('ORA-00937: not a single-group group function')).toHaveClass('error')
   await expect(steps.last()).toHaveJSProperty('open',false)
-  await expect(steps.first()).toHaveJSProperty('open',true)
+  await expect(steps.first()).toBeHidden()
   await expect(page.locator('.turn').first().locator('.answer-view table')).toBeVisible()
   await expect(page.getByText(/原因分析|处理建议/)).toHaveCount(0)
   expect(payloads).toEqual([
@@ -456,7 +461,6 @@ test('长日志分批输出时保留阅读位置、折叠选择和气泡边界',
   await expect(page.locator('.fb-actions')).toBeInViewport()
   await checkBounds()
   if (process.env.MES_LAYOUT_CAPTURE) {
-    await page.locator('.execution-steps > summary').click()
     await page.locator('#chat-scroll').evaluate(node => node.scrollTop = node.scrollHeight)
     await page.screenshot({path:'output/table-layout.png'})
   }
@@ -714,7 +718,7 @@ test('历史按最近活动分组，置顶在刷新后保留，搜索只查会�
   await expect(page.locator('#title')).toHaveText('周维修统计')
 })
 
-test('知识库切换三个管理页，参数配置使用独立入口', async ({page}) => {
+test('知识库切换四个管理页，参数配置使用独立入口', async ({page}) => {
   await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
   let oid = '1'
   const spaces = [{id:'1',name:'空间甲'}, {id:'2',name:'空间乙'}]
@@ -752,7 +756,7 @@ test('知识库切换三个管理页，参数配置使用独立入口', async ({
   await expect(knowledge).toHaveAttribute('aria-pressed','true')
   const nav=page.getByRole('navigation',{name:'知识库',exact:true})
   await expect(nav).toHaveText('')
-  for (const [label,path] of [['报表示例','reports'],['术语配置','professional'],['SQL 示例库','training']]) {
+  for (const [label,path] of [['报表示例','reports'],['业务规则','rules'],['术语配置','professional'],['SQL 示例库','training']]) {
     const button = nav.getByRole('button',{name:label,exact:true})
     await button.click()
     await expect(button).toHaveAttribute('aria-pressed','true')
@@ -1001,11 +1005,16 @@ test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', 
   const editor = frame.getByRole('dialog',{name:'编辑报表示例'})
   await expect(editor.getByLabel('主查询 SQL',{exact:true})).toHaveValue('SELECT 1')
   await expect(editor.getByLabel('明细查询 SQL',{exact:true})).toHaveValue('SELECT 2')
+  const masterDetail = editor.getByRole('switch',{name:/主从报表/})
+  await expect(masterDetail).not.toBeChecked()
+  await masterDetail.locator('..').locator('.ed-switch__core').click()
+  await expect(masterDetail).toHaveAttribute('aria-checked','true')
   await editor.getByLabel('涉及的数据表',{exact:true}).fill('SAJET.T_DETAIL')
   await editor.getByLabel('报表名称',{exact:true}).fill('修改过的名称')
   await editor.getByRole('button',{name:'保存',exact:true}).click()
   await expect(frame.getByText('修改过的名称',{exact:true})).toBeVisible()
   expect(saves).toBe(1)
+  expect(sample.MASTER_DETAIL).toBe('Y')
   await frame.getByPlaceholder('搜索名称、编号或描述').fill('没有的报表')
   await frame.getByPlaceholder('搜索名称、编号或描述').press('Enter')
   await expect(frame.getByText('修改过的名称',{exact:true})).toHaveCount(0)
@@ -1255,6 +1264,7 @@ test('饼图保留原色，切换表格仅高亮工具图标', async ({page}) =>
   await main.getByTitle('表格',{exact:true}).click()
   await expect(main.getByRole('table')).toBeVisible()
   await page.getByRole('button',{name:'执行详情'}).click()
+  await openMainTable(page.locator('.execution-dialog'))
   const plot = page.locator('.execution-dialog .result-plot')
   const chartStage = page.locator('.execution-dialog .trace-stage').filter({hasText:'生成图表'})
   await expect(page.locator('.execution-dialog .result-tools button').first()).toHaveAccessibleName('表格')
@@ -1354,12 +1364,19 @@ test('明细显示形状和原列名，合计核对、截断和回退分别展�
   await page.locator('.result-full .density-switch').click()
   await expect(page.locator('.result-full th')).toHaveText(['总次数'])
   await page.getByRole('button',{name:'退出全屏'}).click()
-  await first.getByRole('button',{name:'执行详情'}).click()
+  await first.locator('xpath=following-sibling::*[1]').getByRole('button',{name:'执行详情'}).click()
   const drawer = page.locator('.execution-dialog')
-  await expect(drawer.locator('.detail-results')).toHaveJSProperty('open',true)
+  const queryGroup = drawer.locator('.trace-stage').filter({has:page.locator('.main-result')})
+  if (!await queryGroup.evaluate(el=>el.open)) await queryGroup.locator(':scope > summary').click()
+  await expect(drawer.locator('.main-result')).toHaveJSProperty('open',false)
+  await drawer.locator('.main-result > summary').click()
+  const rawGroup = drawer.locator('.trace-stage').filter({has:page.locator('.report-details')})
+  if (!await rawGroup.evaluate(el=>el.open)) await rawGroup.locator(':scope > summary').click()
+  await expect(drawer.locator('.detail-results:not(.main-result)')).toHaveJSProperty('open',true)
   const panel = drawer.locator('.report-details')
   await expect(panel).toContainText('明细行数与统计合计一致')
   await expect(panel.locator('details')).toHaveCount(3)
+  await expect(panel.locator('details[open]')).toHaveCount(0)
   await panel.getByText(/全部关联字段/).click()
   await expect(panel.locator('tbody tr').first().locator('td')).toHaveText(['0001','<b>值</b>'])
   await expect(panel.locator('b')).toHaveCount(0)
@@ -1399,14 +1416,14 @@ test('明细显示形状和原列名，合计核对、截断和回退分别展�
   await panel.getByText(/关联表 · 工序/).click()
   await expect(panel.locator('details').last().locator('th')).toHaveText(['工序名称'])
   await drawer.getByRole('button',{name:'关闭'}).click()
-  await turns.nth(1).getByRole('button',{name:'执行详情'}).click()
+  await turns.nth(1).locator('xpath=following-sibling::*[1]').getByRole('button',{name:'执行详情'}).click()
   await expect(panel).toContainText('已截断')
   await expect(panel).not.toContainText('合计一致')
   await drawer.getByRole('button',{name:'关闭'}).click()
   await expect(turns.last().locator('.density-switch')).toBeDisabled()
-  await turns.last().getByRole('button',{name:'执行详情'}).click()
+  await turns.last().locator('xpath=following-sibling::*[1]').getByRole('button',{name:'执行详情'}).click()
   await expect(drawer.getByText('明细未能加载',{exact:true})).toHaveCount(1)
-  await expect(drawer.locator('.detail-results')).toHaveCount(0)
+  await expect(drawer.locator('.detail-results:not(.main-result)')).toHaveCount(0)
   await expect(turns.last().locator('.result-panel td')).toHaveText('2')
 })
 
@@ -1493,15 +1510,15 @@ test('新版步骤跨重试、重放和历史重新打开保持一致，旧对�
     await expect(turn.locator('.result-panel th button')).not.toHaveAttribute('aria-description', /T\.QTY/)
     const summary = turn.locator('.execution-steps > summary')
     await expect(summary).toContainText('已完成 · 修正 1 次')
-    await expect(summary).toBeVisible()
-    await summary.click()
-    await expect(turn.locator('.process-stage').last()).toBeVisible()
-    await turn.getByRole('button',{name:'执行详情'}).click()
+    await expect(summary).toBeHidden()
+    await expect(turn.locator('.report-summary + .answer-view')).toBeVisible()
+    await turn.locator('xpath=following-sibling::*[1]').getByRole('button',{name:'执行详情'}).click()
     await expect(turn.locator('.process-stage')).toHaveCount(3)
     await expect(turn.locator('.process-stage').last()).toContainText('第 2 次成功，返回 1 行')
     const query = page.locator('.execution-dialog .trace-stage').filter({hasText:'查询数据'})
     await expect(query).toHaveJSProperty('open',false)
     await query.locator(':scope > summary').click()
+    await query.locator('.main-result > summary').click()
     await expect(query.locator('td')).toHaveText('17')
     await expect(query.locator('td')).toBeVisible()
     await expect(turn.locator('.execution-steps')).not.toContainText(/整理报表|整理结果字段|字段映射/)
@@ -1519,6 +1536,7 @@ test('新版步骤跨重试、重放和历史重新打开保持一致，旧对�
     await expect.poll(() => page.evaluate(() => window.copiedIds)).toBe(expected)
     await expect(dialog.locator('.execution-stats strong').first()).toHaveText('300')
     await expect(dialog.locator('.trace-stage')).toHaveCount(3)
+    await expect(dialog.locator('.rule-picks')).toHaveCount(0)
     await expect(dialog.locator('[data-step-id]')).toHaveCount(7)
     await dialog.getByText('本轮工作流配置').click()
     await expect(dialog.getByText(/自动生成图表 · 关闭/)).toBeVisible()
@@ -1532,7 +1550,7 @@ test('新版步骤跨重试、重放和历史重新打开保持一致，旧对�
     await expect(dialog).toHaveCount(0)
   }
   const old = page.locator('.turn').last()
-  await old.getByRole('button',{name:'执行详情'}).click()
+  await old.locator('xpath=following-sibling::*[1]').getByRole('button',{name:'执行详情'}).click()
   await expect(page.locator('.execution-dialog')).toContainText('暂无步骤日志')
   await expect(page.locator('.execution-dialog .result-panel td')).toHaveText('17')
   await expect(old.locator('.result-panel td')).toHaveText('17')
@@ -1934,9 +1952,11 @@ test('有图的历史记录仅在生成图表步骤和主表提供图表切换',
   await page.getByRole('button',{name:'执行详情'}).click()
   const stages = page.locator('.execution-dialog .trace-stage')
   await expect(stages).toHaveCount(2)
+  await expect(page.locator('.rule-picks')).toHaveCount(0)
   await expect(stages.first().locator(':scope > summary')).toContainText('查询数据')
   await expect(stages.first()).toHaveJSProperty('open',false)
   await stages.first().locator(':scope > summary').click()
+  await stages.first().locator('.main-result > summary').click()
   await expect(stages.first().getByRole('table')).toBeVisible()
   await expect(stages.first().getByTitle('图表类型')).toHaveCount(0)
   await expect(stages.last().locator(':scope > summary')).toContainText('生成图表')
@@ -1983,3 +2003,138 @@ test('删除项目需明确勾选才删除全部会话，含尚未加载的项�
   await expect(page.locator('#title')).not.toHaveText('当前会话')
   await expect(page.locator('.history-title')).toHaveText(['其他会话'])
 })
+
+test('历史联动不再提供点击入口或发起查询', async ({page}) => {
+  const calls = []
+  const record = {id:'801',question:'近三个月工单维修统计',finish:true,sql:'SELECT work_order, repair_count FROM t',
+    chart:{type:'table',schema_version:1,title:'维修统计',columns:[{value:'work_order',name:'工单号'},{value:'repair_count',name:'维修数'}]},
+    data:{report:{version:1,metrics:true,added:[{value:'part_no',name:'料号'}],raw_scope:[7,[], "stamp"],links:[{key:'work_order',name:'过站记录',kind:'link'},{key:'work_order',name:'质量明细',kind:'detail'}]}, data:[
+      {work_order:'002',part_no:'P1',repair_count:4},
+      {work_order:'001',part_no:'P1',repair_count:2}]}}
+  await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
+  await page.route('**/api/v1/**', route => {
+    const path = new URL(route.request().url()).pathname.slice(7)
+    if (path.endsWith('/details')) {
+      calls.push([route.request().method(),path])
+      return route.fulfill({json:{code:0,data:{columns:[{name:'序列号',value:'sn'},{name:'关联编号',value:'id'}],
+        groups:[{title:'主对象A',start:0,end:1},{title:'关联B',start:1,end:2}],data:[{sn:'RAW-1',id:'B'}],total:null,truncated:true}}})
+    }
+    if (path.endsWith('/log')) {
+      const steps = [{id:'1',trace_version:2,step_index:1,stage:'query',step_type:'model',model_name:'model-test',status:'success'},
+        {id:'q',trace_version:2,step_index:2,stage:'query',tool_name:'execute_sql',operate:'EXECUTE_SQL',attempt_no:1,status:'success'},
+        {id:'d',trace_version:2,step_index:3,stage:'details',tool_name:'report_details',operate:'EXECUTE_SQL',status:'success'},
+        {id:'l',trace_version:2,step_index:4,stage:'query',tool_name:'rule_lookup',operate:'EXECUTE_SQL',finish_time:'2026-12-01',row_count:1,status:'success',preset_details:{action:'测试补列'}},
+        {id:'map',trace_version:2,step_index:5,stage:'report',tool_name:'build_result_schema',status:'success'}]
+      if (calls.length) steps.push({id:'2',trace_version:2,step_type:'tool',tool_name:'detail_click',
+        stage:'interactions',status:'success',finish_time:'2026-12-01',preset_details:{action:'原表明细',
+        interaction:{origin:'raw',count:1,total:null}}})
+      if (calls.some(c=>c[1].includes('/links/'))) steps.push({id:'3',trace_version:2,tool_name:'detail_click',
+        stage:'interactions',status:'success',preset_details:{action:'质量明细',interaction:{origin:'field',count:1}}})
+      return route.fulfill({json:{code:0,data:{steps,execution_status:'success',execution_meta:{rule_usage:[
+        {name:'统计建议',kind:'prompt',version:3,included:true,status:'prompt',text:'同一批次只计一次'},
+        {name:'测试补列',kind:'lookup',version:3,included:true,status:'added',events:[{after:4,status:'added',missing:1,conflicts:0}]},
+        {name:'未用规则',kind:'detail',version:3,included:false,status:'report'}]}}}})
+    }
+    if (path.includes('/links/')) {
+      calls.push([route.request().method(),path])
+      if (path.endsWith('/0')) return route.fulfill({status:403,json:{code:403}})
+      return route.fulfill({json:{code:0,data:{columns:[{name:'序列号',value:'serial_number'}],
+        data:[{serial_number:'SN-001'}],total:3}}})
+    }
+    const results = {'/user/info':{account:'tester'},'/chat/list':[{id:'800',brief:'维修历史'}],
+      '/chat/800/with_data':{id:'800',records:[record]}}
+    return route.fulfill({json:{code:0,data:results[path] ?? []}})
+  })
+  await page.goto('/')
+  await page.getByRole('button',{name:'维修历史',exact:true}).click()
+  const answer = page.locator('.answer-view')
+  const inspect = page.getByRole('button',{name:'执行详情'})
+  await inspect.click()
+  const dialog = page.locator('.execution-dialog')
+  await expect(dialog).toContainText('model-test')
+  await expect(dialog).not.toContainText('明细查询记录')
+  await dialog.getByRole('button',{name:'关闭'}).click()
+  await expect(dialog).toBeHidden()
+  expect(calls).toEqual([])
+  await expect(answer.locator('.field-link')).toHaveCount(0)
+  await expect(answer.getByRole('button',{name:/切换为详/})).toBeDisabled()
+  expect(calls).toEqual([])
+})
+
+test('知识库业务规则可配置跨表补列且无联动入口，按数据源保存',async ({page})=>{
+  await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
+  await page.route('**/xpack_static/license-generator.umd.js*', route => route.fulfill({
+    contentType:'application/javascript',
+    body:'window.LicenseGenerator={init:async()=>{},generateRouters:()=>{},getLicense:()=>({}),generate:()=>""}'
+  }))
+  let current = {version:0,rules:[]}
+  let prompts = {version:0,rules:[]}
+  await page.route('**/api/v1/**',route=>{
+    const req=route.request()
+    const path=new URL(req.url()).pathname.slice(7)
+    const endpoints={
+      '/user/info':{account:'admin',id:1,weight:2,language:'zh-CN',oid:1},
+      '/datasource/list':[{id:'43',type:'mysql',name:'其他库'},{id:'42',type:'oracle',name:'生产查询'}],
+      '/mes/reports/42':[{REPORT_ID:'S1',REPORT_NAME:'入库',MASTER_DETAIL:'Y',MESBOT_ENABLED:'Y'}],
+    }
+    if(path==='/mes/reports/guidance'){
+      if(req.method()==='PUT') prompts={...req.postDataJSON(),version:1}
+      return route.fulfill({json:{code:0,data:prompts}})
+    }
+    if(path==='/mes/reports/42/rules'){
+      if(req.method()==='PUT') current={...req.postDataJSON(),version:1}
+      return route.fulfill({json:{code:0,data:current}})
+    }
+    return route.fulfill({json:{code:0,data:path.includes('/page/')?{current_page:1,total_count:0,data:[]}:endpoints[path]??[]}})
+  })
+  await page.goto('/')
+  await page.locator('#knowledge-tab').click()
+  await expect(page.frameLocator('#admin-frame').locator('.report-examples')).toBeVisible()
+  await page.getByRole('button',{name:'业务规则',exact:true}).click()
+  const rules=page.frameLocator('#admin-frame').locator('.business-rules')
+  await expect(rules).toBeVisible()
+  await expect(page.locator('[data-page="metrics"]')).toHaveCount(0)
+  const frame=page.frameLocator('#admin-frame')
+  const dlg=frame.getByRole('dialog')
+  async function create(name,sources) {
+    await rules.getByText('新增业务规则').click()
+    await dlg.locator('input').first().fill(name)
+    await dlg.locator('.ed-select').first().click()
+    for (const source of sources) await frame.locator('.ed-select-dropdown__item:visible').filter({hasText:source}).click()
+    await dlg.locator('.ed-select').first().click()
+    await dlg.locator('textarea').click()
+    await dlg.locator('textarea').fill('同一批次只计一次')
+    await expect(dlg.locator('textarea')).toHaveValue('同一批次只计一次')
+  }
+  await create('按批次数',['其他库','生产查询'])
+  await expect(dlg.getByRole('switch')).toBeDisabled()
+  await dlg.getByText('保存配置',{exact:true}).click()
+  await expect(dlg).toBeHidden()
+  await expect(rules.getByRole('status')).toHaveText('已保存，新问数生效')
+  expect(prompts.rules[0].sources.sort()).toEqual(['42','43'])
+  await expect(rules.locator('.ed-table')).toContainText('按批次数')
+  await rules.locator('.ed-table .ed-switch__core').first().click()
+  await expect.poll(()=>prompts.rules[0].enabled).toBe(false)
+  await create('批次名称',['生产查询'])
+  await dlg.locator('.advanced .ed-switch__core').click()
+  const add=dlg.locator('fieldset')
+  await expect(add.locator('.sample')).toContainText('G_WO_BASE')
+  for(const [i,v] of ['LOT_ID','LOT_NAME','LOTS','LOT_ID','LOT_NAME'].entries())
+    await add.locator('label > input').nth(i).fill(v)
+  await dlg.getByText('保存配置',{exact:true}).click()
+  await expect(dlg).toBeHidden()
+  await expect(rules.getByRole('status')).toHaveText('已保存，新问数生效')
+  expect(current.rules[0].text).toBe('同一批次只计一次')
+  expect(current.rules[0].path).toEqual([{table:'LOTS',key:'LOT_ID',value:'LOT_NAME'}])
+  await create('必带列',['生产查询'])
+  await dlg.locator('.advanced .ed-switch__core').click()
+  await expect(add.locator('.choices button')).toHaveCount(2)
+  await expect(add).not.toContainText('报表主从')
+  await expect(add).not.toContainText('字段联动')
+})
+
+async function openMainTable(dialog) {
+  const query=dialog.locator('.trace-stage').filter({has:dialog.page().locator('.main-result')})
+  if (!await query.evaluate(el=>el.open)) await query.locator(':scope > summary').click()
+  await query.locator('.main-result > summary').click()
+}

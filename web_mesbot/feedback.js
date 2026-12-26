@@ -109,6 +109,14 @@ export function createFeedback({request, status, element, labels}) {
       time.dateTime = date.toISOString()
       bar.append(time)
     }
+    const usage = box.querySelector('.usage-bar')
+    const inspect = usage?.querySelector('.result-tool')
+    if (inspect) {
+      bar.append(inspect)
+      usage.hidden = true
+      const steps = box.querySelector('.execution-steps')
+      if (steps && box.querySelector('.answer-view')) steps.hidden = true
+    }
     paint(bar)
     box.after(bar)
   }

@@ -239,6 +239,7 @@ class ChatInfo(BaseModel):
 
 
 class ChatLogHistoryItem(BaseModel):
+    model_name: Optional[str] = None
     preset_details: Optional[dict] = None
     id: Optional[str] = None
     record_id: Optional[str] = None

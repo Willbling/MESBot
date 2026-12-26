@@ -1470,7 +1470,7 @@ const { executionMonitor, stepName, isFieldMapping } = createExecutionUI({ eleme
 function turn(question, model, saved) {
   const box = element('article', null, 'turn')
   $('thread').append(element('p', question, 'user-bubble'))
-  if (model) box.append(element('small', model, 'meta'))
+  if (model && !saved) box.append(element('small', model, 'running-model meta'))
   const list = element('ol')
   const steps = detail('执行过程', list)
   const monitor = executionMonitor(question, saved, steps, list, current?.id)
@@ -1559,16 +1559,28 @@ function turn(question, model, saved) {
 function addResult(card, data, chart, recordId) {
   const chatId = current.id
   card.box.querySelector('.candidate-sql')?.remove()
-  const excel = recordId && (() => request(
-    '/chat/record/' + encodeURIComponent(recordId) + '/excel/export/' + encodeURIComponent(chatId),
+  const exportTable = mainOnly => request(
+    '/chat/record/' + encodeURIComponent(recordId) + '/excel/export/' + encodeURIComponent(chatId) +
+      (mainOnly ? '?main_only=true' : ''),
     { download: true },
-  ))
+  )
+  const excel = recordId && (() => exportTable(false))
   if (data.report?.notice) card.monitor.detailNotice(data.report.notice)
   const options = {element, data, chart, sql:card.sql, excel, status}
   const {summary, details, expanded} = reportViews({...options, showSql:!!card.sql})
-  card.monitor.bar.before(answerView(options, expanded))
+  if (!details?.childElementCount && data.report?.raw_scope) {
+    details.append(element('p','这条历史记录未保存原表明细。重新问数可生成明细快照。','meta'))
+  }
   if (summary) card.monitor.bar.before(summary)
+  card.monitor.bar.before(answerView(options, expanded))
   card.monitor.setTables(() => ({
+    // Lookup rules only append fields. Project the saved rows without another database read.
+    beforeRules: data.report?.added?.length ? () => {
+      const added = new Set(data.report.added.map(column => column.value))
+      const rows = data.data.map(row => Object.fromEntries(Object.entries(row).filter(([key]) => !added.has(key))))
+      return resultView({...options, chartMode:'query', data:{data:rows, report:{total:data.report.total}},
+        excel:recordId && (() => exportTable(true))})
+    } : null,
     query: resultView({...options, chartMode:'query'}),
     chart: resultView({...options, chartMode:'chart'}),
     details: details?.childElementCount ? details : null,
@@ -1845,6 +1857,7 @@ async function send() {
     card.monitor.bar.before(element('p', message, 'error'))
   } finally {
     card.steps.open = false
+    card.box.querySelector('.running-model')?.remove()
     stop.onclick = null
     resetStop()
     void card.monitor.stop(cancelled || failed || ended, cancelled ? 'cancelled'

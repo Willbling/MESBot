@@ -508,7 +508,8 @@ async def analysis_or_predict(session: SessionDep, current_user: CurrentUser, ch
 
 @router.get("/record/{chat_record_id}/excel/export/{chat_id}", summary=f"{PLACEHOLDER_PREFIX}export_chart_data")
 @system_log(LogConfig(operation_type=OperationType.EXPORT, module=OperationModules.CHAT, resource_id_expr="chat_id", ))
-async def export_excel(session: SessionDep, current_user: CurrentUser, chat_record_id: int, chat_id: int, trans: Trans):
+async def export_excel(session: SessionDep, current_user: CurrentUser, chat_record_id: int, chat_id: int, trans: Trans,
+                       main_only: bool = False):
     chat_record = get_chat_record_for_user(session, current_user, chat_record_id)
     if chat_record is None:
         raise HTTPException(
@@ -548,6 +549,11 @@ async def export_excel(session: SessionDep, current_user: CurrentUser, chat_reco
         if (isinstance(item, dict) and isinstance(item.get("value"), str)
                 and isinstance(item.get("name"), str) and item["name"].strip()):
             labels[item["value"]] = item["name"]
+    if main_only:
+        added = {col["value"] for col in (_origin_data.get("report") or {}).get("added", [])}
+        _data = [{k: v for k, v in row.items() if k not in added} for row in _data]
+        _origin_data = {"data": _data}
+        is_predict_data = False
     fields = [AxisObj(name=labels.get(key, key), value=key) for key in _data[0]]
 
     _predict_data = []

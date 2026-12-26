@@ -152,7 +152,7 @@
 .fb-actions svg { width: 1.15rem; height: 1.15rem; stroke: currentColor; stroke-width: 1.65; fill: none; stroke-linejoin: round; stroke-linecap: round }
 .fb-actions button[aria-pressed=true] { color: #26895e }
 .fb-actions button:nth-child(2)[aria-pressed=true] { color: var(--error) }
-.fb-actions button:last-of-type[aria-pressed=true] { color: #5185ec; background: var(--selected) }
+.fb-actions button:nth-child(3)[aria-pressed=true] { color: #5185ec; background: var(--selected) }
 .fb-preview { border: 0; border-radius: 1rem; background: var(--paper); color: var(--ink) }
 .fb-preview img { display: block; max-width: 80vw; max-height: 75vh; margin-bottom: .7rem }
 .fb-preview::backdrop { background: #0008 }
@@ -230,3 +230,5 @@
 :root[data-mode=dark] #feedback [data-health=normal] { color: #63d99c }
 :root[data-mode=dark] #feedback [data-health=abnormal] { color: #ff8989 }
 :root[data-mode=dark] #feedback [data-health=pending] { color: var(--ink) }
+
+.fb-actions button + .result-tool { margin-inline-start:auto; }

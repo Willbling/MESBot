@@ -35,6 +35,8 @@ class ExecutionTrace:
     attempt: int = 0
     executions: int = 0
     route: str = "standard_query"
+    lookup_active: bool = False
+    rule_usage: list[dict] | None = None
     failures: list[str] = field(default_factory=list)
     reported_errors: set[int] = field(default_factory=set)
 
@@ -56,9 +58,11 @@ class ExecutionTrace:
         if spec and spec.operation == name:
             tool_name = spec.name
             meta.update(tool_version=spec.version, invoked_by="preset")
+        if self.lookup_active and name == "EXECUTE_SQL":
+            tool_name = "rule_lookup"
         return dict(step_index=self.index, step_type="tool" if local else "model",
                     tool_name=tool_name, status="running",
-                    attempt_no=(self.attempt or None) if stage == "query" else None,
+                    attempt_no=(self.attempt or None) if stage == "query" and not self.lookup_active else None,
                     step_meta=meta)
 
     def observe(self, log, failed=False):
@@ -73,6 +77,7 @@ class ExecutionTrace:
     def record_fields(self, status):
         return dict(execution_mode="preset", execution_route=self.route, execution_status=status,
                     execution_meta={"trace_version": 2, "retry_count": max(0, self.attempt - 1),
+                                    **({"rule_usage": self.rule_usage} if self.rule_usage is not None else {}),
                                     "sql_execution_count": self.executions,
                                     **({"preset": self.options} if self.options else {})})
 
@@ -91,6 +96,10 @@ def preset_details(log, record=None, *, starting=False):
     if log.local_operation:
         if op == "EXECUTE_SQL":
             if record is not None and isinstance(messages, dict):
+                if getattr(log, "tool_name", None) == "detail_click":
+                    data["interaction"] = {key: messages[key] for key in
+                        ("report", "version", "origin", "fields", "row", "count", "total", "truncated", "failure")
+                        if key in messages}
                 for key in ("sql", "database_code", "action"):
                     if messages.get(key):
                         data[key] = messages[key]
@@ -123,12 +132,14 @@ def preset_details(log, record=None, *, starting=False):
 def step_fields(log):
     """Public fields shared by live events and history. Never copy arbitrary step_meta."""
     meta = getattr(log, "step_meta", None) or {}
-    version = 2 if getattr(log, "step_index", None) is not None else None
+    version = 2 if (getattr(log, "step_index", None) is not None or getattr(log, "tool_name", None) == "detail_click") else None
     parent = getattr(log, "parent_step_id", None)
     status = getattr(log, "status", None)
     if not status:
         status = "failed" if getattr(log, "error", False) else "success" if log.finish_time else "unfinished"
     values = dict(id=str(log.id), record_id=str(log.pid), operate=getattr(log.operate, "name", None), status=status)
+    if not getattr(log, "local_operation", False) and isinstance(getattr(log, "base_modal", None), str):
+        values["model_name"] = log.base_modal
     if version:
         values.update(trace_version=version, stage=meta.get("stage"), step_index=log.step_index,
                       step_type=log.step_type, tool_name=log.tool_name, attempt_no=log.attempt_no,
