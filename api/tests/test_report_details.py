@@ -216,10 +216,19 @@ def test_worksheet_and_scope(monkeypatch, source):
         assert len(load_workbook(BytesIO(asyncio.run(download()))).sheetnames) == 1
 
 
-def test_disabled_details_hide_actions_and_snapshots(monkeypatch):
-    monkeypatch.setattr("apps.agent.config.load_preset", lambda _: NS(details=False))
-    report = dict(raw_scope=[], links=[{}], groups=[{}], rows=[[1]], columns=[], version=1)
-    assert visible_report(report, Mock(), Mock()) == {"version": 1}
+def test_disabled_details_preserve_authorized_snapshots(monkeypatch):
+    ctx = context(monkeypatch)
+    user = ctx.service.current_user
+    report = {"version": 1, **report_details(ctx, rows=PRIMARY)}
+    monkeypatch.setattr("apps.agent.config.load_preset", lambda _: NS(details=False, mode="preset_roles"))
+    saved = visible_report(report, ctx.session, user)
+    assert saved["rows"] == report["rows"]
+    assert saved["groups"] == report["groups"]
+    assert "scope" not in saved
+    ctx.service.execute_sql.assert_called_once()
+    assert "rows" not in visible_report(report, ctx.session, NS(oid=3, id=1))
+    monkeypatch.setattr("apps.datasource.crud.permission.get_row_permission_filters", lambda *a, **k: [{}])
+    assert "rows" not in visible_report(report, ctx.session, user)
 
 
 def test_export_main_only_excludes_rule_columns():

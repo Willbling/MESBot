@@ -34,7 +34,7 @@ class ReportTests(unittest.TestCase):
 
     def test_legacy_and_declared_report_roles_round_trip(self):
         from openpyxl import Workbook
-        from apps.reports.retrieval import query_part
+        from apps.reports.retrieval import report_hit
 
         for flag in (None, "", "N", "Y"):
             book = Workbook()
@@ -51,20 +51,22 @@ class ReportTests(unittest.TestCase):
             content = BytesIO()
             book.save(content)
             row, = read_reports(content.getvalue())
-            ref = SimpleNamespace(payload=row)
-            self.assertEqual(query_part(ref, "统计数量"), ("REPORT_SQL", ["A"]))
-            expected = ("DETAIL_SQL", ["B"]) if flag == "Y" else ("REPORT_SQL", ["A"])
-            self.assertEqual(query_part(ref, "逐条明细"), expected)
+            hit = report_hit(row, "", "oracle", {})
+            expected = {"REPORT_SQL": ["A"]}
+            if flag == "Y":
+                expected["DETAIL_SQL"] = ["B"]
+            self.assertEqual(hit.parts, expected)
             self.assertEqual(row["DETAIL_SQL"], values[3])
 
     def test_downloaded_template_accepts_values_and_defaults(self):
         from openpyxl import load_workbook
         book = load_workbook(BytesIO(report_template()))
         self.assertEqual(next(book["报表示例"].values)[:2], ("生效数据源", "是否启用"))
-        book["报表示例"].append(["生产MES_Oracle_SAJET", "", "000017", "过站记录", "SELECT 1"])
+        book["报表示例"].append(["生产MES_Oracle_SAJET", "", "000017", "过站记录", *([""] * 12), "SELECT 1"])
         content = BytesIO()
         book.save(content)
         row, = read_reports(content.getvalue())
+        self.assertEqual(row["REPORT_SQL"], "SELECT 1")
         self.assertEqual(row["REPORT_ID"], "000017")
         self.assertEqual(row["ENABLED"], "Y")
         self.assertEqual(row[DATASOURCE_COLUMN], "生产MES_Oracle_SAJET")
@@ -129,7 +131,10 @@ class ReportTests(unittest.TestCase):
                         return client.post("/mes/reports/uploadExcel", files={"file": ("reports.xlsx", payload)})
 
                     sample = example("100003", "维修汇总")
-                    sample.payload.update(REPORT_SQL="SELECT * FROM SAJET.G_REPAIR",
+                    sample.payload.update(REPORT_TYPE_NAME="类别一", BUSINESS_CATEGORY="维修、品质",
+                                          REPORT_SQL_NOTE="主说明", DETAIL_SQL_NOTE="补充说明",
+                                          RP_ID="QUERY", FUN_TYPE="Repair", FUN_IDX="2",
+                                          REPORT_SQL="SELECT * FROM SAJET.G_REPAIR",
                                           DETAIL_SQL="SELECT * FROM SAJET.G_PART",
                                           MAPPED_TABLES="SAJET.G_REPAIR, SAJET.G_SN")
                     named = export_reports([dict(payload=sample.payload, enabled=True, datasource_name="other-source")])
@@ -140,6 +145,15 @@ class ReportTests(unittest.TestCase):
                     self.assertEqual(len(client.get("/mes/reports").json()), 2)
                     self.assertEqual(submit(named).status_code, 200)
                     self.assertEqual(submit(named).json()["updated"], 1)
+                    tags = {"original": "类别一", "business": "品质"}
+                    page = client.get("/mes/reports/page/1/1", params=tags).json()
+                    self.assertEqual(page["total_count"], 1)
+                    self.assertEqual(page["categories"]["business"], ["品质", "维修"])
+                    self.assertEqual(page["data"][0]["REPORT_SQL_NOTE"], "主说明")
+                    self.assertEqual(client.get("/mes/reports/page/1/1", params={"business": "品"}).json()["total_count"], 0)
+                    payload, = read_reports(client.get("/mes/reports/export", params=tags).content)
+                    self.assertEqual(payload["FUN_TYPE"], "Repair")
+                    self.assertEqual(payload["DETAIL_SQL_NOTE"], "补充说明")
                     filtered = client.get("/mes/reports/page/1/1", params={"keyword": "维修", "ds_list": 44}).json()
                     self.assertEqual(filtered["total_count"], 1)
                     self.assertEqual(filtered["data"][0]["REPORT_ID"], "100003")

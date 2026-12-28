@@ -816,6 +816,7 @@ test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', 
   let uploaded = 0
   let sample = {id:'1',datasource:'42',datasource_name:'测试数据源',REPORT_NAME:'过站维修统计',
     REPORT_ID:'100001', enabled:false, REPORT_SQL:'SELECT 1', DETAIL_SQL:'SELECT 2',
+    REPORT_TYPE_NAME:'QC', BUSINESS_CATEGORY:'维修、品质', REPORT_SQL_NOTE:'输入时间', DETAIL_SQL_NOTE:'补充统计',
     health:{tables:['SAJET.T_MAIN','SAJET.T_DETAIL'],status:'abnormal',code:'missing_table',issues:[{code:'missing_table',part:'DETAIL_SQL',table:'SAJET.T_DETAIL'}]}}
   let saves = 0
   let failOnce = true
@@ -880,7 +881,7 @@ test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', 
       const dataRows = accepted && uploaded && !url.searchParams.get('keyword') && (!health || health === sample.health.status)
         && (!enabled || enabled === String(sample.enabled)) && (!sources.length || sources.includes(sample.datasource))
         ? [sample] : []
-      data={current_page:1,total_count:dataRows.length,data:dataRows}
+      data={current_page:1,total_count:dataRows.length,data:dataRows,categories:{original:['QC'],business:['维修','品质']}}
     }
     await route.fulfill({json:{code:0,data}})
   })
@@ -914,6 +915,15 @@ test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', 
   const row = frame.getByRole('row').filter({hasText:sample.REPORT_NAME})
   await expect(row).toBeVisible()
   await expect(row.getByRole('switch')).toHaveAttribute('aria-checked','false')
+  await expect(row.getByText('维修、品质',{exact:true})).toBeVisible()
+  for(const [title,option,key] of [['原始分类','QC','original'],['业务分类','品质','business']]){
+    await frame.getByRole('button',{name:'筛选'+title}).click()
+    const filteredRequest=page.waitForRequest(req=>req.url().includes('/mes/reports/page/')&&new URL(req.url()).searchParams.get(key)===option)
+    await frame.locator('.filter-options:visible').getByText(option,{exact:true}).click()
+    await filteredRequest
+    await frame.locator('.filter-options:visible').getByText('全部'+title,{exact:true}).click()
+    await page.keyboard.press('Escape')
+  }
   await expect(row.getByText('表不可访问或未找到',{exact:true})).toHaveCSS('color', 'rgb(180, 35, 24)')
   await expect(row.locator('.tables-list')).toHaveText('SAJET.T_MAIN, SAJET.T_DETAIL')
   const tables = frame.getByRole('button', {name:'筛选相关表'})
@@ -1005,6 +1015,8 @@ test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', 
   const editor = frame.getByRole('dialog',{name:'编辑报表示例'})
   await expect(editor.getByLabel('主查询 SQL',{exact:true})).toHaveValue('SELECT 1')
   await expect(editor.getByLabel('明细查询 SQL',{exact:true})).toHaveValue('SELECT 2')
+  await expect(editor.getByLabel('主查询补充说明',{exact:true})).toHaveValue('输入时间')
+  await editor.getByLabel('明细查询补充说明',{exact:true}).fill('按筛选范围汇总')
   const masterDetail = editor.getByRole('switch',{name:/主从报表/})
   await expect(masterDetail).not.toBeChecked()
   await masterDetail.locator('..').locator('.ed-switch__core').click()
@@ -1015,6 +1027,7 @@ test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', 
   await expect(frame.getByText('修改过的名称',{exact:true})).toBeVisible()
   expect(saves).toBe(1)
   expect(sample.MASTER_DETAIL).toBe('Y')
+  expect(sample.DETAIL_SQL_NOTE).toBe('按筛选范围汇总')
   await frame.getByPlaceholder('搜索名称、编号或描述').fill('没有的报表')
   await frame.getByPlaceholder('搜索名称、编号或描述').press('Enter')
   await expect(frame.getByText('修改过的名称',{exact:true})).toHaveCount(0)

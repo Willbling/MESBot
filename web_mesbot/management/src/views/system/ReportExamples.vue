@@ -24,6 +24,10 @@ interface Form {
   id?: string | null
   REPORT_ID: string
   REPORT_NAME: string
+  REPORT_TYPE_NAME: string
+  BUSINESS_CATEGORY: string
+  REPORT_SQL_NOTE: string
+  DETAIL_SQL_NOTE: string
   REPORT_SQL: string
   DETAIL_SQL: string
   MASTER_DETAIL: string
@@ -42,6 +46,12 @@ const oldKeywords = ref('')
 const searchLoading = ref(false)
 const healthFilter = ref('')
 const enabledFilter = ref('')
+const categoryFilters = reactive({ original: [] as string[], business: [] as string[] })
+const categoryLists = ref<{ original: string[]; business: string[] }>({ original: [], business: [] })
+const categoryColumns = [
+  { key: 'original', field: 'REPORT_TYPE_NAME', label: '原始分类' },
+  { key: 'business', field: 'BUSINESS_CATEGORY', label: '业务分类' },
+] as const
 const sourceFilter = ref<string[]>([])
 const tableSelection = ref<TableSelection>()
 const checkingReport = ref('')
@@ -106,6 +116,10 @@ const updateLoading = ref(false)
 const defaultForm: Form = {
   REPORT_ID: '',
   REPORT_NAME: '',
+  REPORT_TYPE_NAME: '',
+  BUSINESS_CATEGORY: '',
+  REPORT_SQL_NOTE: '',
+  DETAIL_SQL_NOTE: '',
   REPORT_SQL: '',
   DETAIL_SQL: '',
   MASTER_DETAIL: 'N',
@@ -275,6 +289,9 @@ const tableScope = computed(() => {
   if (healthFilter.value) params.set('health', healthFilter.value)
   if (enabledFilter.value) params.set('enabled', enabledFilter.value)
   for (const id of sourceFilter.value) params.append('ds_list', id)
+  for (const { key } of categoryColumns) {
+    for (const name of categoryFilters[key]) params.append(key, name)
+  }
   return params.toString()
 })
 const configParams = () => {
@@ -297,6 +314,7 @@ const loadReports = () => {
     .then((res) => {
       if (version !== searchGeneration) return
       toggleRowLoading.value = true
+      if (res.categories) categoryLists.value = res.categories
       fieldList.value = res.data
       pageInfo.total = res.total_count
       pageInfo.currentPage = res.current_page
@@ -467,6 +485,18 @@ const onRowFormClose = () => {
               <small class="report-number">{{ row.REPORT_ID }}</small>
             </template>
           </el-table-column>
+          <el-table-column v-for="col in categoryColumns" :key="col.field" :prop="col.field"
+            :label="col.label" width="140" show-overflow-tooltip>
+            <template #header>
+              <ReportColumnFilter
+                :model-value="categoryFilters[col.key]" :label="col.label"
+                :filter-label="'筛选' + col.label" :all-label="'全部' + col.label"
+                :options="[{ value: '__none__', label: '未分类' }, ...categoryLists[col.key].map(name => ({ value: name, label: name }))]"
+                @update:selection="value => { categoryFilters[col.key] = value; tableSelection = undefined; applyColumnFilter() }"
+              />
+            </template>
+            <template #default="{ row }">{{ row[col.field] || '未分类' }}</template>
+          </el-table-column>
           <el-table-column prop="REPORT_SQL" :label="$t('mes_reports.main_sql')" min-width="195">
             <template #default="scope">
               <div class="field-comment_d">
@@ -482,7 +512,7 @@ const onRowFormClose = () => {
                 :model-value="sourceFilter" :label="t('ds.title')"
                 :filter-label="t('mes_reports.filter_source')" :all-label="t('mes_reports.all_sources')"
                 :options="options.map(item => ({ value: item.id, label: item.name }))"
-                @update:selection="value => { sourceFilter = value; tableSelection = undefined; applyColumnFilter() }"
+                @update:selection="value => { sourceFilter = value; categoryFilters.original = []; categoryFilters.business = []; tableSelection = undefined; applyColumnFilter() }"
               />
             </template>
           </el-table-column>
@@ -681,6 +711,9 @@ const onRowFormClose = () => {
       <el-form-item prop="REPORT_NAME" :label="t('mes_reports.name')">
         <el-input v-model="pageForm.REPORT_NAME" autocomplete="off" clearable />
       </el-form-item>
+      <el-form-item v-for="col in categoryColumns" :key="col.key" :label="col.label">
+        <el-input v-model="pageForm[col.field]" clearable :placeholder="col.key === 'business' ? '多个分类用顿号分隔' : '原 MES 分类名称'" />
+      </el-form-item>
       <el-form-item prop="REPORT_ID" :label="t('mes_reports.number')">
         <el-input v-model="pageForm.REPORT_ID" maxlength="64" autocomplete="off" clearable />
       </el-form-item>
@@ -691,11 +724,19 @@ const onRowFormClose = () => {
         </details>
         <el-input v-model="pageForm.REPORT_SQL" :autosize="{ minRows: 4, maxRows: 11 }" type="textarea" />
       </el-form-item>
+      <el-form-item label="主查询补充说明">
+        <el-input v-model="pageForm.REPORT_SQL_NOTE" :autosize="{ minRows: 2, maxRows: 7 }" type="textarea"
+          placeholder="参数含义、使用表及关联关系、统计口径与注意事项" />
+      </el-form-item>
       <el-form-item :label="t('mes_reports.master_detail')">
         <el-switch v-model="pageForm.MASTER_DETAIL" active-value="Y" inactive-value="N" />
       </el-form-item>
       <el-form-item :label="t('mes_reports.detail_sql')">
         <el-input v-model="pageForm.DETAIL_SQL" :autosize="{ minRows: 3, maxRows: 11 }" type="textarea" />
+      </el-form-item>
+      <el-form-item label="明细查询补充说明">
+        <el-input v-model="pageForm.DETAIL_SQL_NOTE" :autosize="{ minRows: 2, maxRows: 7 }" type="textarea"
+          placeholder="参数含义、使用表及关联关系、统计口径与注意事项" />
       </el-form-item>
       <el-form-item prop="datasource" :label="t('ds.title')">
         <el-select
@@ -765,8 +806,14 @@ const onRowFormClose = () => {
       <el-form-item v-if="pageForm.health?.tables?.length" :label="t('schema_health.related_tables')">
         <div class="content sql-text">{{ pageForm.health.tables.join('\n') }}</div>
       </el-form-item>
+      <el-form-item v-if="pageForm.REPORT_SQL_NOTE" label="主查询补充说明">
+        <div style="white-space: pre-wrap" class="content">{{ pageForm.REPORT_SQL_NOTE }}</div>
+      </el-form-item>
       <el-form-item v-if="pageForm.DETAIL_SQL" :label="t('mes_reports.detail_sql')">
         <div class="content sql-text">{{ pageForm.DETAIL_SQL }}</div>
+      </el-form-item>
+      <el-form-item v-if="pageForm.DETAIL_SQL_NOTE" label="明细查询补充说明">
+        <div style="white-space: pre-wrap" class="content">{{ pageForm.DETAIL_SQL_NOTE }}</div>
       </el-form-item>
       <el-form-item v-if="pageForm.REPORT_DESC" :label="t('mes_reports.description')">
         <div class="content">{{ pageForm.REPORT_DESC }}</div>

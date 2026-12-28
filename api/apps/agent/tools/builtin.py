@@ -238,7 +238,7 @@ def rank_tables(ctx, *, tables: list, question: str, keywords: str | None, inten
 
 @registry.register("search_reports", operation="MATCH_REPORT", source=True)
 def search_reports(ctx, *, question: str, intent: str, keywords: str | None):
-    from apps.reports.retrieval import retrieve
+    from apps.reports.retrieval import report_hit, retrieve
 
     s = ctx.service
     oid, ds_id = ctx.scope
@@ -250,33 +250,34 @@ def search_reports(ctx, *, question: str, intent: str, keywords: str | None):
     rows = list(retrieve(ctx.session, oid, ds_id, search, keywords, s.embedding_config))
     s.workflow_state.reports = rows
     tools = ToolExecutor(registry, ctx)
-    hits = [tools.call("get_report_detail", index=i, intent=intent).data for i in range(len(rows))]
     checks = tools.call("check_report_dependencies").data
-    s._end_step(session=ctx.session, log=log, full_message=[
-        {"报表": r["REPORT_NAME"], "编号": r["REPORT_ID"], "命中": reason, "查询": part,
-         "关联表": deps, "依赖检测": checks[r["REPORT_ID"]]}
-        for r, reason, part, deps in hits])
-    return ToolResult((hits, checks), "success" if rows else "empty")
+    catalog_only = s.preset.catalog and bool(s.catalog_question())
+    hits, messages = [], []
+    for index in range(len(rows)):
+        payload, reason = tools.call("get_report_detail", index=index).data
+        check = checks.get(payload["REPORT_ID"], {})
+        hit = report_hit(payload, reason, s.ds.type, check, catalog_only=catalog_only)
+        hits.append(hit)
+        messages.append(hit.trace(check))
+    s._end_step(session=ctx.session, log=log, full_message=messages)
+    return ToolResult(hits, "success" if rows else "empty")
 
 
 @registry.register("get_report_detail", source=True)
-def get_report_detail(ctx, *, index: NonNegativeInt, intent: str) -> tuple:
-    from apps.reports.retrieval import query_part
-    from apps.datasource.schema_health import sql_dependencies
-
+def get_report_detail(ctx, *, index: NonNegativeInt) -> tuple:
     # The caller can only select a hit of this question, never an arbitrary report ID.
     row, reason = ctx.service.workflow_state.reports[index]
-    part, dependencies = query_part(row, intent)
-    names = sql_dependencies(row.payload.get(part, ""), ctx.service.ds.type)
-    return row.payload, reason, part, sorted(set(dependencies) | names)
+    return row.payload, reason
 
 
 @registry.register("check_report_dependencies", source=True)
 def check_report_dependencies(ctx) -> dict:
     from apps.datasource.schema_health import report_health, report_status_context
+    from apps.reports.retrieval import reference_payload
 
     rows = ctx.service.workflow_state.reports
     if not rows:
         return {}
     context = report_status_context(ctx.session, ctx.service.ds)
-    return {row.payload["REPORT_ID"]: report_health(row.payload, *context) for row, _ in rows} if context else {}
+    return {row.payload["REPORT_ID"]: report_health(reference_payload(row.payload), *context)
+            for row, _ in rows} if context else {}

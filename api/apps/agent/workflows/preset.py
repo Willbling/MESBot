@@ -59,10 +59,8 @@ class PresetWorkflow:
         s = self.service
         question = s.chat_question.question
         intent = s.question_completion.text if s.question_completion else question
-        hits, checks = self.tools.call("search_reports", question=question, intent=intent,
-                                       keywords=s.chat_question.extracted_keywords).data
-        s.report_hits = hits
-        s.report_checks = checks
+        s.report_hits = self.tools.call("search_reports", question=question, intent=intent,
+                                         keywords=s.chat_question.extracted_keywords).data
 
     def rank(self, tables, question, *, keywords, retrieval_question, **_scope):
         # The authorized pool comes from get_table_schema. Bind configuration and identity server-side.

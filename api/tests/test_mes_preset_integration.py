@@ -12,7 +12,7 @@ import test_table_parameters_integration as questions
 from test_table_parameters_integration import table_environment  # noqa: F401
 
 from apps.agent.workflow import MESQuestionService
-from apps.chat.models.chat_model import ChatFinishStep, ChatLog, ChatRecord
+from apps.chat.models.chat_model import ChatFinishStep, ChatLog, ChatRecord, OperationEnum
 
 
 @pytest.mark.parametrize("keywords,mode", [(False,"query"), (True,"query"), (True,"table"),
@@ -20,6 +20,32 @@ from apps.chat.models.chat_model import ChatFinishStep, ChatLog, ChatRecord
 def test_fixed_mes_prompt_and_execution(table_environment, monkeypatch, keywords, mode):
     original = run_preset(table_environment, monkeypatch, keywords, mode, "preset")
     assert original == run_preset(table_environment, monkeypatch, keywords, mode, "preset_roles")
+
+
+@pytest.mark.parametrize("flag, table, include", [("Y", "vector_beta", True), ("N", "vector_beta", False),
+                                                  ("Y", "hidden_table", False)])
+def test_report_sections_reach_sql_and_log(table_environment, monkeypatch, flag, table, include):
+    from types import SimpleNamespace
+
+    database, _, _ = table_environment
+    main = "SELECT id AS summary_key FROM sales_alpha"
+    detail = f"SELECT COUNT(*) AS extra_count FROM {table}"
+    row = SimpleNamespace(payload=dict(REPORT_ID="R", REPORT_NAME="sales", MASTER_DETAIL=flag,
+                                       REPORT_SQL=main, DETAIL_SQL=detail, REPORT_SQL_NOTE="main_binding",
+                                       DETAIL_SQL_NOTE="extra_binding", BUSINESS_CATEGORY="quality_tag",
+                                       MAPPED_TABLES=f"sales_alpha,{table}"))
+    monkeypatch.setattr("apps.reports.retrieval.retrieve", lambda *_: [(row, "test")])
+    requests, *_ = run_preset(table_environment, monkeypatch, False, "query", "preset_roles")
+    prompt = str(requests[-1])
+    assert main in prompt and (detail in prompt) == include
+    assert "main_binding" in prompt and ("extra_binding" in prompt) == include
+    assert "quality_tag" in prompt
+    with Session(database) as session:
+        log = session.exec(select(ChatLog).where(ChatLog.operate == OperationEnum.MATCH_REPORT)).one()
+        entry, = log.messages
+        assert entry["查询"] == (["REPORT_SQL", "DETAIL_SQL"] if include else ["REPORT_SQL"])
+        assert (table in entry["关联表"]) == include
+        assert ("DETAIL_SQL" in entry["跳过原因"]) != include
 
 
 def test_optional_modules_off(table_environment, monkeypatch):

@@ -44,7 +44,7 @@ class ToolTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             self.tools.call("search_reports", question="q", intent="q", keywords=None, workspace_id=7)
         with self.assertRaises(ValidationError):
-            self.tools.call("get_report_detail", index="1", intent="q")
+            self.tools.call("get_report_detail", index="1")
         with self.assertRaises(PermissionError):
             self.tools.call("execute_sql", candidate="sql")
         self.service.current_user.oid = 2
@@ -107,7 +107,7 @@ class ToolTests(unittest.TestCase):
         s._end_step = Mock()
         s.filter_custom_prompts = Mock()
         s.init_messages = Mock()
-        row = SimpleNamespace(payload={"REPORT_ID": "1", "REPORT_NAME": "sample", "main": "SELECT A FROM T"})
+        row = SimpleNamespace(payload={"REPORT_ID": "1", "REPORT_NAME": "sample", "REPORT_SQL": "SELECT A FROM T", "MASTER_DETAIL": "Y", "DETAIL_SQL": "SELECT COUNT(*) FROM U"})
         with ExitStack() as stack:
             def stub(path, value):
                 return stack.enter_context(patch(path, return_value=value))
@@ -115,7 +115,6 @@ class ToolTests(unittest.TestCase):
             expand = stub("apps.chat.task.llm.expand_with_terminology", "kw,ext")
             save = stub("apps.chat.task.llm.save_extracted_keywords", None)
             reports = stub("apps.reports.retrieval.retrieve", [(row, "match")])
-            fragment = stub("apps.reports.retrieval.query_part", ("main", ["U"]))
             stub("apps.datasource.schema_health.report_status_context", ("fixture",))
             health = stub("apps.datasource.schema_health.report_health", {"issues": []})
             terms = stub("apps.chat.task.llm.get_terminology_template", ("terms", [{"name": "kw"}]))
@@ -126,13 +125,17 @@ class ToolTests(unittest.TestCase):
             self.assertEqual(expand.call_args.args, ("kw", self.session, 7))
             save.assert_called_once_with(self.session, 90, expanded_keywords="kw,ext", extracted_keywords="kw")
             reports.assert_called_once_with(self.session, 7, 34, "original resolved", "kw", s.embedding_config)
-            fragment.assert_called_once_with(row, "resolved")
             health.assert_called_once_with(row.payload, "fixture")
             terms.assert_called_once_with(self.session, "kw", 7, 34, config=s.embedding_config)
             examples.assert_called_once_with(self.session, "resolved", 7, 34, config=s.embedding_config)
             self.assertEqual(s.chat_question.question, "original")
             self.assertEqual(s.chat_question.terminologies, "terms")
-            self.assertEqual(s.report_hits[0][3], ["T", "U"])
+            self.assertEqual(s.report_hits[0].dependencies, ["T", "U"])
+            self.assertEqual(s.chat_question.data_training.count("SELECT COUNT(*) FROM U"), 1)
+            messages = s._end_step.call_args_list[0].kwargs["full_message"]
+            self.assertEqual(len(messages), 1)
+            self.assertEqual(messages[0]["查询"], ["REPORT_SQL", "DETAIL_SQL"])
+            self.assertEqual(messages[0]["分段依赖"], {"REPORT_SQL": ["T"], "DETAIL_SQL": ["U"]})
             self.assertEqual(s.reference_tables, {"V"})
             self.assertTrue(s.chat_question.data_training.startswith("examples"))
             self.assertEqual(s.chat_question.data_training.count("SELECT A FROM T"), 1)

@@ -4,6 +4,7 @@ import unicodedata
 from io import BytesIO
 from zipfile import ZipFile
 from openpyxl import Workbook, load_workbook
+from openpyxl.comments import Comment
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from apps.datasource.remark_workbook import records
@@ -20,7 +21,7 @@ def original_reports(book):
         if key in mappings:
             raise ValueError(f"重复的对照表编号 {key}")
         mappings[key] = (tables, description)
-    raw_fields = [k for k in COLUMNS if k not in ("AI_DESCRIPTION","MAPPED_TABLES","REPORT_SQL_TABLES","DETAIL_SQL_TABLES")]
+    raw_fields = [k for k in LEGACY_COLUMNS if k not in ("AI_DESCRIPTION","MAPPED_TABLES","REPORT_SQL_TABLES","DETAIL_SQL_TABLES")]
     for number, values in records(book["所有报表的语句"], raw_fields, literal_columns=("REPORT_SQL","DETAIL_SQL")):
         row = dict(zip(raw_fields, values))
         row["MAPPED_TABLES"], row["AI_DESCRIPTION"] = mappings.get(row["REPORT_ID"], ("",""))
@@ -34,9 +35,12 @@ def original_reports(book):
         yield number, row
 
 
-COLUMNS = """REPORT_ID REPORT_NAME ENABLED REPORT_CN REPORT_TW REPORT_ENG REPORT_DESC
+LEGACY_COLUMNS = """REPORT_ID REPORT_NAME ENABLED REPORT_CN REPORT_TW REPORT_ENG REPORT_DESC
 AI_DESCRIPTION REPORT_TYPE_ID DISPLAY_IDX MASTER_DETAIL MAPPED_TABLES REPORT_SQL_TABLES
 DETAIL_SQL_TABLES REPORT_SQL DETAIL_SQL UPDATE_USERID UPDATE_TIME""".split()
+EXTRA = ("REPORT_TYPE_NAME", "BUSINESS_CATEGORY", "REPORT_SQL_NOTE", "DETAIL_SQL_NOTE",
+         "来源表", "RP_ID", "FUN_IDX", "FUN_TYPE")
+COLUMNS = [*LEGACY_COLUMNS, *EXTRA]
 NAMES = ("REPORT_NAME", "REPORT_CN", "REPORT_TW", "REPORT_ENG")
 DATASOURCE_COLUMN = "生效数据源"
 ENABLED_COLUMN = "是否启用"
@@ -50,8 +54,11 @@ TEMPLATE_HEADERS = {
     "MAPPED_TABLES": "涉及的数据表",
     "ENABLED": ENABLED_COLUMN,
 }
-TEMPLATE_FIELDS = (DATASOURCE_COLUMN, "ENABLED", "REPORT_ID", "REPORT_NAME", "REPORT_SQL", "DETAIL_SQL",
-                   "REPORT_DESC", "MAPPED_TABLES", "MASTER_DETAIL")
+TEMPLATE_FIELDS = (DATASOURCE_COLUMN, "ENABLED", "REPORT_ID", "REPORT_NAME", "REPORT_CN", "REPORT_TW",
+                   "REPORT_ENG", "REPORT_DESC", "AI_DESCRIPTION", "REPORT_TYPE_ID", "REPORT_TYPE_NAME",
+                   "BUSINESS_CATEGORY", "MASTER_DETAIL", "MAPPED_TABLES", "REPORT_SQL_TABLES",
+                   "DETAIL_SQL_TABLES", "REPORT_SQL", "REPORT_SQL_NOTE", "DETAIL_SQL", "DETAIL_SQL_NOTE",
+                   "来源表", "RP_ID", "FUN_IDX", "FUN_TYPE")
 
 
 def prepared_reports(sheet):
@@ -82,7 +89,7 @@ def prepared_reports(sheet):
             values["ENABLED"] = values.get("ENABLED") or "Y"
             if not values.get("MESBOT_ENABLED"):
                 values.pop("MESBOT_ENABLED", None)
-            yield number, dict.fromkeys(COLUMNS, "") | values
+            yield number, dict.fromkeys(LEGACY_COLUMNS, "") | values
 
 
 def read_reports(contents):
@@ -135,9 +142,10 @@ def report_template():
     book = Workbook()
     sheet = book.active
     sheet.title = "报表示例"
-    sheet.append([TEMPLATE_HEADERS.get(field, field) for field in TEMPLATE_FIELDS])
+    sheet.append([DATASOURCE_COLUMN, ENABLED_COLUMN, *TEMPLATE_FIELDS[2:]])
     sheet.freeze_panes = "A2"
-    for index, width in enumerate((30, 16, 24, 32, 48, 48, 36, 40, 22), 1):
+    for index, field in enumerate(TEMPLATE_FIELDS, 1):
+        width = 52 if field.endswith(("_SQL", "_NOTE", "_TABLES", "DESCRIPTION")) else 24
         sheet.column_dimensions[get_column_letter(index)].width = width
         cell = sheet.cell(1, index)
         cell.font = Font(bold=True)
@@ -145,16 +153,24 @@ def report_template():
         cell.alignment = Alignment(vertical="center")
     sheet.row_dimensions[1].height = 24
     sheet.column_dimensions["C"].number_format = "@"
-    notes = book.create_sheet("字段说明")
-    notes.append(["字段", "填写说明"])
-    notes.append(["报表编号", "必填。同一生效数据源内相同编号将更新已有记录。"])
-    notes.append(["报表名称", "必填。填写报表在 MES 系统中的名称。"])
-    notes.append([ENABLED_COLUMN, "Y 为启用，N 为关闭。留空时新增记录默认启用。"])
-    notes.append([DATASOURCE_COLUMN, "填写当前工作空间中的数据源名称。"])
-    notes.append([TEMPLATE_HEADERS["MAPPED_TABLES"], "逗号分隔。建议填写所属 Schema 和表名。"])
-    notes.append([TEMPLATE_HEADERS["MASTER_DETAIL"], "Y 允许按明细意图选用明细 SQL 作为参考。N 或留空只参考主查询。"])
-    notes.column_dimensions["A"].width = 24
-    notes.column_dimensions["B"].width = 76
+    help_text = {
+        DATASOURCE_COLUMN: "填写当前工作空间内唯一的数据源名称。",
+        "ENABLED": "Y 启用，N 关闭。新增记录默认启用。",
+        "REPORT_ID": "必填。同一数据源内按编号更新。",
+        "REPORT_NAME": "必填。报表名称。",
+        "REPORT_TYPE_NAME": "原始分类，流程卡可填写 RP_ID。",
+        "BUSINESS_CATEGORY": "多个分类用顿号、逗号或分号分隔。",
+        "MASTER_DETAIL": "Y 时同时参考主查询及可用的补充查询。N 或留空只参考主查询。",
+        "MAPPED_TABLES": "涉及的数据表，以逗号分隔，建议带 Schema。",
+        "AI_DESCRIPTION": "业务用途，参与检索。",
+        "来源表": "原始配置所在表。流程卡同时保留 RP_ID、FUN_IDX、FUN_TYPE。",
+    }
+    for index, field in enumerate(TEMPLATE_FIELDS, 1):
+        note = help_text.get(field)
+        if field.endswith("_NOTE"):
+            note = "说明该段 SQL 的参数、关联和统计口径。只随该段引用，导入留空保留同 SQL 的已有说明。"
+        if note:
+            sheet.cell(1, index).comment = Comment(note, "MESBot")
     stream = BytesIO()
     book.save(stream)
     return stream.getvalue()
@@ -163,8 +179,8 @@ def report_template():
 def export_reports(rows):
     book = Workbook(write_only=True)
     sheet = book.create_sheet("报表示例")
-    fields = [field for field in COLUMNS if field != "ENABLED"]
-    sheet.append([DATASOURCE_COLUMN, ENABLED_COLUMN, *fields, "MESBOT_ENABLED"])
+    fields = TEMPLATE_FIELDS[2:]
+    sheet.append([DATASOURCE_COLUMN, ENABLED_COLUMN, *fields])
     from openpyxl.cell import WriteOnlyCell
     for row in rows:
         if isinstance(row, dict):
@@ -172,8 +188,7 @@ def export_reports(rows):
         else:
             payload, enabled, name = row.payload, row.enabled, ""
         cells = []
-        for value in [name, payload.get("ENABLED", ""), *(payload.get(k, "") for k in fields),
-                      "Y" if enabled else "N"]:
+        for value in [name, "Y" if enabled else "N", *(payload.get(k, "") for k in fields)]:
             cell = WriteOnlyCell(sheet, value=value)
             cell.data_type = "s"
             cells.append(cell)
@@ -188,7 +203,8 @@ def normalize(value):
 
 
 def search_text(row):
-    return " ".join(dict.fromkeys(row[k] for k in (*NAMES, "REPORT_DESC", "AI_DESCRIPTION") if row[k]))
+    fields = (*NAMES, "REPORT_DESC", "AI_DESCRIPTION", "REPORT_TYPE_NAME", "BUSINESS_CATEGORY")
+    return " ".join(dict.fromkeys(row[k] for k in fields if row.get(k)))
 
 
 def match_reports(rows, question, terms, vector_scores, limit):

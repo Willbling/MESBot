@@ -1,4 +1,5 @@
 import asyncio
+import re
 from collections import Counter, defaultdict
 from io import BytesIO
 from typing import Annotated
@@ -17,7 +18,7 @@ from common.core.deps import SessionDep, CurrentUser, Trans
 from common.utils.embedding_threads import fill_report_embeddings
 from apps.reports.rules import Edit, RuleSet
 from apps.reports.guidance import GuidanceEdit, GuidanceSet
-from apps.reports.catalog import COLUMNS, DATASOURCE_COLUMN, export_reports, read_reports, report_template, search_text
+from apps.reports.catalog import EXTRA, COLUMNS, DATASOURCE_COLUMN, export_reports, read_reports, report_template, search_text
 from apps.datasource.schema_health import (datasource_schema, inspect_schema, report_dependencies, report_health,
                             report_status_context, table_key)
 
@@ -46,7 +47,7 @@ def workspace_reports(oid):
     )
 
 
-def filtered_reports(oid, keyword, ds_list, enabled=None):
+def filtered_reports(oid, keyword, ds_list, enabled=None, original=None, business=None):
     query = workspace_reports(oid)
     if keyword and (text := keyword.strip()):
         query = query.where(or_(ReportExample.report_id.icontains(text, autoescape=True),
@@ -55,7 +56,35 @@ def filtered_reports(oid, keyword, ds_list, enabled=None):
         query = query.where(ReportExample.datasource.in_(ds_list))
     if enabled is not None:
         query = query.where(ReportExample.enabled.is_(enabled))
+    for field, selected in (("REPORT_TYPE_NAME", original), ("BUSINESS_CATEGORY", business)):
+        if not selected:
+            continue
+        column = func.btrim(func.coalesce(ReportExample.payload[field].as_string(), ""))
+        choices = []
+        for value in selected:
+            if value == "__none__":
+                choices.append(column == "")
+            elif field == "REPORT_TYPE_NAME":
+                choices.append(column == value)
+            else:
+                choices.append(func.array_position(func.regexp_split_to_array(
+                    column, r"\s*[,，、;；]\s*"), value).isnot(None))
+        query = query.where(or_(*choices))
     return query
+
+
+def category_options(session, oid, sources):
+    stmt = workspace_reports(oid).with_only_columns(
+        ReportExample.payload["REPORT_TYPE_NAME"].as_string(),
+        ReportExample.payload["BUSINESS_CATEGORY"].as_string()).distinct()
+    if sources:
+        stmt = stmt.where(ReportExample.datasource.in_(sources))
+    types, labels = set(), set()
+    for name, tags in session.execute(stmt):
+        if name and name.strip():
+            types.add(name.strip())
+        labels.update(t.strip() for t in re.split("[,，、;；]", tags or "") if t.strip())
+    return {"original": sorted(types), "business": sorted(labels)}
 
 
 def report_result(row, name):
@@ -77,8 +106,9 @@ def results_with_health(session, rows):
 async def pager(session: SessionDep, current_user: CurrentUser, current_page: int, page_size: int,
                 keyword: str | None = None, ds_list: Annotated[list[int] | None, Query()] = None,
                 sort: str | None = None, health: str | None = None, enabled: bool | None = None,
-                table_name: TableTerms = None, exclude_tables: bool = False):
-    query = filtered_reports(current_user.oid, keyword, ds_list, enabled)
+                table_name: TableTerms = None, exclude_tables: bool = False,
+                original: TableTerms = None, business: TableTerms = None):
+    query = filtered_reports(current_user.oid, keyword, ds_list, enabled, original, business)
     page_size = max(1, min(page_size, 100))
     if sort in ("ascending", "descending"):
         updated = ReportExample.payload["UPDATE_TIME"].as_string()
@@ -97,7 +127,8 @@ async def pager(session: SessionDep, current_user: CurrentUser, current_page: in
     data = (matching[start:start + page_size] if matching is not None else
             list(results_with_health(session, session.execute(query.offset(start).limit(page_size)))))
     return {"current_page": current_page, "page_size": page_size, "total_count": total,
-            "total_pages": total_pages, "data": data}
+            "total_pages": total_pages, "data": data,
+            "categories": category_options(session, current_user.oid, ds_list)}
 
 
 def matches_report(row, health, tables, exclude_tables):
@@ -127,9 +158,10 @@ async def list_reports(session: SessionDep, current_user: CurrentUser):
 @require_permissions(permission=manage_workspace)
 async def table_options(session: SessionDep, current_user: CurrentUser,
                         keyword: str | None = None, ds_list: Annotated[list[int] | None, Query()] = None,
-                        health: str | None = None, enabled: bool | None = None, with_counts: bool = False):
+                        health: str | None = None, enabled: bool | None = None, with_counts: bool = False,
+                        original: TableTerms = None, business: TableTerms = None):
     # Apply the other column filters across all pages, keeping alternatives selectable.
-    query = filtered_reports(current_user.oid, keyword, ds_list, enabled)
+    query = filtered_reports(current_user.oid, keyword, ds_list, enabled, original, business)
 
     def collect():
         counts = Counter()
@@ -191,9 +223,10 @@ async def check_filtered_dependencies(session: SessionDep, current_user: Current
                                       keyword: str | None = None,
                                       ds_list: Annotated[list[int] | None, Query()] = None,
                                       health: str | None = None, enabled: bool | None = None,
-                                      table_name: TableTerms = None, exclude_tables: bool = False):
+                                      table_name: TableTerms = None, exclude_tables: bool = False,
+                original: TableTerms = None, business: TableTerms = None):
     oid = current_user.oid
-    selected = session.execute(filtered_reports(oid, keyword, ds_list, enabled))
+    selected = session.execute(filtered_reports(oid, keyword, ds_list, enabled, original, business))
     grouped = defaultdict(list)
     tables = set(table_name or ())
     if health or tables:
@@ -215,8 +248,9 @@ async def check_filtered_dependencies(session: SessionDep, current_user: Current
 async def export_all(session: SessionDep, current_user: CurrentUser, keyword: str | None = None,
                      ds_list: Annotated[list[int] | None, Query()] = None, health: str | None = None,
                      enabled: bool | None = None,
-                     table_name: TableTerms = None, exclude_tables: bool = False):
-    selected = session.execute(filtered_reports(current_user.oid, keyword, ds_list, enabled)
+                     table_name: TableTerms = None, exclude_tables: bool = False,
+                original: TableTerms = None, business: TableTerms = None):
+    selected = session.execute(filtered_reports(current_user.oid, keyword, ds_list, enabled, original, business)
                                .order_by(ReportExample.id.desc()))
     tables = set(table_name or ())
     if health or tables:
@@ -232,14 +266,14 @@ async def export_all(session: SessionDep, current_user: CurrentUser, keyword: st
 async def save_report(session: SessionDep, current_user: CurrentUser, trans: Trans, form: ReportForm):
     scoped(session, current_user, form.datasource)
     payload = {field: form.payload.get(field, "") for field in COLUMNS}
-    for field in ("REPORT_ID", "REPORT_NAME"):
+    for field in ("REPORT_ID", "REPORT_NAME", "REPORT_TYPE_NAME", "BUSINESS_CATEGORY"):
         payload[field] = payload[field].strip()
     if not payload["REPORT_ID"] or len(payload["REPORT_ID"]) > 64 or not payload["REPORT_NAME"]:
         raise HTTPException(400, trans("i18n_mes_reports.invalid_fields"))
     if payload["ENABLED"] not in ("Y", "N"):
         payload["ENABLED"] = "Y" if form.enabled else "N"
-    text = search_text(payload)
     if form.id is None:
+        text = search_text(payload)
         row = ReportExample(oid=current_user.oid, datasource=form.datasource, report_id=payload["REPORT_ID"],
                             payload=payload, enabled=form.enabled, search_text=text)
         session.add(row)
@@ -248,6 +282,12 @@ async def save_report(session: SessionDep, current_user: CurrentUser, trans: Tra
                              .with_for_update(of=ReportExample))
         if not row:
             raise HTTPException(404, trans("i18n_mes_reports.missing"))
+        for field in EXTRA:
+            if field not in form.payload and row.payload.get(field):
+                if field.endswith("_NOTE") and row.payload.get(field[:-5]) != payload[field[:-5]]:
+                    continue
+                payload[field] = row.payload[field]
+        text = search_text(payload)
         if row.search_text != text:
             row.embedding = None
         for part in ("REPORT_SQL", "DETAIL_SQL"):
@@ -308,17 +348,24 @@ async def parse_upload(file):
 
 
 def apply_import(session, oid, items, preview):
-    existing = set()
+    existing = {}
     keys = tuple_(ReportExample.datasource, ReportExample.report_id)
     pairs = sorted(items)
     for offset in range(0, len(pairs), 1000):
-        existing.update(session.execute(select(ReportExample.datasource, ReportExample.report_id)
-                        .where(ReportExample.oid == oid, keys.in_(pairs[offset:offset+1000]))))
+        existing.update({(ds, key): payload for ds, key, payload in session.execute(
+            select(ReportExample.datasource, ReportExample.report_id, ReportExample.payload)
+            .where(ReportExample.oid == oid, keys.in_(pairs[offset:offset+1000])))})
     if not preview:
         for ds_id, key in pairs:
             row = items[ds_id, key].copy()
             state = row.pop("MESBOT_ENABLED", None)
             row.pop(DATASOURCE_COLUMN, None)
+            previous = existing.get((ds_id, key), {})
+            for field in EXTRA:
+                if not row.get(field) and previous.get(field):
+                    if field.endswith("_NOTE") and previous.get(field[:-5]) != row.get(field[:-5]):
+                        continue
+                    row[field] = previous[field]
             stmt = insert(ReportExample).values(oid=oid, datasource=ds_id, report_id=key,
                 payload=row, enabled=(state or row["ENABLED"]) == "Y", search_text=search_text(row))
             new = stmt.excluded

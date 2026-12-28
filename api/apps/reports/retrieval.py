@@ -1,4 +1,4 @@
-import re
+from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.orm import defer
 from apps.ai_model.embedding import EmbeddingModelCache
@@ -39,16 +39,59 @@ def retrieve(session, oid, ds_id, question, terms, config):
     return [(by_id[row.id], reason) for row, reason in hits if row.id in by_id]
 
 
-def query_part(row, intent):
-    """Select a SQL reference independently of result drill-down and rule switches."""
-    data = row.payload
-    field = "REPORT_SQL"
-    if (str(data.get("MASTER_DETAIL", "")).strip().upper() == "Y"
-            and (data.get("DETAIL_SQL") or "").strip()):
-        detail_requested = re.search(r"明细|明細|逐条|逐條|逐笔|逐筆|履历|履歷|哪些.{0,8}(?:SN|序列号)", intent, re.I)
-        count_requested = re.search(r"数量|數量|多少|次数|次數|比率|良率|百分比", intent)
-        serial_requested = re.search(r"序列[号號]|(?<![a-z0-9])SN(?![a-z0-9])", intent, re.I)
-        if detail_requested or (serial_requested and not count_requested):
-            field = "DETAIL_SQL"
-    deps = data.get(field+"_TABLES") or data.get("MAPPED_TABLES","")
-    return field, [n.strip().upper() for n in deps.split(",") if n.strip()]
+def reference_payload(data):
+    """Keep the management catalog intact; scope health checks to eligible templates."""
+    scoped = data.copy()
+    # A legacy union cannot identify which table belongs to which SQL.
+    if (data.get("DETAIL_SQL") or "").strip() or data.get("DETAIL_SQL_TABLES"):
+        scoped.pop("MAPPED_TABLES", None)
+    if not (data.get("REPORT_SQL") or "").strip():
+        scoped.pop("REPORT_SQL", None)
+        scoped.pop("MAPPED_TABLES", None)
+    if ("REPORT_SQL" not in scoped or str(data.get("MASTER_DETAIL", "")).strip().upper() != "Y"
+            or not (data.get("DETAIL_SQL") or "").strip()):
+        scoped.pop("DETAIL_SQL", None)
+    return scoped
+
+
+@dataclass
+class ReportHit:
+    payload: dict
+    reason: str
+    parts: dict[str, list[str]]
+    skipped: dict[str, str]
+
+    @property
+    def dependencies(self):
+        return sorted({name for names in self.parts.values() for name in names})
+
+    def trace(self, check):
+        return {"报表": self.payload["REPORT_NAME"], "编号": self.payload["REPORT_ID"], "命中": self.reason,
+                "主从标志": self.payload.get("MASTER_DETAIL") or "", "查询": list(self.parts),
+                "关联表": self.dependencies, "分段依赖": self.parts, "跳过原因": self.skipped,
+                "模板字符数": {k: len(self.payload[k]) for k in self.parts}, "依赖检测": check}
+
+
+def report_hit(data, reason, dialect, check, *, catalog_only=False):
+    from apps.datasource.schema_health import report_dependencies
+
+    scoped = reference_payload(data)
+    parts, skipped = {}, {}
+    for key in ("REPORT_SQL", "DETAIL_SQL"):
+        if catalog_only:
+            skipped[key] = "仅查询报表目录"
+        elif not (data.get(key) or "").strip():
+            skipped[key] = "模板为空"
+        elif key == "DETAIL_SQL" and "REPORT_SQL" not in parts:
+            skipped[key] = "主查询不可用"
+        elif key not in scoped:
+            skipped[key] = "未开启主从"
+        elif any(issue["part"] in ("", key) and issue["code"] not in ("pending", "unreachable")
+                 for issue in check.get("issues", ())):
+            skipped[key] = "依赖检测未通过"
+        else:
+            parts[key] = []
+    for (owner, table), key in report_dependencies(scoped, "", dialect):
+        if key in parts:
+            parts[key].append(f"{owner}.{table}" if owner else table)
+    return ReportHit(data, reason, parts, skipped)

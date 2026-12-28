@@ -12,7 +12,7 @@ from apps.datasource.models.datasource import CoreDatasource
 from apps.reports.actions import apply_knowledge, load_knowledge, visible, instructions
 from apps.reports.relations import Catalog
 from apps.reports.rules import RuleSet, Edit
-from apps.reports.retrieval import query_part
+from apps.reports.retrieval import report_hit
 
 
 @pytest.fixture
@@ -42,7 +42,7 @@ def setup(monkeypatch):
     session = NS(scalar=scalar)
     state = WorkflowState()
     service = Mock(ds=ds, current_user=user, current_assistant=None, preset=PresetConfig(),
-                  workflow_state=state, report_hits=[(master.payload,"", "REPORT_SQL",[])],
+                  workflow_state=state, report_hits=[report_hit(master.payload, "", "oracle", {})],
                   question_run=None,record=NS(id=1))
     service.executed_sql = ("SELECT e.JOB_ID AS job, COUNT(*) AS qty FROM TEST.EVENTS e "
                             "WHERE e.EVENT_TIME >= 5 GROUP BY e.JOB_ID")
@@ -78,7 +78,7 @@ def test_rule_gates(setup, monkeypatch, rules, details):
     assert bool(audit) == rules
     report = dict(f.data["report"], raw_scope=[1], links=[{"key":"job"}])
     view = visible_report(report, f.session, f.user)
-    assert ("raw_scope" in view) == details
+    assert "raw_scope" not in view
     assert "links" not in view
 
 
@@ -104,8 +104,8 @@ def test_lookup_preserves_rows(setup):
 
 @pytest.mark.parametrize("flag",["Y","N","","?"])
 def test_report_role(flag):
-    row=NS(payload={"MASTER_DETAIL":flag,"DETAIL_SQL":"SELECT 1"})
-    assert query_part(row,"维修明细")[0]==("DETAIL_SQL" if flag=="Y" else "REPORT_SQL")
+    row = {"MASTER_DETAIL": flag, "REPORT_SQL": "SELECT 1", "DETAIL_SQL": "SELECT 2"}
+    assert ("DETAIL_SQL" in report_hit(row, "", "oracle", {}).parts) == (flag == "Y")
 
 
 def test_rules_postgres_versioning_and_workspace(setup, monkeypatch):
@@ -247,7 +247,7 @@ def test_oracle_template_help_is_context_only():
     sql = "SELECT a.id FROM A a, B b [WHERE a.ts BETWEEN :T] AND a.id=b.id(+)"
     row = dict(REPORT_ID="R", REPORT_NAME="test", REPORT_SQL=sql)
     svc = NS(preset=PresetConfig(), current_assistant=None, ds=NS(type="oracle"), chat_question=NS(data_training=""),
-             report_hits=[(row, "", "REPORT_SQL", [])], report_reference_ok=lambda *_: True)
+             report_hits=[report_hit(row, "", "oracle", {})])
     MESQuestionService.append_report_references(svc, [], 1)
     prompt = svc.chat_question.data_training
     assert sql in prompt and "外连接" in prompt and "必须明确两端" in prompt
@@ -260,28 +260,42 @@ def test_oracle_template_help_is_context_only():
 @pytest.mark.parametrize("rules", [True, False])
 @pytest.mark.parametrize("details", [True, False])
 def test_report_reference_independent_of_result_actions(rules, details):
-    from apps.agent.tools.builtin import get_report_detail
     from apps.agent.workflow import MESQuestionService
 
-    row = NS(payload=dict(REPORT_ID="R", REPORT_NAME="report", REPORT_SQL="SELECT id FROM jobs",
-                          DETAIL_SQL="SELECT sn FROM events", MASTER_DETAIL="N"))
+    data = dict(REPORT_ID="R", REPORT_NAME="report", REPORT_SQL="SELECT id FROM jobs",
+                DETAIL_SQL="SELECT sn FROM events", MAPPED_TABLES="JOBS, EVENTS")
     svc = NS(preset=PresetConfig(business_rules=rules, details=details), current_assistant=None,
-             ds=NS(type="oracle"), workflow_state=NS(reports=[(row, "hit")]),
-             chat_question=NS(data_training=""), report_reference_ok=lambda *_: True)
-    for flag, question, expected in [("N", "明细", "REPORT_SQL"), ("Y", "数量", "REPORT_SQL"),
-                                     ("Y", "明细", "DETAIL_SQL"), ("", "明细", "REPORT_SQL")]:
-        row.payload["MASTER_DETAIL"] = flag
-        hit = get_report_detail(NS(service=svc), index=0, intent=question)
-        assert hit[2] == expected
+             ds=NS(type="oracle"), chat_question=NS(data_training=""))
+    for flag in ("N", "", "?", "Y", " y "):
+        data["MASTER_DETAIL"] = flag
+        hit = report_hit(data, "hit", "oracle", {})
         svc.report_hits = [hit]
         svc.chat_question.data_training = ""
         MESQuestionService.append_report_references(svc, [], 1)
         prompt = svc.chat_question.data_training
-        assert row.payload[expected] in prompt
-        other = "REPORT_SQL" if expected == "DETAIL_SQL" else "DETAIL_SQL"
-        assert row.payload[other] not in prompt
-    row.payload.update(MASTER_DETAIL="Y", DETAIL_SQL="  ")
-    assert query_part(row, "明细")[0] == "REPORT_SQL"
+        both = flag.strip().upper() == "Y"
+        assert data["REPORT_SQL"] in prompt
+        assert (data["DETAIL_SQL"] in prompt) == both
+        assert hit.dependencies == (["EVENTS", "JOBS"] if both else ["JOBS"])
+        assert MESQuestionService.selection_sources(svc, "")["reports"] == [data[k] for k in hit.parts]
+
+
+def test_segment_dependency_gates_and_fallbacks():
+    data = dict(REPORT_ID="R", REPORT_NAME="r", MASTER_DETAIL="Y", REPORT_SQL="SELECT id FROM jobs",
+                DETAIL_SQL="SELECT count(*) FROM events", MAPPED_TABLES="JOBS, EVENTS")
+    for part in ("REPORT_SQL", "DETAIL_SQL"):
+        check = {"issues": [{"part": part, "code": "missing_table"}]}
+        hit = report_hit(data, "", "oracle", check)
+        assert hit.dependencies == (["JOBS"] if part == "DETAIL_SQL" else [])
+        assert part in hit.skipped
+        assert not report_hit(dict(data, **{part: " "}), "", "oracle", {}).parts.get("DETAIL_SQL")
+    assert not report_hit(data, "", "oracle", {}, catalog_only=True).parts
+    data.update(REPORT_SQL="SELECT 1", REPORT_SQL_TABLES="JOBS", MASTER_DETAIL="N")
+    assert report_hit(data, "", "oracle", {}).dependencies == ["JOBS"]
+    data.pop("REPORT_SQL_TABLES")
+    assert not report_hit(data, "", "oracle", {}).dependencies
+    data.pop("DETAIL_SQL")
+    assert report_hit(data, "", "oracle", {}).dependencies == ["EVENTS", "JOBS"]
 
 
 def test_main_schema_unchanged_after_rule_lookup():
