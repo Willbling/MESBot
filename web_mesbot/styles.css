@@ -1551,3 +1551,30 @@ option:checked {
   text-align:center;
 }
 .history-return + .recent { border-top:1px solid var(--line); padding-top:.55rem; margin-top:.6rem; }
+
+/* Execution history uses the saved retrieval result, never a live replacement. */
+.return-to-trace { align-self: flex-start; margin: .45rem 1rem; }
+.knowledge-switch, .knowledge-list button {
+  color: var(--ink); background: transparent; border: none; border-radius: .35rem;
+}
+.knowledge-switch { margin-left: auto; padding: 0 .35rem; color: var(--muted); font-size: 1rem; }
+.knowledge-switch:hover, .knowledge-list button:hover { background: var(--selected); }
+.knowledge-list { max-height: min(40dvh, 24rem); overflow: auto; margin-bottom: .7rem; }
+.knowledge-list thead { position: sticky; top: 0; background: var(--paper); }
+.knowledge-list table { table-layout: fixed; width: 100%; border-spacing: 0; font-size: .85rem; }
+.knowledge-list th, .knowledge-list td {
+  border-bottom: 1px solid var(--line); padding: .5rem .3rem; text-align: left; overflow-wrap: anywhere;
+  white-space: normal; line-height: 1.5;
+}
+.knowledge-list th { background: var(--side); color: var(--muted); }
+.knowledge-list th:first-child { width: 3rem; }
+.knowledge-list th:nth-child(2) { width: 34%; }
+.knowledge-list th:last-child { width: 5rem; }
+.knowledge-list td button { padding: .25rem; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.knowledge-list td:nth-child(2) button { border: none; background: transparent; }
+.knowledge-list tbody tr:hover { background: var(--canvas); }
+.knowledge-list .knowledge-excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.knowledge-list dl { margin: 0; padding: .6rem; background: var(--canvas); }
+.knowledge-list dt { font-weight: 600; color: var(--muted); }
+.knowledge-list dd { margin: .2rem 0 .6rem; white-space: pre-wrap; }
+.knowledge-list dd button { margin: .18rem .35rem; }

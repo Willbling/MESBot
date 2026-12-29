@@ -16,6 +16,7 @@ import IconOpeDelete from '@/assets/svg/icon_delete.svg'
 import icon_searchOutline_outlined from '@/assets/svg/icon_search-outline_outlined.svg'
 import EmptyBackground from '@/components/EmptyBackground.vue'
 import { useClipboard } from '@vueuse/core'
+import { useTraceList } from '@/views/traceTarget'
 import { useI18n } from 'vue-i18n'
 import { cloneDeep } from 'lodash-es'
 import Uploader from '@/views/system/excel-upload/Uploader.vue'
@@ -41,8 +42,9 @@ interface Form {
 }
 const { t } = useI18n()
 const multipleSelectionAll = ref<any[]>([])
-const keywords = ref('')
-const oldKeywords = ref('')
+const trace = useTraceList('reports')
+const keywords = ref(trace.name)
+const oldKeywords = ref(trace.name)
 const searchLoading = ref(false)
 const healthFilter = ref('')
 const enabledFilter = ref('')
@@ -52,7 +54,7 @@ const categoryColumns = [
   { key: 'original', field: 'REPORT_TYPE_NAME', label: '原始分类' },
   { key: 'business', field: 'BUSINESS_CATEGORY', label: '业务分类' },
 ] as const
-const sourceFilter = ref<string[]>([])
+const sourceFilter = ref<string[]>(trace.name ? [trace.source] : [])
 const tableSelection = ref<TableSelection>()
 const checkingReport = ref('')
 const checkingFiltered = ref(false)
@@ -318,6 +320,8 @@ const loadReports = () => {
       fieldList.value = res.data
       pageInfo.total = res.total_count
       pageInfo.currentPage = res.current_page
+      trace.locate(res.data, res.current_page ?? pageInfo.currentPage, pageInfo.pageSize, res.total_count,
+        page => { pageInfo.currentPage = page; loadReports() }, handleRowClick)
       searchLoading.value = false
       nextTick(() => handleToggleRowSelection())
     })
@@ -470,6 +474,7 @@ const onRowFormClose = () => {
       <div class="preview-or-schema">
         <el-table
           ref="multipleTableRef"
+          :row-class-name="trace.rowClass"
           height="100%"
           scrollbar-always-on
           :data="fieldList"
@@ -914,6 +919,10 @@ const onRowFormClose = () => {
     justify-content: end;
     align-items: center;
     margin-top: 16px;
+  }
+
+  :deep(.trace-location > td) {
+    background: var(--ed-color-primary-light-9, #e3f6ef);
   }
 
   .table-content {

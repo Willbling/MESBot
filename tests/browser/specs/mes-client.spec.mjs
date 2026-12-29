@@ -1465,6 +1465,98 @@ test('新旧工序表头按历史快照显示，仅有 SQL 时展示来源标识
   await expect(page.locator('.result-panel th button').last()).toHaveAttribute('aria-description', /关联字段 · G_SN_STATUS\.NEXT_PROCESS/)
 })
 
+test('检索知识原文切换定位报表术语和数据表并原位返回', async ({page}) => {
+  await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
+  await page.route('**/xpack_static/license-generator.umd.js*', route => route.fulfill({
+    contentType:'application/javascript',
+    body:'window.LicenseGenerator={init:async()=>{},generateRouters:()=>{},getLicense:()=>({}),generate:()=>""}'
+  }))
+  await page.setViewportSize({width:1280,height:640})
+  const source = {id:'42',name:'检测数据源',type:'oracle',type_name:'Oracle',num:'1/1',
+    configuration:JSON.stringify({dbSchema:'FIXTURE',mode:'service_name'})}
+  const reports = Array.from({length:11},(_,i)=>({报表:'产出统计'+i,编号:'00'+i,命中:'关键词',查询:['REPORT_SQL'],关联表:['FIXTURE.REPAIR']}))
+  const terms = [{words:['良率','首次良率'],description:'历史公式'}]
+  const tables = '# Table: FIXTURE.REPAIR, 维修记录\n[\n(ID:NUMBER, 编号)\n]\n'
+  const steps = [['MATCH_REPORT',reports],['FILTER_TERMS',terms],['CHOOSE_TABLE',tables]].map(([operate,result],i)=>({
+    id:String(i+1),record_id:'902',trace_version:2,stage:'knowledge',step_index:i+1,operate,
+    status:'success',finish_time:'now',duration:.12,preset_details:{result},
+    ...(i===2?{table_count:1}:{match_count:result.length})
+  }))
+  const meta = {execution_mode:'preset',execution_status:'success',total_tokens:41,duration:1}
+  const data = {fields:['qty'],data:[{qty:17}],report:{version:1}}
+  let logs=0
+  await page.route('**/api/v1/**',route=>{
+    const url = new URL(route.request().url())
+    const path = url.pathname.slice(7)
+    const responses = {
+      '/user/info':{id:1,account:'admin',oid:1,language:'zh-CN',weight:2,isAdmin:true},
+      '/user/ws':[{id:1,name:'默认工作空间'}],
+      '/datasource/list':[source],'/datasource/get/42':source,
+      '/mes/datasource/42/structureStatus':{tables:{}},
+      '/datasource/tableList/42':[{id:'100',ds_id:'42',table_name:'REPAIR',custom_comment:'维修记录',checked:true}],
+      '/datasource/fieldList/42/100':[{id:'200',field_name:'FIELD_ABC',field_type:'NUMBER',checked:true}],
+      '/chat/list':[{id:'901',brief:'知识回查'}],
+      '/chat/901/with_data':{id:'901',datasource:'42',records:[{...meta,id:'902',question:'知识回查',finish:true,data}]},
+      '/chat/record/902/usage':meta,'/chat/record/902/data':data,
+      '/chat/record/902/log':{...meta,steps}
+    }
+    if (path.endsWith('/902/log')) logs++
+    if (path.includes('/page/')) {
+      let rows=[]
+      if(url.searchParams.get('ds_list')==='42') {
+        if(url.searchParams.get('keyword')==='005') rows=[{id:'8',datasource:'42',REPORT_ID:'005',REPORT_NAME:'当前报表',REPORT_SQL:'SELECT 1',enabled:true}]
+        if(url.searchParams.get('word')==='良率') rows=[{id:'12',word:'首次良率',description:'当前公式',other_words:['良率'],specific_ds:true,datasource_ids:[42],datasource_names:['检测数据源'],enabled:true}]
+      }
+      responses[path]={data:rows,total_count:rows.length,current_page:1}
+    }
+    return route.fulfill({json:{code:0,data:responses[path]??[]}})
+  })
+  await page.goto('/')
+  await page.getByRole('button',{name:'知识回查',exact:true}).click()
+  await page.getByRole('button',{name:'执行详情'}).click()
+  const drawer=page.locator('.execution-dialog')
+  await drawer.locator('.trace-stage > summary').first().click()
+  const body=drawer.locator('.execution-dialog-body')
+  const frame=page.frameLocator('#admin-frame')
+  const button=name=>drawer.getByRole('button',{name,exact:true})
+  const groups=drawer.locator('[data-step-id]')
+  for (const [index,[tab,expected]] of [['报表','当前报表'],['术语','当前公式'],['数据表','FIELD_ABC']].entries()) {
+    const group=groups.nth(index)
+    await group.locator(':scope > summary').click()
+    const field=group.locator('[data-field="result"]')
+    await field.locator('summary').click()
+    await expect(field.locator('pre')).toBeVisible()
+    await field.getByRole('button',{name:'切换为表格'}).click()
+    await expect(field.locator('pre')).toBeHidden()
+    if (!index) {
+      await button('切换为文本').click()
+      await expect(field.locator('pre')).toContainText('REPORT_SQL')
+      await button('切换为表格').click()
+      await expect(button('产出统计10')).toBeVisible()
+      await button('产出统计5').click()
+      await expect(field.getByRole('button',{name:/复制|下一页|上一页/})).toHaveCount(0)
+    }
+    const go=field.locator('button[aria-label^="定位"]').nth(index ? 0 : 5)
+    await go.scrollIntoViewIfNeeded()
+    if (tab==='报表') {
+      await body.evaluate(el=>{el.scrollTop=120})
+      await go.scrollIntoViewIfNeeded()
+      expect(await body.evaluate(el=>el.scrollTop)).toBeGreaterThan(0)
+      if (process.env.MES_LAYOUT_CAPTURE) await drawer.screenshot({path:'output/trace-knowledge.png'})
+    }
+    const top=await body.evaluate(el=>el.scrollTop)
+    await go.click()
+    await expect(frame.getByText(expected,{exact:true}).last()).toBeVisible()
+    if (tab==='术语') await page.locator('.return-to-trace').click()
+    else await page.locator('#chat-tab').click()
+    await expect(drawer).toBeVisible()
+    await expect(field.locator('.knowledge-list')).toBeVisible()
+    await expect.poll(()=>body.evaluate(el=>el.scrollTop)).toBe(top)
+    await expect(button('产出统计5')).toHaveAttribute('aria-expanded','true')
+  }
+  expect(logs).toBe(1)
+})
+
 test('新版步骤跨重试、重放和历史重新打开保持一致，旧对话无日志仍保留结果', async ({page}) => {
   const meta = {execution_mode:'preset',execution_status:'success',execution_route:'standard_query',
     execution_meta:{trace_version:2,retry_count:1,sql_execution_count:2,preset:{mode:'preset_roles',headers:'auto',auto_chart:false}},total_tokens:300,duration:5}

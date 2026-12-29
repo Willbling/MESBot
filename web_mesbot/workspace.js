@@ -124,7 +124,7 @@ export function setChatSidebar(open, {remember = true, focus = true} = {}) {
   if (focus) $(open ? 'collapse' : 'expand').focus()
 }
 const spacePages = ['chat', 'ds', 'reports', 'terms','examples','rules', 'members']
-export function showPage(page, { reloadFrame = false } = {}) {
+export function showPage(page, { reloadFrame = false, locate = null } = {}) {
   const tab = ['reports','terms','examples','rules'].includes(page) ? 'knowledge' : page
   if ($(tab + '-tab').hidden) page = 'chat'
   const chat = page === 'chat'
@@ -154,9 +154,13 @@ export function showPage(page, { reloadFrame = false } = {}) {
     const routes = {members:['set/member','成员管理'],'spaces-admin':['system/workspace','工作空间管理'],users:['system/user','用户管理'],ds:['ds/index','数据源管理'],model:['system/model','AI 模型配置'],rules:['set/rules','业务规则'],reports:['set/reports','报表示例'],terms:['set/professional','术语配置'],examples:['set/training','SQL 示例库'],parameters:['system/setting/parameter','参数配置']}
     const [path,title] = routes[page]
     const previous = $('admin-frame')
-    const frame = reloadFrame ? previous.cloneNode(false) : previous
+    const frame = reloadFrame || locate ? previous.cloneNode(false) : previous
     frame.title = title
-    frame.src = '/management' + '#/' + path
+    frame.src = '/management' + '#/' + path + (locate ? '?' + locate : '')
+    if (locate) {
+      frame.onload = frameAppearance
+      previous.replaceWith(frame)
+    }
     if (reloadFrame) {
       // A fresh document also resets the view's cached permissions and data.
       frame.onload = frameAppearance

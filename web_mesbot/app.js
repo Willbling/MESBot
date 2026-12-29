@@ -81,6 +81,7 @@ function logout() {
   sessionStorage.removeItem('mesbot.models')
   token = null
   activeRole = null
+  finishKnowledgeVisit(false)
   activeSpace = undefined
   $('space-name').textContent = '工作空间'
   $('spaces').hidePopover()
@@ -1297,6 +1298,7 @@ window.addEventListener('message', (event) => {
   $('question').focus()
 })
 document.addEventListener('mesbot:chat-open', () => {
+  finishKnowledgeVisit(true)
   if (token) void guarded(refreshChoices)
 })
 function availableSpaces() {
@@ -1340,6 +1342,7 @@ async function switchSpace(space) {
     return
   }
 
+  finishKnowledgeVisit(false)
   // Once the server has switched, never unlock the old workspace on a failed read.
   sessionStorage.removeItem('mesbot.models')
   current = null
@@ -1461,11 +1464,32 @@ function detail(title, content) {
   group.append(element('summary', title), content)
   return group
 }
+let knowledgeReturn
+function finishKnowledgeVisit(resume) {
+  if (!knowledgeReturn) return
+  const visit = knowledgeReturn
+  knowledgeReturn = null
+  visit.button.remove()
+  const valid = resume && visit.chat === current && visit.space === activeSpace
+  if (valid) chatScroll.scrollTop = visit.top
+  visit.restore(valid)
+}
+
+function visitKnowledge(page, datasource, target, question, restore) {
+  const button = element('button','← 返回问数详情','return-to-trace')
+  button.title = question
+  button.onclick = () => showPage('chat')
+  $('management').prepend(button)
+  knowledgeReturn = {button, chat:current, space:activeSpace, top:chatScroll.scrollTop, restore}
+  showPage(page, {locate: new URLSearchParams({source:datasource, locate:target})})
+}
+
 function resetThread(...children) {
+  finishKnowledgeVisit(false)
   for (const panel of $('thread').querySelectorAll('.result-panel')) panel.dispose()
   $('thread').replaceChildren(...children)
 }
-const { executionMonitor, stepName, isFieldMapping } = createExecutionUI({ element, detail, tool, request })
+const { executionMonitor, stepName, isFieldMapping } = createExecutionUI({ element, detail, tool, request, visitKnowledge })
 
 function turn(question, model, saved) {
   const box = element('article', null, 'turn')
@@ -1473,7 +1497,7 @@ function turn(question, model, saved) {
   if (model && !saved) box.append(element('small', model, 'running-model meta'))
   const list = element('ol')
   const steps = detail('执行过程', list)
-  const monitor = executionMonitor(question, saved, steps, list, current?.id)
+  const monitor = executionMonitor(question, saved, steps, list, current?.id, saved?.datasource ?? current?.datasource)
   steps.className = 'execution-steps'
   steps.open = !saved
   box.append(steps)

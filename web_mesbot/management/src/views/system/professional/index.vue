@@ -9,6 +9,7 @@ import icon_add_outlined from '@/assets/svg/icon_add_outlined.svg'
 import IconOpeEdit from '@/assets/svg/icon_edit_outlined.svg'
 import IconOpeDelete from '@/assets/svg/icon_delete.svg'
 import icon_searchOutline_outlined from '@/assets/svg/icon_search-outline_outlined.svg'
+import { useTraceList } from '@/views/traceTarget'
 import EmptyBackground from '@/components/EmptyBackground.vue'
 import { useI18n } from 'vue-i18n'
 import { cloneDeep } from 'lodash-es'
@@ -32,7 +33,8 @@ interface Form {
 const { t } = useI18n()
 const multipleSelectionAll = ref<any[]>([])
 const allDsList = ref<any[]>([])
-const keywords = ref('')
+const trace = useTraceList('terms')
+const keywords = ref(trace.name)
 const oldKeywords = ref('')
 const searchLoading = ref(false)
 const drawerMainRef = ref()
@@ -57,7 +59,7 @@ const pageInfo = reactive({
 })
 
 const state = reactive<any>({
-  conditions: [],
+  conditions: trace.name ? [{ field: 'ds_list', value: [trace.source] }] : [],
   filterTexts: [],
 })
 
@@ -217,7 +219,7 @@ const handleToggleRowSelection = (check: boolean = true) => {
 const configParams = () => {
   let str = ''
   if (keywords.value) {
-    str += `word=${keywords.value}`
+    str += `word=${encodeURIComponent(keywords.value)}`
   }
 
   state.conditions.forEach((ele: any) => {
@@ -243,6 +245,9 @@ const search = ($event: any = {}) => {
     .then((res) => {
       toggleRowLoading.value = true
       fieldList.value = res.data
+      pageInfo.currentPage = res.current_page ?? pageInfo.currentPage
+      trace.locate(res.data, res.current_page ?? pageInfo.currentPage, pageInfo.pageSize, res.total_count,
+        page => { pageInfo.currentPage = page; search() }, handleRowClick)
       pageInfo.total = res.total_count
       searchLoading.value = false
       nextTick(() => {
@@ -486,6 +491,7 @@ const changeStatus = (id: any, val: any) => {
       />
       <div class="preview-or-schema">
         <el-table
+          :row-class-name="trace.rowClass"
           ref="multipleTableRef"
           :data="fieldList"
           style="width: 100%"
@@ -776,6 +782,9 @@ const changeStatus = (id: any, val: any) => {
 </template>
 
 <style lang="less" scoped>
+  :deep(.trace-location > td) {
+    background: var(--ed-color-primary-light-9, #e3f6ef);
+  }
 .no-margin {
   margin: 0;
 }

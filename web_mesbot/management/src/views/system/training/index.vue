@@ -10,6 +10,7 @@ import IconOpeEdit from '@/assets/svg/icon_edit_outlined.svg'
 import icon_copy_outlined from '@/assets/embedded/icon_copy_outlined.svg'
 import IconOpeDelete from '@/assets/svg/icon_delete.svg'
 import icon_searchOutline_outlined from '@/assets/svg/icon_search-outline_outlined.svg'
+import { useTraceList } from '@/views/traceTarget'
 import EmptyBackground from '@/components/EmptyBackground.vue'
 import { useClipboard } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
@@ -30,7 +31,8 @@ interface Form {
 }
 const { t } = useI18n()
 const multipleSelectionAll = ref<any[]>([])
-const keywords = ref('')
+const trace = useTraceList('examples')
+const keywords = ref(trace.name)
 const oldKeywords = ref('')
 const searchLoading = ref(false)
 const { copy } = useClipboard({ legacy: true })
@@ -230,7 +232,7 @@ const filterOption = ref<any[]>([
 ])
 
 const state = reactive<any>({
-  conditions: [],
+  conditions: trace.name ? [{ field: 'ds_list', value: [trace.source] }] : [],
   filterTexts: [],
 })
 
@@ -268,7 +270,7 @@ const fillFilterText = () => {
 const configParams = () => {
   let str = ''
   if (keywords.value) {
-    str += `question=${keywords.value}`
+    str += `question=${encodeURIComponent(keywords.value)}`
   }
 
   state.conditions.forEach((ele: any) => {
@@ -294,6 +296,9 @@ const search = ($event: any = {}) => {
     .then((res) => {
       toggleRowLoading.value = true
       fieldList.value = res.data
+      pageInfo.currentPage = res.current_page ?? pageInfo.currentPage
+      trace.locate(res.data, res.current_page ?? pageInfo.currentPage, pageInfo.pageSize, res.total_count,
+        page => { pageInfo.currentPage = page; search() }, handleRowClick)
       pageInfo.total = res.total_count
       searchLoading.value = false
       nextTick(() => {
@@ -477,6 +482,7 @@ const onRowFormClose = () => {
       />
       <div class="preview-or-schema">
         <el-table
+          :row-class-name="trace.rowClass"
           ref="multipleTableRef"
           :data="fieldList"
           style="width: 100%"
@@ -707,6 +713,9 @@ const onRowFormClose = () => {
 </template>
 
 <style lang="less" scoped>
+  :deep(.trace-location > td) {
+    background: var(--ed-color-primary-light-9, #e3f6ef);
+  }
 .no-margin {
   margin: 0;
 }

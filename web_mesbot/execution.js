@@ -1,4 +1,4 @@
-export function createExecutionUI({element, detail, tool, request}) {
+export function createExecutionUI({element, detail, tool, request, visitKnowledge}) {
   const stages = {
     interactions:'字段联动查询记录', understand:'理解问题', knowledge:'检索业务知识', query:'查询数据', chart:'生成图表', total:'统计匹配总数', details:'查询报表明细', other:'其他操作',
   }
@@ -61,6 +61,134 @@ export function createExecutionUI({element, detail, tool, request}) {
       item.append(element('span', state), element('span', stages[key] || key), element('small', stageSummary(rows)))
       item.dataset.phase = last.phase
       list.append(item)
+    }
+  }
+
+  // Keep the recorded payload separate from the display model. Future evidence
+  // (ranking, matched words, usage) belongs to individual entries, not the live catalogue.
+  function knowledgeResult(step) {
+    const raw = step.preset_details?.result ?? step.message
+    const rows = []
+    const add = (name, summary, fields, target, related = []) => {
+      if (typeof name === 'string' && name)
+        rows.push({index:rows.length + 1, name, summary, fields, target, related})
+    }
+    let title, column
+    if (step.operate === 'CHOOSE_TABLE' && typeof raw === 'string') {
+      title = '数据表'
+      column = '表说明'
+      for (const part of raw.split(/^# Table: /m).slice(1)) {
+        const [head, ...lines] = part.split('\n')
+        const [table, ...note] = head.split(',')
+        add(table.trim(), note.join(',').trim(), {字段:lines.join('\n').trim()}, 'ds')
+      }
+    } else if (Array.isArray(raw)) {
+      if (step.operate === 'MATCH_REPORT') {
+        title = '报表'
+        column = '编号 · 命中方式'
+        for (const item of raw) {
+          if (!item?.编号) continue
+          const related = Array.isArray(item.关联表) ? item.关联表.filter(v=>typeof v === 'string') : []
+          add(item.报表, [item.编号,item.命中].filter(Boolean).join(' · '), item,'reports',related)
+        }
+      } else if (step.operate === 'FILTER_TERMS') {
+        title = '术语'
+        column = '术语说明'
+        for (const item of raw) {
+          const words = Array.isArray(item?.words) ? item.words.filter(v=>typeof v === 'string') : []
+          add(words[0], item?.description, {词组:words,说明:item?.description}, 'terms')
+        }
+      } else if (step.operate === 'FILTER_SQL_EXAMPLE') {
+        title = 'SQL 示例'
+        column = '示例 SQL'
+        for (const item of raw) add(item?.question,item?.['suggestion-answer'],item,'examples')
+      }
+    }
+    if (title === '数据表' && step.table_count != null && step.table_count !== rows.length) return
+    if (!title || (!rows.length && raw.length) || (Array.isArray(raw) && rows.length !== raw.length)) return
+    return {title,column,rows}
+  }
+
+  function knowledgePanel(box, result, navigate) {
+    const raw = box.querySelector('pre')
+    const list = element('div',null,'knowledge-list')
+    list.hidden = true
+    raw.before(list)
+    function button(text, label, fn) {
+      const el = element('button', text)
+      el.type = 'button'
+      el.title = label
+      el.setAttribute('aria-label',label)
+      el.onclick = event => { event.preventDefault(); event.stopPropagation(); fn(el) }
+      return el
+    }
+    function link(page, value, label) {
+      return navigate?.allowed(page)
+        ? button(label+' ↗','前往'+label, el=>navigate.open(page,value,el))
+        : element('span',label === '查看' ? '—' : label)
+    }
+    const mode = button('▦','切换为表格',()=>{
+      if (!list.childElementCount) render()
+      list.hidden = !list.hidden
+      raw.hidden = !list.hidden
+      mode.textContent = list.hidden ? '▦' : '{ }'
+      mode.title = list.hidden ? '切换为表格' : '切换为文本'
+      mode.setAttribute('aria-label',mode.title)
+      box.open = true
+    })
+    mode.className = 'knowledge-switch'
+    box.querySelector('summary').append(mode)
+    function expand(row) {
+      const cell = element('td')
+      cell.colSpan = 4
+      const fields = element('dl')
+      fields.append(element('dt','名称'),element('dd',row.name))
+      for (const [label,value] of Object.entries(row.fields)) {
+        if (value == null || value === '' || value === row.name || (label==='关联表' && row.related.length)) continue
+        const text = typeof value === 'object' ? JSON.stringify(value,null,2) : String(value)
+        if (['{}','[]'].includes(text)) continue
+        const dd = element('dd',Array.isArray(value) && value.every(x=>typeof x==='string') ? value.join('、') : text)
+        fields.append(element('dt',label),dd)
+      }
+      if (row.related.length) {
+        const dd = element('dd')
+        for (const name of row.related) dd.append(link('ds',name,name))
+        fields.append(element('dt','关联表'),dd)
+      }
+      cell.append(fields)
+      const tr = element('tr')
+      tr.append(cell)
+      return tr
+    }
+    function render() {
+      const {title,column,rows} = result
+      const table = element('table')
+      table.setAttribute('aria-label','检索结果 · '+title)
+      const head = table.createTHead().insertRow()
+      for (const heading of ['序号',title,column,'定位']) head.append(element('th',heading))
+      const body = table.createTBody()
+      for (const row of rows) {
+        const tr = body.insertRow()
+        let extra
+        const toggle = button('▸ '+row.name,row.name,()=>{
+          if (!extra) {
+            extra = expand(row)
+            tr.after(extra)
+          } else extra.hidden = !extra.hidden
+          toggle.textContent = (extra.hidden ? '▸ ' : '▾ ')+row.name
+          toggle.setAttribute('aria-expanded',String(!extra.hidden))
+        })
+        toggle.setAttribute('aria-expanded','false')
+        tr.onclick = e=>{if(!e.target.closest('button') && !window.getSelection()?.toString()) toggle.click()}
+        tr.insertCell().textContent = row.index
+        tr.insertCell().append(toggle)
+        tr.insertCell().append(element('span',row.summary || '—','knowledge-excerpt'))
+        const value = row.target === 'reports' ? row.fields.编号 : row.name
+        const jump = link(row.target,String(value),'查看')
+        if (jump.tagName === 'BUTTON') jump.setAttribute('aria-label','定位'+title+' '+row.name)
+        tr.insertCell().append(jump)
+      }
+      list.append(table)
     }
   }
 
@@ -253,7 +381,7 @@ export function createExecutionUI({element, detail, tool, request}) {
     return lines.join('\n')
   }
   const tokenFormat = new Intl.NumberFormat('en-US')
-  function executionMonitor(question, saved, steps, list, chatId) {
+  function executionMonitor(question, saved, steps, list, chatId, datasource) {
     let resultTables
     function mountTables() {
       if (!drawer || !resultTables) return
@@ -544,6 +672,11 @@ export function createExecutionUI({element, detail, tool, request}) {
         row.content.replaceChildren(executionStepContent(step.trace
           ? {...step, reasoning_content:step.trace.thought.textContent, message:step.trace.output.textContent}
           : step))
+        if (step.stage === 'knowledge' && step.phase === 'done') {
+          const box = row.content.querySelector('[data-field="result"]')
+          const result = box && knowledgeResult(step)
+          if (result?.rows.length) knowledgePanel(box,result,drawer.navigate)
+        }
         restoreSections(row, expanded)
       }
       row.refresh = refresh
@@ -663,7 +796,27 @@ export function createExecutionUI({element, detail, tool, request}) {
       body.append(drawer.ids, drawer.models, stats, heading)
       dialog.append(header,body)
       document.body.append(dialog)
+      let suspended = false
+      drawer.navigate = {
+        allowed: page => Boolean(datasource && visitKnowledge && !document.getElementById(page === 'ds' ? 'ds-tab' : 'knowledge-tab').hidden),
+        open(page, target, trigger) {
+          if (suspended || closing || !this.allowed(page)) return
+          const top = body.scrollTop
+          suspended = true
+          dialog.close()
+          visitKnowledge(page, datasource, target, question, resume => {
+            suspended = false
+            if (!resume || !inspect.isConnected) return dispose()
+            dialog.showModal()
+            trigger.focus({preventScroll:true})
+            body.scrollTop = top
+          })
+        }
+      }
       dialog.onclose = () => {
+        if (!suspended && !dialog.open) dispose()
+      }
+      function dispose() {
         for (const panel of dialog.querySelectorAll('.result-panel')) panel.dispose()
         drawer = null
         dialog.remove()

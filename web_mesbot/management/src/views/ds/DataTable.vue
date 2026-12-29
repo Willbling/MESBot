@@ -38,6 +38,7 @@ interface Table {
 
 const props = withDefaults(
   defineProps<{
+    initialTable?: string
     info: Table
   }>(),
   {
@@ -171,6 +172,19 @@ const init = (reset = false) => {
       .tableList(props.info.id)
       .then((res) => {
         tableList.value = res
+
+        if (props.initialTable && !reset) {
+          const name = props.initialTable
+          const exact = tableList.value.filter(row => row.table_name === name)
+          const matches = exact.length ? exact : tableList.value.filter(row =>
+            row.table_name === name.split('.').pop())
+          if (matches.length === 1) {
+            keywords.value = matches[0].table_name
+            clickTable(matches[0])
+          } else {
+            ElMessage.warning(t('datasource.relevant_content_found'))
+          }
+        }
 
         if (currentTable.value?.id && reset) {
           tableList.value.forEach((ele) => {

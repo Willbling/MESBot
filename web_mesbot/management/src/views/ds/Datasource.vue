@@ -5,6 +5,7 @@ import icon_searchOutline_outlined from '@/assets/svg/icon_search-outline_outlin
 import arrow_down from '@/assets/svg/arrow-down.svg'
 import icon_add_outlined from '@/assets/svg/icon_add_outlined.svg'
 import EmptyBackground from '@/components/EmptyBackground.vue'
+import { useTraceTarget } from '@/views/traceTarget'
 import { useRouter } from 'vue-router'
 import DataTable from './DataTable.vue'
 import icon_done_outlined from '@/assets/svg/icon_done_outlined.svg'
@@ -35,6 +36,9 @@ export interface Datasource {
 }
 
 const router = useRouter()
+const trace = useTraceTarget()
+const initialTable = ref(trace.name)
+let locateSource = Boolean(trace.name)
 const { t } = useI18n()
 const keywords = ref('')
 const defaultDatasourceKeywords = ref('')
@@ -202,6 +206,12 @@ const search = () => {
     .list()
     .then((res: any) => {
       datasourceList.value = res
+      if (locateSource && trace.active()) {
+        locateSource = false
+        const match = datasourceList.value.find(item => String(item.id) === trace.source)
+        if (match) dataTableDetail(match)
+        else trace.missing()
+      }
     })
     .finally(() => {
       searchLoading.value = false
@@ -215,6 +225,7 @@ const dataTableDetail = (ele: any) => {
 }
 
 const back = () => {
+  initialTable.value = ''
   currentDataTable.value = null
 }
 
@@ -369,6 +380,7 @@ useEmitt({
   <DataTable
     v-if="currentDataTable"
     :info="currentDataTable"
+    :initial-table="initialTable"
     @refresh="refreshData"
     @back="back"
   ></DataTable>
