@@ -40,11 +40,14 @@ def get_data_training_base_query(oid: int, name: Optional[str] = None):
 
 def build_data_training_query(session: SessionDep, oid: int, name: Optional[str] = None,
                               paginate: bool = True, current_page: int = 1, page_size: int = 10,
-                              ds_list: Optional[list[int]] = None, adv_list: Optional[list[int]] = None):
+                              ds_list: Optional[list[int]] = None, adv_list: Optional[list[int]] = None,
+                              enabled: Optional[bool] = None):
     """
     构建数据训练查询的通用方法
     """
     parent_ids_subquery = get_data_training_base_query(oid, name)
+    if enabled is not None:
+        parent_ids_subquery = parent_ids_subquery.where(DataTraining.enabled.is_(enabled))
 
     # 添加数据源/高级应用筛选条件（ds_list 与 adv_list 为或的关系）
     ds_filter_condition = None
@@ -77,7 +80,7 @@ def build_data_training_query(session: SessionDep, oid: int, name: Optional[str]
 
         paginated_parent_ids = (
             parent_ids_subquery
-            .order_by(DataTraining.create_time.desc())
+            .order_by(DataTraining.create_time.desc(), DataTraining.id.desc())
             .offset((current_page - 1) * page_size)
             .limit(page_size)
             .subquery()
@@ -90,7 +93,7 @@ def build_data_training_query(session: SessionDep, oid: int, name: Optional[str]
 
         paginated_parent_ids = (
             parent_ids_subquery
-            .order_by(DataTraining.create_time.desc())
+            .order_by(DataTraining.create_time.desc(), DataTraining.id.desc())
             .subquery()
         )
 
@@ -112,7 +115,7 @@ def build_data_training_query(session: SessionDep, oid: int, name: Optional[str]
         .outerjoin(AssistantModel,
                    and_(DataTraining.advanced_application == AssistantModel.id, AssistantModel.type == 1))
         .where(and_(DataTraining.id.in_(paginated_parent_ids)))
-        .order_by(DataTraining.create_time.desc())
+        .order_by(DataTraining.create_time.desc(), DataTraining.id.desc())
     )
 
     return stmt, total_count, total_pages, current_page, page_size
@@ -144,12 +147,13 @@ def execute_data_training_query(session: SessionDep, stmt) -> List[DataTrainingI
 
 def page_data_training(session: SessionDep, current_page: int = 1, page_size: int = 10,
                        name: Optional[str] = None, oid: Optional[int] = 1, ds_list: Optional[list[int]] = None,
-                       adv_list: Optional[list[int]] = None):
+                       adv_list: Optional[list[int]] = None,
+                       enabled: Optional[bool] = None):
     """
     分页查询数据训练（原方法保持不变）
     """
     stmt, total_count, total_pages, current_page, page_size = build_data_training_query(
-        session, oid, name, True, current_page, page_size, ds_list, adv_list
+        session, oid, name, True, current_page, page_size, ds_list, adv_list, enabled
     )
     _list = execute_data_training_query(session, stmt)
 
@@ -157,12 +161,13 @@ def page_data_training(session: SessionDep, current_page: int = 1, page_size: in
 
 
 def get_all_data_training(session: SessionDep, name: Optional[str] = None, oid: Optional[int] = 1,
-                          ds_list: Optional[list[int]] = None, adv_list: Optional[list[int]] = None):
+                          ds_list: Optional[list[int]] = None, adv_list: Optional[list[int]] = None,
+                          enabled: Optional[bool] = None):
     """
     获取所有数据训练（不分页）
     """
     stmt, total_count, total_pages, current_page, page_size = build_data_training_query(
-        session, oid, name, False, ds_list=ds_list, adv_list=adv_list
+        session, oid, name, False, ds_list=ds_list, adv_list=adv_list, enabled=enabled
     )
     _list = execute_data_training_query(session, stmt)
 

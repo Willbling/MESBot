@@ -59,11 +59,14 @@ def get_terminology_base_query(oid: int, name: Optional[str] = None):
 
 def build_terminology_query(session: SessionDep, oid: int, name: Optional[str] = None,
                             paginate: bool = True, current_page: int = 1, page_size: int = 10,
-                            ds_list: Optional[list[int]] = None, adv_list: Optional[list[int]] = None):
+                            ds_list: Optional[list[int]] = None, adv_list: Optional[list[int]] = None,
+                            enabled: Optional[bool] = None):
     """
     构建术语查询的通用方法
     """
     parent_ids_subquery, child = get_terminology_base_query(oid, name)
+    if enabled is not None:
+        parent_ids_subquery = parent_ids_subquery.where(Terminology.enabled.is_(enabled))
 
     # 添加数据源/高级应用筛选条件（ds_list 与 adv_list 为或的关系）
     ds_filter_condition = None
@@ -80,7 +83,7 @@ def build_terminology_query(session: SessionDep, oid: int, name: Optional[str] =
             Terminology.specific_ds == False,
             and_(
                 Terminology.specific_ds == True,
-                *datasource_conditions
+                or_(*datasource_conditions)
             )
         )
 
@@ -108,7 +111,7 @@ def build_terminology_query(session: SessionDep, oid: int, name: Optional[str] =
 
         paginated_parent_ids = (
             parent_ids_subquery
-            .order_by(Terminology.create_time.desc())
+            .order_by(Terminology.create_time.desc(), Terminology.id.desc())
             .offset((current_page - 1) * page_size)
             .limit(page_size)
             .subquery()
@@ -121,7 +124,7 @@ def build_terminology_query(session: SessionDep, oid: int, name: Optional[str] =
 
         paginated_parent_ids = (
             parent_ids_subquery
-            .order_by(Terminology.create_time.desc())
+            .order_by(Terminology.create_time.desc(), Terminology.id.desc())
             .subquery()
         )
 
@@ -187,7 +190,7 @@ def build_terminology_query(session: SessionDep, oid: int, name: Optional[str] =
             children_subquery.c.other_words,
             Terminology.enabled
         )
-        .order_by(Terminology.create_time.desc())
+        .order_by(Terminology.create_time.desc(), Terminology.id.desc())
     )
 
     return stmt, total_count, total_pages, current_page, page_size
@@ -220,12 +223,13 @@ def execute_terminology_query(session: SessionDep, stmt) -> List[TerminologyInfo
 
 def page_terminology(session: SessionDep, current_page: int = 1, page_size: int = 10,
                      name: Optional[str] = None, oid: Optional[int] = 1, ds_list: Optional[list[int]] = None,
-                     adv_list: Optional[list[int]] = None):
+                     adv_list: Optional[list[int]] = None,
+                     enabled: Optional[bool] = None):
     """
     分页查询术语（原方法保持不变）
     """
     stmt, total_count, total_pages, current_page, page_size = build_terminology_query(
-        session, oid, name, True, current_page, page_size, ds_list, adv_list
+        session, oid, name, True, current_page, page_size, ds_list, adv_list, enabled
     )
     _list = execute_terminology_query(session, stmt)
 
@@ -233,12 +237,13 @@ def page_terminology(session: SessionDep, current_page: int = 1, page_size: int 
 
 
 def get_all_terminology(session: SessionDep, name: Optional[str] = None, oid: Optional[int] = 1,
-                        ds_list: Optional[list[int]] = None, adv_list: Optional[list[int]] = None):
+                        ds_list: Optional[list[int]] = None, adv_list: Optional[list[int]] = None,
+                        enabled: Optional[bool] = None):
     """
     获取所有术语（不分页）
     """
     stmt, total_count, total_pages, current_page, page_size = build_terminology_query(
-        session, oid, name, False, ds_list=ds_list, adv_list=adv_list
+        session, oid, name, False, ds_list=ds_list, adv_list=adv_list, enabled=enabled
     )
     _list = execute_terminology_query(session, stmt)
 

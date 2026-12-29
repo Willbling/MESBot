@@ -807,6 +807,68 @@ test('知识库搜索框紧邻标题，工具栏避开顶部空间切换器', as
   }
 })
 
+test('术语与 SQL 示例表头固定、横条可见且筛选覆盖分页', async ({page}) => {
+  await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
+  await page.route('**/xpack_static/license-generator.umd.js*', route => route.fulfill({
+    contentType:'application/javascript',
+    body:'window.LicenseGenerator={init:async()=>{},generateRouters:()=>{},getLicense:()=>({}),generate:()=>""}'
+  }))
+  await page.setViewportSize({width:1100,height:640})
+  await page.route('**/api/v1/**', route => {
+    const url = new URL(route.request().url())
+    const path = url.pathname.split('/api/v1')[1]
+    let data = []
+    if (path === '/user/info') data = {id:1,account:'admin',oid:1,language:'zh-CN',weight:2,isAdmin:true}
+    if (path === '/user/ws') data = [{id:1,name:'默认工作空间'}]
+    if (path === '/datasource/list') data = [{id:3,name:'MySQL',type:'mysql'}]
+    if (path.includes('/page/')) {
+      const rows = Array.from({length:10},(_,i)=>({
+        id:i+1, word:'术语'+i, other_words:[], question:'问题'+i, description:'多行内容'.repeat(55),
+        specific_ds:true,datasource_names:['MySQL'],datasource_name:'MySQL',datasource:3,
+        enabled:false,create_time:1700000000000
+      }))
+      data = {current_page:Number(path.split('/').at(-2)),total_count:20,data:rows}
+    }
+    return route.fulfill({json:{code:0,data}})
+  })
+  await page.goto('/?view=report-examples')
+  const frame = page.frameLocator('#admin-frame')
+  await expect(frame.locator('.report-examples .ed-table')).toBeVisible()
+  for (const [key,api] of [['terms','terminology'],['examples','data-training']]) {
+    await page.locator('#knowledge-nav [data-page="'+key+'"]').click()
+    const table = frame.locator(key==='terms'?'.professional .ed-table':'.training:not(.report-examples) .ed-table').first()
+    const body = table.locator('.ed-table__body-wrapper .ed-scrollbar__wrap').first()
+    const source = table.getByRole('button',{name:'筛选数据源'})
+    const bar = table.locator('.ed-scrollbar__bar.is-horizontal').first()
+    await expect(source).toBeInViewport()
+    await expect(bar).toBeInViewport()
+    const top = (await source.boundingBox()).y
+    await body.hover()
+    await page.mouse.wheel(0,440)
+    await expect.poll(()=>body.evaluate(el=>el.scrollTop)).toBeGreaterThan(0)
+    await expect(source).toBeInViewport()
+    expect((await source.boundingBox()).y).toBeCloseTo(top,0)
+    await expect(bar).toBeInViewport()
+    const request = (path,query) => page.waitForRequest(req => {
+      const url = new URL(req.url())
+      return url.pathname.endsWith('/'+api+'/page/'+path+'/10') &&
+        Object.entries(query).every(([k,v])=>url.searchParams.get(k)===v)
+    })
+    const second = request(2,{})
+    await frame.locator('.ed-pagination .btn-next').click()
+    await second
+    await source.click()
+    const filtered = request(1,{ds_list:'3'})
+    await frame.locator('.filter-options:visible').getByText('MySQL').click()
+    await filtered
+    await page.keyboard.press('Escape')
+    const combined = request(1,{ds_list:'3',enabled:'false'})
+    await table.getByRole('button',{name:'筛选状态'}).click()
+    await frame.locator('.filter-options:visible').getByText('已关闭',{exact:true}).click()
+    await combined
+  }
+})
+
 test('报表示例沿用 SQL 示例库的弹窗导入、编辑和分页搜索', async ({page}) => {
   await page.addInitScript(() => sessionStorage.setItem('mesbot.session','fixture-token'))
   await page.route('**/xpack_static/license-generator.umd.js*', route => route.fulfill({

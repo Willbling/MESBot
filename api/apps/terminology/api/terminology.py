@@ -29,9 +29,10 @@ router = APIRouter(tags=["Terminology"], prefix="/system/terminology")
 async def pager(session: SessionDep, current_user: CurrentUser, current_page: int, page_size: int,
                 word: Optional[str] = Query(None, description="搜索术语(可选)"),
                 ds_list: Optional[list[int]] = Query(None, description="数据集ID集合(可选)"),
-                adv_list: Optional[list[int]] = Query(None, description="高级应用ID集合(可选)")):
+                adv_list: Optional[list[int]] = Query(None, description="高级应用ID集合(可选)"),
+                enabled: Optional[bool] = None):
     current_page, page_size, total_count, total_pages, _list = page_terminology(session, current_page, page_size, word,
-                                                                                current_user.oid, ds_list, adv_list)
+                                                                                current_user.oid, ds_list, adv_list, enabled)
 
     return {
         "current_page": current_page,
@@ -74,9 +75,10 @@ async def enable(session: SessionDep, current_user: CurrentUser, id: int, enable
 async def export_excel(session: SessionDep, trans: Trans, current_user: CurrentUser,
                        word: Optional[str] = Query(None, description="搜索术语(可选)"),
                        ds_list: Optional[list[int]] = Query(None, description="数据集ID集合(可选)"),
-                       adv_list: Optional[list[int]] = Query(None, description="高级应用ID集合(可选)")):
+                       adv_list: Optional[list[int]] = Query(None, description="高级应用ID集合(可选)"),
+                       enabled: Optional[bool] = None):
     def inner():
-        _list = get_all_terminology(session, word, oid=current_user.oid, ds_list=ds_list, adv_list=adv_list)
+        _list = get_all_terminology(session, word, oid=current_user.oid, ds_list=ds_list, adv_list=adv_list, enabled=enabled)
 
         data_list = []
         for obj in _list:

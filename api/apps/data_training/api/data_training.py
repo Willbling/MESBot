@@ -30,10 +30,11 @@ router = APIRouter(tags=["SQL Examples"], prefix="/system/data-training")
 async def pager(session: SessionDep, current_user: CurrentUser, current_page: int, page_size: int,
                 question: Optional[str] = Query(None, description="搜索问题(可选)"),
                 ds_list: Optional[list[int]] = Query(None, description="数据集ID集合(可选)"),
-                adv_list: Optional[list[int]] = Query(None, description="高级应用ID集合(可选)")):
+                adv_list: Optional[list[int]] = Query(None, description="高级应用ID集合(可选)"),
+                enabled: Optional[bool] = None):
     current_page, page_size, total_count, total_pages, _list = page_data_training(session, current_page, page_size,
                                                                                   question,
-                                                                                  current_user.oid, ds_list, adv_list)
+                                                                                  current_user.oid, ds_list, adv_list, enabled)
 
     return {
         "current_page": current_page,
@@ -79,9 +80,10 @@ async def enable(session: SessionDep, current_user: CurrentUser, id: int, enable
 async def export_excel(session: SessionDep, trans: Trans, current_user: CurrentUser,
                        question: Optional[str] = Query(None, description="搜索术语(可选)"),
                        ds_list: Optional[list[int]] = Query(None, description="数据集ID集合(可选)"),
-                       adv_list: Optional[list[int]] = Query(None, description="高级应用ID集合(可选)")):
+                       adv_list: Optional[list[int]] = Query(None, description="高级应用ID集合(可选)"),
+                       enabled: Optional[bool] = None):
     def inner():
-        _list = get_all_data_training(session, question, oid=current_user.oid, ds_list=ds_list, adv_list=adv_list)
+        _list = get_all_data_training(session, question, oid=current_user.oid, ds_list=ds_list, adv_list=adv_list, enabled=enabled)
 
         data_list = []
         for obj in _list:

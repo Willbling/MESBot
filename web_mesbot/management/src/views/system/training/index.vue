@@ -10,15 +10,13 @@ import IconOpeEdit from '@/assets/svg/icon_edit_outlined.svg'
 import icon_copy_outlined from '@/assets/embedded/icon_copy_outlined.svg'
 import IconOpeDelete from '@/assets/svg/icon_delete.svg'
 import icon_searchOutline_outlined from '@/assets/svg/icon_search-outline_outlined.svg'
-import { useTraceList } from '@/views/traceTarget'
 import EmptyBackground from '@/components/EmptyBackground.vue'
 import { useClipboard } from '@vueuse/core'
+import { useTraceList } from '@/views/traceTarget'
 import { useI18n } from 'vue-i18n'
 import { cloneDeep } from 'lodash-es'
 import Uploader from '@/views/system/excel-upload/Uploader.vue'
-import { convertFilterText, FilterText } from '@/components/filter-text'
-import { DrawerMain } from '@/components/drawer-main'
-import iconFilter from '@/assets/svg/icon-filter_outlined.svg'
+import ReportColumnFilter from '../ReportColumnFilter.vue'
 
 interface Form {
   id?: string | null
@@ -33,7 +31,7 @@ const { t } = useI18n()
 const multipleSelectionAll = ref<any[]>([])
 const trace = useTraceList('examples')
 const keywords = ref(trace.name)
-const oldKeywords = ref('')
+const oldKeywords = ref(trace.name)
 const searchLoading = ref(false)
 const { copy } = useClipboard({ legacy: true })
 const options = ref<any[]>([])
@@ -42,7 +40,7 @@ const selectable = () => {
 }
 onMounted(() => {
   datasourceApi.list().then((res) => {
-    filterOption.value[0].option = [...res]
+    options.value = res || []
   })
   search()
 })
@@ -217,96 +215,57 @@ const handleToggleRowSelection = (check: boolean = true) => {
   isIndeterminate.value = !(i === 0 || i === arr.length)
 }
 
-const drawerMainRef = ref()
 
-const filterOption = ref<any[]>([
-  {
-    type: 'select',
-    option: [],
-    field: 'ds_list',
-    title: t('ds.title'),
-    operate: 'in',
-    single: true,
-    property: { placeholder: t('common.empty') + t('ds.title') },
-  },
+const sourceFilter = ref<string[]>(trace.name ? [trace.source] : [])
+const enabledFilter = ref('')
+const enabledOptions = computed(() => [
+  { value: 'true', label: t('mes_reports.enabled') },
+  { value: 'false', label: t('mes_reports.disabled') },
 ])
-
-const state = reactive<any>({
-  conditions: trace.name ? [{ field: 'ds_list', value: [trace.source] }] : [],
-  filterTexts: [],
-})
-
-const searchCondition = (conditions: any) => {
-  state.conditions = conditions
-  fillFilterText()
-  search()
-  drawerMainClose()
-}
-const clearFilter = (params?: number) => {
-  let index = params ? params : 0
-  if (isNaN(index)) {
-    state.filterTexts = []
-  } else {
-    state.filterTexts.splice(index, 1)
-  }
-  drawerMainRef.value.clearFilter(index)
-}
-const drawerMainOpen = async () => {
-  drawerMainRef.value.init()
-}
-
-const drawerMainClose = () => {
-  drawerMainRef.value.close()
-}
-
-const fillFilterText = () => {
-  const textArray = state.conditions?.length
-    ? convertFilterText(state.conditions, filterOption.value)
-    : []
-  state.filterTexts = [...textArray]
-  Object.assign(state.filterTexts, textArray)
-}
-
+const sourceOptions = computed(() =>
+  options.value.map(item => ({ value: String(item.id), label: item.name }))
+)
 const configParams = () => {
-  let str = ''
-  if (keywords.value) {
-    str += `question=${encodeURIComponent(keywords.value)}`
-  }
-
-  state.conditions.forEach((ele: any) => {
-    ele.value.forEach((itx: any) => {
-      str += str ? `&${ele.field}=${itx}` : `${ele.field}=${itx}`
-    })
-  })
-
-  if (str.length) {
-    str = `?${str}`
-  }
-  return str
+  const params = new URLSearchParams()
+  if (oldKeywords.value) params.set('question', oldKeywords.value)
+  for (const id of sourceFilter.value) params.append('ds_list', id)
+  if (enabledFilter.value) params.set('enabled', enabledFilter.value)
+  const query = params.toString()
+  return query ? '?' + query : ''
 }
 
+const applyFilter = () => {
+  oldKeywords.value = keywords.value.trim()
+  pageInfo.currentPage = 1
+  multipleSelectionAll.value = []
+  multipleTableRef.value?.clearSelection()
+  search()
+}
+
+let latestSearch = 0
 const search = ($event: any = {}) => {
   if ($event?.isComposing) {
     return
   }
   searchLoading.value = true
-  oldKeywords.value = keywords.value
+  const requestId = ++latestSearch
   trainingApi
     .getList(pageInfo.currentPage, pageInfo.pageSize, configParams())
     .then((res) => {
+      if (requestId !== latestSearch) return
       toggleRowLoading.value = true
       fieldList.value = res.data
       pageInfo.currentPage = res.current_page ?? pageInfo.currentPage
       trace.locate(res.data, res.current_page ?? pageInfo.currentPage, pageInfo.pageSize, res.total_count,
         page => { pageInfo.currentPage = page; search() }, handleRowClick)
       pageInfo.total = res.total_count
-      searchLoading.value = false
       nextTick(() => {
+        multipleTableRef.value?.setScrollTop(0)
         handleToggleRowSelection()
       })
     })
     .finally(() => {
-      searchLoading.value = false
+      if (requestId === latestSearch) searchLoading.value = false
     })
 }
 
@@ -434,7 +393,8 @@ const onRowFormClose = () => {
           style="width: clamp(145px, calc(50vw - 305px), 240px)"
           :placeholder="$t('training.search_problem')"
           clearable
-          @keydown.enter.exact.prevent="search"
+          @keydown.enter.exact.prevent="!$event.isComposing && applyFilter()"
+          @clear="applyFilter"
         >
           <template #prefix>
             <el-icon>
@@ -456,12 +416,6 @@ const onRowFormClose = () => {
           :template-name="`${t('training.data_training')}.xlsx`"
           @upload-finished="search"
         />
-        <el-button class="no-margin" secondary @click="drawerMainOpen">
-          <template #icon>
-            <iconFilter></iconFilter>
-          </template>
-          {{ $t('user.filter') }}
-        </el-button>
         <el-button class="no-margin" type="primary" data-mes-write @click="editHandler(null)">
           <template #icon>
             <icon_add_outlined></icon_add_outlined>
@@ -471,19 +425,15 @@ const onRowFormClose = () => {
       </div>
     </div>
     <div
-      v-if="!searchLoading"
       class="table-content"
       :class="multipleSelectionAll?.length ? 'show-pagination_height' : ''"
     >
-      <filter-text
-        :total="pageInfo.total"
-        :filter-texts="state.filterTexts"
-        @clear-filter="clearFilter"
-      />
       <div class="preview-or-schema">
         <el-table
-          :row-class-name="trace.rowClass"
           ref="multipleTableRef"
+          :row-class-name="trace.rowClass"
+          height="100%"
+          scrollbar-always-on
           :data="fieldList"
           style="width: 100%"
           @row-click="handleRowClick"
@@ -501,9 +451,26 @@ const onRowFormClose = () => {
               </div>
             </template>
           </el-table-column>
-          <el-table-column prop="datasource_name" :label="$t('ds.title')" min-width="180" />
+          <el-table-column prop="datasource_name" min-width="240">
+            <template #header>
+              <ReportColumnFilter
+                :model-value="sourceFilter" :label="t('ds.title')"
+                :filter-label="t('mes_reports.filter_source')" :all-label="t('mes_reports.all_sources')"
+                :options="sourceOptions"
+                @update:selection="value => { sourceFilter = value; applyFilter() }"
+              />
+            </template>
+          </el-table-column>
 
-          <el-table-column :label="t('ds.status')" width="100">
+          <el-table-column width="110">
+            <template #header>
+              <ReportColumnFilter
+                :model-value="enabledFilter" :label="t('ds.status')"
+                :filter-label="t('mes_reports.filter_enabled')" :all-label="t('mes_reports.all_statuses')"
+                :options="enabledOptions"
+                @update:model-value="value => { enabledFilter = value; applyFilter() }"
+              />
+            </template>
             <template #default="scope">
               <div style="display: flex; align-items: center" @click.stop>
                 <el-switch data-mes-write
@@ -551,7 +518,7 @@ const onRowFormClose = () => {
             </template>
           </el-table-column>
           <template #empty>
-            <template v-if="!oldKeywords && !fieldList.length">
+            <template v-if="!oldKeywords && !sourceFilter.length && !enabledFilter && !fieldList.length">
               <EmptyBackground
                 class="datasource-yet"
                 :description="$t('qa.no_data')"
@@ -569,7 +536,7 @@ const onRowFormClose = () => {
             </template>
 
             <EmptyBackground
-              v-if="!!oldKeywords && !fieldList.length"
+              v-if="(oldKeywords || sourceFilter.length || enabledFilter) && !fieldList.length"
               :description="$t('datasource.relevant_content_found')"
               img-type="tree"
             />
@@ -705,21 +672,16 @@ const onRowFormClose = () => {
 
     </el-form>
   </el-drawer>
-  <drawer-main
-    ref="drawerMainRef"
-    :filter-options="filterOption"
-    @trigger-filter="searchCondition"
-  />
 </template>
 
 <style lang="less" scoped>
-  :deep(.trace-location > td) {
-    background: var(--ed-color-primary-light-9, #e3f6ef);
-  }
 .no-margin {
   margin: 0;
 }
 .training {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   height: 100%;
   position: relative;
 
@@ -771,15 +733,31 @@ const onRowFormClose = () => {
     margin-top: 16px;
   }
 
+  :deep(.trace-location > td) {
+    background: var(--ed-color-primary-light-9, #e3f6ef);
+  }
+
   .table-content {
-    max-height: calc(100% - 104px);
-    overflow-y: auto;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
 
     &.show-pagination_height {
-      max-height: calc(100% - 165px);
+      margin-bottom: 64px;
+    }
+
+    :deep(.ed-scrollbar__bar.is-horizontal) {
+      height: 10px;
+      z-index: 5;
+    }
+
+    :deep(.ed-scrollbar__bar.is-horizontal .ed-scrollbar__thumb) {
+      background: #87909c;
+      opacity: .75;
     }
 
     .preview-or-schema {
+      height: 100%;
       .field-comment_d {
         display: flex;
         align-items: center;
